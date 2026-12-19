@@ -40,6 +40,8 @@ interface Installation {
 	workloads: WorkloadPlan[];
 	hostPads: number[];
 	services: Record<string, number>;
+	/** Workloads served at their own application pad, apart from the regional entrance. */
+	servicePads?: Readonly<Record<string, number>>;
 	queue?: number;
 	logPad?: number;
 	fiber?: { dns: number; wan: number; destination: number };
@@ -69,12 +71,12 @@ const batch = (contents: number[], ms: number): Batch => ({ wanted: [...contents
 const farm: Installation = {
 	pads: [
 		{ kind: 'client', name: 'Crews' },
-		{ kind: 'queue', name: 'RabbitMQ' },
-		{ kind: 'worker', name: 'Render host' },
-		{ kind: 'app', name: 'Node.js' },
+		{ kind: 'queue', name: 'RabbitMQ', equipment: 'rabbitmq' as const },
+		{ kind: 'worker', name: 'Render host', equipment: 'node-server' as const },
+		{ kind: 'app', name: 'Node.js', equipment: 'nodejs' as const },
 		{ kind: 'cron', name: 'Exports', controlHost: 3 },
-		{ kind: 'store', name: 'OTel', controlHost: 3 },
-		{ kind: 'app', name: 'Kubernetes Job' },
+		{ kind: 'store', name: 'OTel', equipment: 'otel' as const, controlHost: 3 },
+		{ kind: 'app', name: 'Kubernetes Job', equipment: 'kube-service' as const },
 	],
 	previousPadCount: 6,
 	templatePads: { master: 6, reel: 4, agent: 5 },
@@ -98,7 +100,10 @@ const farm: Installation = {
 	logPad: 5,
 	workerPads: { exports: 4 },
 	services: { West: 3 },
-	batches: { video: { ...batch([0, 3, 2], 1500), product: 'rendered' }, exports: batch([1, 4], 1000) },
+	batches: {
+		video: { ...batch([0, 3, 2], 1500), product: 'rendered' },
+		exports: batch([1, 4], 1000),
+	},
 	sockets: [
 		choice(
 			2,
@@ -176,9 +181,9 @@ const farm: Installation = {
 };
 const release: Installation = {
 	templatePads: { main: 1, canary: 3 },
-	// Both controllers schedule on this host, including while no slot is available.
-	links: [[1, 2], [3, 2]],
-	pads: deck(['client', 'Crews'], ['app', 'Node.js'], ['worker', 'Host'], ['app', 'Trial']),
+	// The host accepts reads. The two Deployments only schedule Pods.
+	links: [[0, 2], [1, 2], [3, 2]],
+	pads: deck(['client', 'Crews'], ['app', 'Node.js', 'nodejs'], ['worker', 'Host'], ['app', 'Trial']),
 	hosts: [rack('Host', 2, 0)],
 	hostPads: [2],
 	services: { West: 1 },
@@ -240,12 +245,15 @@ const regions: Installation = {
 		['app', 'West'],
 		['app', 'East'],
 		['cache', 'DNS'],
-		['worker', 'WAN'],
+		['worker', 'WAN', 'wan'],
 		['app', 'Editions'],
 	),
 	hosts: [rack('H1', 1, 0), rack('H2', 1, 1, 'East')],
 	hostPads: [1, 2],
+	// Crews ask for an address separately from using either public entrance.
+	links: [[0, 3], [0, 1], [0, 2]],
 	services: { West: 1, East: 2 },
+	servicePads: { lookup: 5 },
 	fiber: { dns: 3, wan: 4, destination: 5 },
 	workloads: [
 		workload('front', 'West', 'nodejs'),
@@ -318,11 +326,11 @@ const hybridBase = constructionGoal(clusterById.get('hybrid-migration')!, 0).sta
 const hybrid: Installation = {
 	pads: deck(
 		['client', 'Crews'],
-		['app', 'Node.js'],
-		['queue', 'RabbitMQ'],
-		['worker', 'H1'],
-		['worker', 'H2'],
-		['worker', 'FFmpeg'],
+		['app', 'Node.js', 'nodejs'],
+		['queue', 'RabbitMQ', 'rabbitmq'],
+		['worker', 'H1', 'node-server'],
+		['worker', 'H2', 'node-server'],
+		['worker', 'FFmpeg', 'ffmpeg'],
 	),
 	hosts: [...hybridBase.hosts, rack('H2', 4, 1)],
 	workloads: hybridBase.workloads,

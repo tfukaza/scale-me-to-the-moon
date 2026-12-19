@@ -1,3 +1,6 @@
+import type { ProductionTrace } from './production-trace';
+import { gridLoad, renditionFrame } from './grid-cargo';
+import { groundOffset } from './workshop-camera';
 import { stamp } from '../cargo';
 import { pixelDigits } from '../../factory/traffic-playback';
 import { jobs, paper } from '../receipts.json';
@@ -5,7 +8,7 @@ import { packetContents, type Joint } from '../../game/packet-mark';
 import type { Mark } from './types';
 import drawer from './case.json';
 import { film, frames, ghosts } from './parts.json';
-import { stampPart } from './loose-part';
+import { stampPiece } from './loose-part';
 import { stampKey } from './record-key';
 import { coupled, tags, bands } from './joints.json';
 
@@ -20,6 +23,7 @@ export function openCase(
 	c: CanvasRenderingContext2D,
 	sheet: HTMLImageElement,
 	parts: HTMLImageElement,
+	cargo: HTMLImageElement,
 	joints: HTMLImageElement,
 	receipts: HTMLImageElement,
 	models: HTMLImageElement,
@@ -32,11 +36,27 @@ export function openCase(
 	saved = false,
 	orderPage = 0,
 	input = false,
+	print?: ReturnType<ProductionTrace['renditionAt']>,
 ) {
 	const center = Math.round(x);
 	const datum = Math.round(y) + drawer.offset + 16;
 	const step = Math.max(0, Math.min(5, Math.floor(phase)));
 	stamp(c, sheet, center, datum, drawer.case);
+	if (print) {
+		const { source, receipt, copy } = print;
+		for (let i = 0; i < 3; i++) {
+			const [dx, dy] = drawer.sockets[i];
+			const frame = i === 0 ? renditionFrame(source) : i === 1 ? (receipt ? 6 : undefined)
+				: print.ready ? renditionFrame(source, true) : undefined;
+			// An outstanding receipt leaves the socket dark. Only observed
+			// refusals and missing copies trip its red latch.
+			if (frame === undefined && !(i === 1 ? print.refused : copy)) continue;
+			const light = frame === undefined ? drawer.empty : i === 2 ? drawer.good : drawer.primary;
+			stamp(c, sheet, center + dx, datum, light);
+			if (frame !== undefined) gridLoad(c, cargo, frame, center + dx, datum + dy - groundOffset);
+		}
+		return;
+	}
 	// A rejected pallet still held its cargo. Light the latch red without
 	// drawing silhouettes for parts that were never supposed to come back.
 	const dropped = !saved && !input && mark?.bufferFull && !!mark.request;
@@ -93,7 +113,7 @@ export function openCase(
 			if (item) {
 				const light = saved ? drawer.primary : well.fits && !dropped ? drawer[item.via] : drawer.reject;
 				stamp(c, sheet, center + dx, datum, light);
-				stampPart(c, parts, center + dx, datum + dy, item.part, 5, item.revision);
+				stampPiece(c, parts, cargo, center + dx, datum + dy, item, 5);
 			} else if (!saved && well.wanted) {
 				stamp(c, sheet, center + dx, datum, drawer.empty);
 				stamp(c, parts, center + dx, datum + dy, ghosts[well.wanted.part]);

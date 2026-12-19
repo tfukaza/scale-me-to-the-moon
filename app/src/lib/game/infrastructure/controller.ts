@@ -37,8 +37,15 @@ export class Disk {
 function processor(w: WorkloadPlan, at: number) {
 	return { free: at, lanes: Array<number>(w.units * (w.image === 'postgresql' ? coresPerLevel : 1)).fill(at) };
 }
+export interface PodCopy {
+	available: number;
+	expires: number;
+	revision: number;
+}
 export class Instance {
 	phase: 'starting' | 'ready' | 'failed' | 'draining' = 'starting';
+	cache?: Map<string, PodCopy>;
+	standbyNext = false;
 	until: number;
 	job?: MediaJob;
 	processor: Processor;
@@ -73,6 +80,8 @@ export class Group {
 	quiet = 0;
 	readonly pending: string[] = [];
 	requests = 0;
+	/** Last sampled scaling signal, before the floor, ceiling and downscale delay. */
+	loadTarget?: number;
 	cursor = 0;
 	constructor(readonly spec: WorkloadPlan) {
 		this.desired = spec.replicas;
@@ -89,6 +98,7 @@ export class Group {
 	}
 	rescale(second: number, depth: number) {
 		const w = this.spec;
+		this.loadTarget = undefined;
 		if (w.controller === 'Deployment' && !w.standalone && w.rollAt && second >= w.rollAt) this.version = w.nextVersion;
 		if (w.standalone || w.controller === 'StatefulSet') this.desired = 1;
 		else if (this.batch) {
@@ -96,6 +106,7 @@ export class Group {
 			this.desired = Math.min(w.replicas, this.due - this.completed);
 		} else if (w.autoscale && second > 0) {
 			const load = w.image === 'ffmpeg' ? depth + this.busy : Math.ceil(this.requests / (w.units * 66));
+			this.loadTarget = load;
 			const target = Math.max(w.replicas, Math.min(w.max, load));
 			if (target >= this.desired || ++this.quiet >= 4) {
 				this.desired = target;
@@ -169,6 +180,8 @@ export class ClusterController {
 			this.interrupt(p, at);
 			p.phase = 'starting';
 			p.epoch++;
+			p.cache = undefined;
+			p.standbyNext = false;
 			this.crashes++;
 			p.restarts++;
 			p.restartedAt = at;

@@ -7,7 +7,7 @@ All 15 Senior and 13 Staff goals rejected their starters and accepted a working 
 ## Scope and method
 
 - Entered through Play campaign and Chapters, then opened individual goals in isolated Chromium contexts on the existing local server. Table keys map to `/campaign?chapter=video-site&goal=1` and equivalent URLs. Each run starts at zero with the offered traffic and incidents in its profile. The time column is the full grading window.
-- At 1360 × 810, DPR 1.25, opened Targets, finished each starter, used Trace and edited the board through its real controls. The [reference builds](../../app/src/lib/pallet/works/__tests__/course-fixture.ts) supplied working settings. No browser save or grade was injected. Of 22 intermediate designs, 20 failed. Two cheaper or shorter configurations won. No horizontal page overflow in these results.
+- At 1360 × 810, DPR 1.25, opened Targets, finished each starter, used Trace and edited the board through its real controls. The reference builds supplied working settings. No browser save or grade was injected. Of 22 intermediate designs, 20 failed. Two cheaper or shorter configurations won. No horizontal page overflow in these results.
 - Also tried 390 × 844, DPR 2.625, on both farm goals, archive 1 and 5, agent 1, 2 and 4, access revocation, hybrid migration and capacity 2. Keyboard activation and reload kept the hardware change on Farm 1. At 1× the interruption jumped to 5,000 ms and resumed to about 5,079 ms after 650 real ms. Most comparisons used Finish and Trace. Full real-time animation, the separate Scenarios desk, optional rematches and an uninterrupted save across ranks remain outside this pass.
 - In the browser's [campaign model](../../app/src/lib/pallet/works/course.ts) separately replayed starters and reference builds on seeds 7143 and 4919. Both seeds agreed on every outcome. On 7143 changed each ordinary socket one step at a time to every other value, 465 trials from starters and 465 from working builds. Module ordering was tested by physical moves. All 16 exact preceding reference builds needed another change on the following goal. Numbers below use 7143. Trace times refer to individual deliveries, which may differ from the scored percentile.
 
@@ -17,7 +17,7 @@ All 15 Senior and 13 Staff goals rejected their starters and accepted a working 
 2. **Two power cuts** carries over the previous limit of five unfinished builds and 10 s stamp delay. Removing FFmpeg used to pass with 75 waiting. Removing ClickHouse passed with zero counted. Both now fail, independently. Trace follows the acknowledged stamp at 26 ms even when a later site outage also lost a reply.
 3. **Six launch masters** used to mark Crews at close for every shortage. The pool now reports its scheduler rejection or backlog. An actual interruption selects the requeued job at 5 s even when it eventually succeeds. Its ID stays distinct from a later undelivered order. A healthy Node.js host no longer shows a regional Spot interruption.
 
-See the [archive objectives](../../app/src/lib/pallet/works/senior-video.ts), [receipt selection](../../app/src/lib/pallet/works/senior-video-orders.ts), [cluster observations](../../app/src/lib/pallet/works/advanced-fleet-run.ts), [archive tests](../../app/src/lib/pallet/works/__tests__/senior-video.test.ts) and [cluster tests](../../app/src/lib/pallet/works/__tests__/advanced-fleet.test.ts). These changes keep the original workloads, costs and simulated timings.
+See the [archive objectives](../../app/src/lib/pallet/works/senior-video.ts), [receipt selection](../../app/src/lib/pallet/works/senior-video-orders.ts), [cluster observations](../../app/src/lib/pallet/works/advanced-fleet-run.ts), archive tests and cluster tests. These changes keep the original workloads, costs and simulated timings.
 
 ## Senior
 
@@ -33,13 +33,15 @@ See the [archive objectives](../../app/src/lib/pallet/works/senior-video.ts), [r
 | overnight-farm/2 | 20 s | A 10 s CronJob supplies two exports. A 5 s cadence and five slots deliver ten jobs, but logging off records zero replies. A DaemonSet records 3,400. | Show CronJob worker births separately from package arrivals. Always-on also wins. |
 | release-day/1 | 18 s | A v1 response at 5,019 ms takes only 19.4 ms but misses the edition. Three slots and a healthy replacement yield 1,400 later v2 replies. | Show requested and returned versions together. |
 | release-day/2 | 23 s | An idle trial gets zero visitors. A 10% split with three main Pods, one trial and rollout at 12 s gives 200 trial and 1,140 later v2 replies. | Give the two identical trial target labels one range. |
-| second-region/1 | 18 s | Address reuse sends a request to a broken entrance at 5,014 ms. Zero TTL lifts service from 81.81% to 99.90%. | Display the old destination and remaining TTL. |
+| second-region/1 | 18 s | Address reuse sends a request to a broken entrance at 5,014 ms. Zero TTL lifts service from 81.81% to 99.90%. | [Dec 17 replay](scripts/mission-relay.md#follow-a-cached-address) shows the destination and TTL. The corrected starter gives 83.24%. |
 | second-region/2 | 20 s | Adding only West yields 71.96%. Only East already passes at 95.53%. Two Pods per side reach 99.88%. | A valid asymmetric win. Compare the reverse outage durations before teaching symmetric sizing. |
 | second-region/3 | 30 s | 120 ms one way allows 1,338 crossings yet just 81.48% timely replies. At 40 ms service reaches 97.68%. | Mark each leg against the 200 ms deadline. |
 | live-sports/1 | 30 d | Direct delivery with dynamic capacity wins at 99.68% published for 1,460.6 cr. Edge raises that to 100% for 1,463 cr. | Keep the cheaper win and expose intake versus publication during overtime. |
 | render-platform/1 | 90 d | All lots admitted but 80.26% published initially. More queue room and 80% worker share raise publication to 99.20%. A 90-day term brings cost from 5,025.3 to 3,765.3 cr. | Separate queue overflow from contract cost. |
 
 ## Staff
+
+The inference measurements below predate the token delivery change. [Flight computer](scripts/llm-serving.md#follow-a-reply) now times receipt at the crew. The [new replay](recordings/flight-stream.mp4) shows the first shift’s chat p95 falling from 2,103 to 765 ms.
 
 | Goal | Window | Evidence from play and matched measurements | Teaching or control |
 | --- | ---: | --- | --- |

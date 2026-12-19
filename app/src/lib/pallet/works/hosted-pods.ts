@@ -1,7 +1,7 @@
-import { unitsOf } from '../../game/infrastructure/capacity';
+import { unitsOf, type NodeCapacity } from '../../game/infrastructure/capacity';
 import type { Image, WorkloadPlan } from '../../game/infrastructure/plan';
 import type { InfrastructureFrame, InfrastructureRun } from '../../game/infrastructure/runtime';
-import type { Fitted, Mark } from './types';
+import type { Fitted, Mark, PodState } from './types';
 
 type Node = InfrastructureFrame['nodes'][number];
 const names: Record<Image, string> = {
@@ -28,12 +28,16 @@ export function occupants(node: Node) {
  * with a Pod when a neighbour finishes and the remaining units repack. */
 export class HostedPods {
 	readonly pads = new Map<string, number>();
+	private readonly services = new Map<string, number>();
+	/** Hosts that actually carried a service, including idle replicas. */
+	readonly serviceHosts = new Map<number, number[]>();
+	private readonly accelerators = new Set<string>();
 	private readonly slots = new Map<number, number>();
 	private readonly serving = new Map<number, number>();
 	private readonly collectors = new Map<number, { pad: number; slot: number }>();
 	private entering?: number;
 	private logging = false;
-	private readonly controllers = new Map<string, { pad: number; reason?: () => string; initialVersion?: number }>();
+	private readonly controllers = new Map<string, { pad: number; reason?: () => string; restriction?: () => PodState['blocked']; initialVersion?: number }>();
 	readonly fitted: Fitted[];
 
 	constructor(
@@ -42,6 +46,7 @@ export class HostedPods {
 		hostPads: readonly number[],
 	) {
 		this.fitted = Array.from({ length: pads }, () => ({}));
+		for (const spec of run.plan.workloads) if (spec.gpu) this.accelerators.add(spec.id);
 		for (const [i, h] of run.plan.hosts.entries()) {
 			const pad = hostPads[i];
 			this.pads.set(h.id, pad);
@@ -67,13 +72,34 @@ export class HostedPods {
 		this.entering = id;
 	}
 
+	/** Follow the ledger at close, including paid startup and empty seconds. */
+	observeLeases() {
+		const { controller } = this.run;
+		for (const node of controller.nodes) {
+			const pad = this.pads.get(node.spec.id);
+			if (pad === undefined || node.managed || node.spec.purchase === 'owned') continue;
+			this.fitted[pad].host!.lease = { rate: controller.ledger.unitRate(node.spec) * node.size, spans: [] };
+		}
+		controller.ledger.onHostCharge = ({ spec }, price) => {
+			const pad = this.pads.get(spec.id);
+			const lease = pad === undefined ? undefined : this.fitted[pad].host?.lease;
+			if (!lease) return;
+			lease.rate = price;
+			const until = this.run.now;
+			const from = until - this.run.engine.intervalMs;
+			const last = lease.spans.at(-1);
+			if (last?.until === from) last.until = until;
+			else lease.spans.push({ from, until });
+		};
+	}
+
 	/** Preserve the intake observer. Only an accepted request owns a
 	 * reservation and a failed response never advances a paper roll. */
 	observeLogs() {
 		this.logging = true;
 		const observe = this.run.onAdmission;
-		this.run.onAdmission = (stay, region, entry) => {
-			observe?.(stay, region, entry);
+		this.run.onAdmission = (stay, region, entry, pod) => {
+			observe?.(stay, region, entry, pod);
 			if (entry && !stay.rejected) this.admitted(stay.id);
 		};
 	}
@@ -105,12 +131,23 @@ export class HostedPods {
 		const spec = group?.spec;
 		const versioned = spec?.controller === 'Deployment' &&
 			(spec.rollAt || this.run.demand.requests?.some((w) => w.service === spec.service && w.version !== undefined));
-		this.controllers.set(id, { pad, reason, initialVersion: versioned ? spec.version : undefined });
+		const restriction = group && node ? () => {
+			if (node.phase !== 'ready') return;
+			const by = node.restriction(group.spec, group.disk?.zone);
+			const host = this.pads.get(node.spec.id);
+			if (host !== undefined && (by === 'gpu' || by === 'taint')) return { host, by } as const;
+		} : undefined;
+		this.controllers.set(id, { pad, reason, restriction, initialVersion: versioned ? spec.version : undefined });
 		this.fitted[pad].controller = [];
 	}
 
 	templatePad(id: string) {
 		return this.controllers.get(id)?.pad;
+	}
+
+	service(id: string, pad: number) {
+		this.services.set(id, pad);
+		if (!this.serviceHosts.has(pad)) this.serviceHosts.set(pad, []);
 	}
 
 	/** Capture state changes at controller ticks and exact worker releases.
@@ -146,7 +183,8 @@ export class HostedPods {
 			if (last && last.ready === ready && last.starting === boots && last.desired === desired &&
 				last.pending === pending && last.reason === reason && last.rollout === rollout && last.failed === failed) continue;
 			if (last?.at === at) states.pop();
-			states.push({ at, desired, ready, starting: boots, pending, reason, rollout, failed });
+			const blocked = pending ? template.restriction?.() : undefined;
+			states.push({ at, desired, ready, starting: boots, pending, reason, blocked, rollout, failed });
 		}
 	}
 
@@ -158,12 +196,14 @@ export class HostedPods {
 	record(node: Node, at: number) {
 		const pad = this.pads.get(node.id);
 		if (pad === undefined) return;
-		const placements = this.fitted[pad].host!.placements;
+		const { placements, busy } = this.fitted[pad].host!;
 		const last = placements.at(-1);
-		const shortage = this.shortage((spec) => this.controllers.has(spec.id));
-		const owner = shortage && this.templatePad(shortage.spec.id);
-		const waiting = shortage?.pad === pad && owner !== undefined
-			? { units: shortage.needed, free: node.size - node.used, pad: owner } : undefined;
+		// An app can share the host without a separate controller on the
+		// floor. Its sidecar still reserves space in the same Pod.
+		const shortage = this.shortage(() => true, pad);
+		const waiting = shortage
+			? { units: shortage.needed, free: node.size - node.used, pad: this.templatePad(shortage.spec.id) ?? pad }
+			: undefined;
 		const prior = last?.pods;
 		if (
 			last?.phase === node.phase && last.waiting?.pad === waiting?.pad &&
@@ -172,10 +212,35 @@ export class HostedPods {
 				p.version === prior[i].version && (p.phase === 'ready') === prior[i].ready &&
 				(p.phase === 'failed') === prior[i].failed && (p.phase === 'draining') === prior[i].draining)
 		) return;
-		const pods = node.pods.map(({ id, group, offset, units, phase, image, sidecar, version }) => ({
-			id, group, slot: this.slot(id), offset, units, image, sidecar, version,
-			ready: phase === 'ready', failed: phase === 'failed', draining: phase === 'draining',
-		}));
+		const pods = node.pods.map(({ id, group, offset, units, phase, image, sidecar, version }) => {
+			const servicePad = image === 'nodejs' || image === 'postgresql'
+				? this.services.get(group) ?? this.templatePad(group) : undefined;
+			const hosts = servicePad === undefined ? undefined : this.serviceHosts.get(servicePad);
+			if (hosts && !hosts.includes(pad)) hosts.push(pad);
+			return {
+				id, group, servicePad, slot: this.slot(id), offset, units, image, sidecar, version,
+				gpu: this.accelerators.has(group),
+				ready: phase === 'ready', failed: phase === 'failed', draining: phase === 'draining',
+			};
+		});
+		// Reservations are booked at admission. A restart invalidates even
+		// those still waiting, but later work can use the same Pod ID.
+		if (busy?.length && prior) {
+			let gone: Set<number> | undefined;
+			for (const p of prior) if ((p.ready || p.draining) &&
+				!pods.some(q => q.id === p.id && (q.ready || q.draining))) (gone ??= new Set()).add(p.slot);
+			if (gone) {
+				let kept = 0;
+				for (const interval of busy) {
+					if (interval[1] > at && gone.has(interval[2])) {
+						if (interval[0] >= at) continue;
+						interval[1] = at;
+					}
+					busy[kept++] = interval;
+				}
+				busy.length = kept;
+			}
+		}
 		if (this.logging) {
 			// A sidecar shares the serving Pod's identity. An independent
 			// collector follows its own Pod when the host repacks the row.
@@ -203,20 +268,27 @@ export class HostedPods {
 
 	/** Only blame space if the scheduler has a pending Pod and just one
 	 * eligible host. A full host elsewhere may never have been a candidate. */
-	shortage(match: (spec: WorkloadPlan) => boolean) {
+	shortage(match: (spec: WorkloadPlan) => boolean, hostPad?: number) {
 		const controller = this.run.controller;
-		const groups = controller.groups.filter((g) => g.pending.length && match(g.spec));
-		if (groups.length !== 1) return;
-		const { spec, disk, version } = groups[0];
-		const candidates = controller.nodes.filter((n) =>
-			n.spec.region === spec.region && !n.exclusion(spec, disk?.zone));
-		const pool = candidates[0];
-		if (candidates.length !== 1 || pool.phase !== 'ready') return;
-		const needed = unitsOf(spec);
-		if (needed <= pool.size - pool.used) return;
-		const pad = this.pads.get(pool.spec.id);
-		if (pad === undefined) return;
-		return { pad, spec, version, needed, pool };
+		let found: { pad: number; spec: WorkloadPlan; version: number; needed: number; pool: NodeCapacity } | undefined;
+		groups: for (const group of controller.groups) {
+			const { spec, disk, version } = group;
+			if (!group.pending.length || !match(spec)) continue;
+			let pool: NodeCapacity | undefined;
+			for (const node of controller.nodes) {
+				if (node.spec.region !== spec.region || node.exclusion(spec, disk?.zone)) continue;
+				if (pool) continue groups;
+				pool = node;
+			}
+			if (pool?.phase !== 'ready') continue;
+			const needed = unitsOf(spec);
+			if (needed <= pool.size - pool.used) continue;
+			const pad = this.pads.get(pool.spec.id);
+			if (pad === undefined || (hostPad !== undefined && pad !== hostPad)) continue;
+			if (found) return;
+			found = { pad, spec, version, needed, pool };
+		}
+		return found;
 	}
 
 	conflict(match: (spec: WorkloadPlan) => boolean): Mark['diagnosis'] {

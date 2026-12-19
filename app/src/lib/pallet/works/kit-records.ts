@@ -3,8 +3,8 @@ import { records, type RecordCard } from './records';
 import { pads, socket, type Goal, type Port } from './records-core';
 import type { FieldData } from './records-queries';
 
-const depot = pads(['client', 'Crews'], ['app', 'Node.js'], ['store', 'PostgreSQL']);
-const tickets = pads(['client', 'Printer'], ['app', 'Node.js'], ['store', 'Code store']);
+const depot = pads(['client', 'Crews'], ['app', 'Node.js', 'nodejs'], ['store', 'PostgreSQL', 'postgresql']);
+const tickets = pads(['client', 'Printer'], ['app', 'Node.js', 'nodejs'], ['store', 'Code store']);
 const shared = 4;
 const tankTags = [1, 2, 3] as const;
 const cone = 0;

@@ -1,6 +1,7 @@
 // Field-replaceable Node.js modules. The bays and the turret on the service
 // spine share a flush mounting plane. No stretching or re-projection at runtime.
-import { Shape, Vector3 } from 'three';
+import { Vector3 } from 'three';
+import { serviceBadge } from './service-badge.js';
 import { releaseFrame } from './models.js';
 import { finish } from './clockwork.js';
 import { lamp, panel, tau } from './mechanics.js';
@@ -185,7 +186,6 @@ function spindle(m, phase, badge) {
 	const turn = [0, 0.04, 0.2, 0.5, 0.8, 0.96, 0][phase] * Math.PI;
 	const center = 30 + lift;
 	const yaw = Math.PI / 4;
-	const rake = Math.PI / 9;
 	const leaf = 0x5db66f;
 	const enamel = 0x247346;
 	const rim = 0x9bdaa4;
@@ -213,31 +213,7 @@ function spindle(m, phase, badge) {
 		if (phase !== 6) m.post(hub + offset, hub - offset, 20.5, 1.45, 8 + lift, nickel);
 	}
 	if (phase === 6) return;
-	// The tool face leans back in its yoke. Both raised letters are
-	// continuous castings in that same plane, including their bevel.
-	for (const [r, d, c] of [
-		[15, 6, pine],
-		[14.2, 6.8, leaf],
-		[13.4, 7.4, rim],
-		[12, 8, enamel],
-	]) {
-		const plate = m.hex(hub, hub, center - d / 2, r, d, c);
-		plate.rotation.set(Math.PI / 2 - rake, yaw, 0, 'YXZ');
-	}
-	const offset = 3.95 * Math.SQRT1_2 * Math.cos(rake);
-	for (const points of badge === 'nginx' ? [
-		[[-6, -6], [-6, 6], [-3, 6], [3, -1.7], [3, 6], [6, 6], [6, -6], [3, -6], [-3, 1.7], [-3, -6]],
-	] : [
-		[[-4, 5], [-1.6, 5], [-1.6, -3.6], [-3, -5], [-6.5, -5], [-8, -3.5], [-8, -1], [-5.8, -1], [-5.8, -3], [-4, -3]],
-		[[1, 4], [2, 5], [7.5, 5], [7.5, 3], [3.3, 3], [3.3, 1], [6.7, 1], [8, 0], [8, -4], [7, -5], [1, -5], [1, -3], [5.7, -3], [5.7, -1], [2.2, -1], [1, 0]],
-	]) {
-		const shape = new Shape();
-		shape.moveTo(...points[0]);
-		for (let i = 1; i < points.length; i++) shape.lineTo(...points[i]);
-		shape.closePath();
-		const letter = m.profile(shape, hub + offset, hub + offset, center + 3.95 * Math.sin(rake), 1.2, chalk);
-		letter.rotation.set(-rake, yaw, 0, 'YXZ');
-	}
+	serviceBadge(m, hub, hub, center, yaw, badge);
 }
 
 // A short-stroke equalizer joins the two optical return channels at

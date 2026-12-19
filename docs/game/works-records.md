@@ -30,7 +30,7 @@ The [earlier measurements](campaign-playtest-report.md) are reference examples. 
 
 ## Replay findings
 
-The [record tests](../../app/src/lib/pallet/works/__tests__/records.test.ts) replay every starter and a passing build, compare seed 7143 with a repeat, retest the win on 4919 and change labels and targets independently. The fixtures use fixed demand for easier comparisons. No card draws fresh random traffic. The following comparisons keep demand fixed.
+The record tests replay every starter and a passing build, compare seed 7143 with a repeat, retest the win on 4919 and change labels and targets independently. The fixtures use fixed demand for easier comparisons. No card draws fresh random traffic. The following comparisons keep demand fixed.
 
 * Two marketplace designs pass at $32/hr and $34/hr. Giving everything its own store exceeds the lease at $44/hr. Interrupting two independent checkout writes leaves a partial order.
 * Reordering connections to put Rae after the eighth neighbor makes the formerly successful cap miss a mutual connection. A bounded walk can trade completeness for speed.

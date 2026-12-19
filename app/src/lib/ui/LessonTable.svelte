@@ -25,6 +25,7 @@
 		width: 100%;
 		border-collapse: collapse;
 		background: var(--lunar-inset);
+		color: var(--lunar-text);
 		overflow-wrap: anywhere;
 		line-height: 1.4;
 	}

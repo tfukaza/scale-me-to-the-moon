@@ -80,11 +80,10 @@ export function updateHandoff(pose: Pose, playback: TrafficPlayback, clock: numb
 	const n = pose.node;
 	const { model, lift, art } = n.sprite;
 	// Keep purpose-built conveyors and elevators in charge of their cargo.
-	if (lift || model === 'rabbitmq' || art === 'client' || art === 'node-mount' || n.cluster?.kind === 'socket') return;
+	if (lift || n.sprite.platform || n.sprite.vault || model === 'rabbitmq' || art === 'client' || art === 'node-mount' || n.cluster?.kind === 'socket') return;
 	const h = (pose.handoff ??= new Handoff());
-	const rails = model.startsWith('postgresql');
-	h.x = Math.round(n.x) - 52 - (rails ? 20 : 0);
-	h.y = Math.round(n.y) - mountRise - 12 - (rails ? 12 : 0);
+	h.x = Math.round(n.x) - 52;
+	h.y = Math.round(n.y) - mountRise - 12;
 	h.update(clock, still, playback.occupancy(n.id), demo);
 	return h;
 }

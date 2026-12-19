@@ -73,7 +73,7 @@
 	select {
 		max-width: 100%;
 		color: var(--ink);
-		background: var(--panel);
+		background-color: var(--panel);
 		border: 1px solid var(--edge);
 	}
 </style>

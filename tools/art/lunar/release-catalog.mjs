@@ -1,6 +1,5 @@
 import familiesData from '../../../app/src/lib/factory/machine-families.json' with { type: 'json' };
-// The order here is the row order of MachineBadge. verify-release checks
-// these names against the TypeScript registries before accepting the bake.
+// Keep these names in the same order as the rows in MachineBadge.
 export const base = ['client', 'app', 'cache', 'primary', 'replica', 'router', 'balance'];
 export const services = [
 	'cache-bank',

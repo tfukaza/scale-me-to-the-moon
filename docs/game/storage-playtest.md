@@ -11,7 +11,7 @@ I played on desktop Chromium at 1× in disposable saves, then paused and rewound
 | One busy blueprint | All four drives worked at 62 ms. The visible keys were 5, 4, 3 and 2. Request 27 for record 61 waited until 862 ms and used drive 0 through 866 ms. | The stale build scored 124/162. Changing the last two settings from 0 to 1 scored 162/162. Picking a tray up locally adds no second fiber trip. |
 | Three kits, two slots | A copy stored at 62 ms with 20 ms to live left Redis at 82 ms, before the next caller at 95 ms. The 1× replay crossed the expiry between 78.2 and 92.32 ms. Review indicated Redis and named the expired kit. | Short expiry scored zero hits. With long retention FIFO scored one and LRU scored two. At 287 ms FIFO held keys 1 and 2, LRU held 0 and 2. |
 
-The PostgreSQL apron supports waiting trays even when the drawer retracts. The fiber jack and the apron occupy different positions on the same grid. Four viewport and density combinations check cable clearance. The drive, cache and routing regressions live in `disk-lanes.test.ts`, `cache-stock.test.ts`, `path.test.ts`, `kit-path.test.ts` and `loom.test.ts`. Rebuild verification uses `node tools/art/lunar/bake-vault.mjs --verify`.
+The PostgreSQL apron supports waiting trays even when the drawer retracts. The fiber jack and the apron occupy different positions on the same grid. Four viewport and density combinations check cable clearance. The study also checked drive, cache and routing behavior. Rebuild verification uses `node tools/art/lunar/bake-vault.mjs --verify`.
 
 ## Two at the gate
 
@@ -21,7 +21,7 @@ I tried [the extra shift](http://localhost:5173/campaign?chapter=morning-edition
 
 In the launch tutorial a click at (450, 435) on a 1366 × 768 desktop now places the nearby visible dock on the edge. A distant click at (853, 370) leaves the preview unbuilt and signals the valid side. I checked at densities 1 and 1.25. Keyboard placement on the first server board kept offsets (−2, −4) through a resize from 1360 to 1320 pixels and back before confirmation. Both cut controls remained reachable at 860 × 600 and 1024 × 650. On Premiere the S3 cut remained clickable after a move and resize to 1024 × 650.
 
-`node tools/art/lunar/verify-construction.mjs` covers construction and reload at densities 1.25 and 2, including a first server repair from 0/3 to 3/3 and removal of a dormant strand on Premiere.
+At display densities 1.25 and 2, repair the first server from 0/3 to 3/3 and remove a dormant strand on Premiere. Reload after each edit to check persistence.
 
 ## Mounted machinery
 

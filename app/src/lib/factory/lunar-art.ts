@@ -1,3 +1,5 @@
+import { drawDeskPlatform, serviceArt, crateStrip } from './desk-platform';
+import { serviceSteps } from './desk-stroke';
 import { deckTileSheet, deckShadowSheet, stampDeckTile, stampShadow } from './deck-sprites';
 import {
 	names,
@@ -6,7 +8,6 @@ import {
 	attachment,
 	rise,
 	strokes,
-	nodeOffsets,
 	rim,
 } from './lunar-atlas.json';
 import { conveyorPainter } from './floor-conveyor';
@@ -47,6 +48,7 @@ export async function lunarArt(
 	treatment: string,
 	crane?: { pace: number; bottom: number },
 ): Promise<FloorArt> {
+	const platform = new Map<string, HTMLImageElement>();
 	const image = new Image();
 	image.src = treatment === 'Dither' ? '/lunar/atlas.png' : '/lunar/comparison.png';
 	const deckTiles = new Image();
@@ -65,6 +67,12 @@ export async function lunarArt(
 		conveyor.src ? conveyor.decode() : undefined,
 		deckTiles.src ? deckTiles.decode() : undefined,
 		shadows.src ? shadows.decode() : undefined,
+		...[...serviceArt, crateStrip].map(async url => {
+			const sheet = new Image();
+			sheet.src = url;
+			await sheet.decode();
+			platform.set(url, sheet);
+		}),
 	]);
 	const rows = new Map(names.map((name, i) => [name, i * size]));
 	const spans = new Map<PlaybackRoute, ReturnType<typeof fiberRun>>();
@@ -166,8 +174,15 @@ export async function lunarArt(
 				return;
 			}
 			const service = playback.occupancy(n.id)?.service;
-			const carousel = sprite.art === 'nodejs';
-			const phase = servicePose(clock.playhead, service, still, carousel);
+			if (sprite.platform) {
+				const t = service && service.end > service.start && clock.playhead >= service.start && clock.playhead < service.end
+					? (clock.playhead - service.start) / (service.end - service.start) : -1;
+				drawDeskPlatform(ctx, platform, x, n.y, t < 0 ? 0 : 1 + (service?.kind === 'read' ? 0 : serviceSteps + 1) + Math.round(serviceSteps * (still ? 0.5 : t)), !!n.pressure);
+				if (n.modules?.length) stamp(ctx, service?.kind === 'read' ? 'sqliteRead' : 'sqlite',
+					x + attachment[0], y + attachment[1], servicePose(clock.playhead, service, still));
+				return;
+			}
+			const phase = servicePose(clock.playhead, service, still);
 			if (sprite.art === 'celery') {
 				if (phase > strokes) stamp(ctx, 'celeryReturn', x, y, phase - strokes);
 				else stamp(ctx, 'celery', x, y, phase);
@@ -177,12 +192,7 @@ export async function lunarArt(
 			const database = sprite.art === 'postgresql';
 			const tier = Math.round(sprite.rise / (database ? 14 : 13));
 			const row = database && read ? 'postgresRead' : sprite.art;
-			stamp(ctx, tier ? row + (tier + 1) : row, x, y, carousel ? 0 : phase);
-			if (carousel) {
-				const roofY = y + nodeOffsets[tier];
-				if (phase > strokes) stamp(ctx, 'nodeLoopReturn', x, roofY, phase - strokes);
-				else stamp(ctx, 'nodeLoop', x, roofY, phase);
-			}
+			stamp(ctx, tier ? row + (tier + 1) : row, x, y, phase);
 			if (n.modules?.length)
 				stamp(ctx, read ? 'sqliteRead' : 'sqlite', x + attachment[0], y + attachment[1], Math.ceil(phase / 2));
 		},

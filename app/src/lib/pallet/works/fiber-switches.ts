@@ -1,29 +1,46 @@
 import type { Point } from '../../game/polyline';
-import { cableKey, fiberPitchLimit } from './cable-key';
+import { cableKey, fabricBranches, fiberPitchLimit } from './cable-key';
 import type { Layout } from './construction';
 import type { Playback } from './playback';
-import { groundOffset, halfTile } from './workshop-camera';
+import { groundOffset, halfTile, type WorkshopCamera } from './workshop-camera';
+import { contactShadow } from './workshop-deck';
 
+export const fabricSheet = '/machines/fabric.png';
+export { fabricBranches } from './cable-key';
 export const switchSheet = '/machines/fiber-switch.png';
+
+/** Distance from the glass centre, as a fraction of the contact's reach. */
+export function fabricPose(distance: number, reduced = false) {
+	if (distance >= 1) return 0;
+	return reduced ? 3 : Math.min(3, Math.ceil(4 * (1 - distance)));
+}
+
+export function fabricBody(
+	c: CanvasRenderingContext2D, sheet: CanvasImageSource, x: number, y: number, pose: number,
+) {
+	c.drawImage(sheet, pose * 112, 0, 112, 88, x - 56, y - 52, 112, 88);
+}
+
 export interface FiberSwitch extends Point {
+	fabric: boolean;
 	owner: number;
 	bay: number;
 	peers: number[];
 }
 
-export function toggleSwitch(layout: Layout, { owner, bay }: FiberSwitch): Layout {
+export function toggleSwitch(layout: Layout, { owner, bay, fabric }: FiberSwitch): Layout {
 	const site = layout[owner];
 	if (!site) return layout;
+	if (fabric) return layout.with(owner, { ...site, fabric: site.fabric === bay ? undefined : bay });
 	const current = site.switches ?? [];
 	const switches = current.includes(bay) ? current.filter(b => b !== bay) : [...current, bay];
-	const { x, y } = site;
-	return layout.with(owner, switches.length ? { x, y, switches } : { x, y });
+	return layout.with(owner, { ...site, switches: switches.length ? switches : undefined });
 }
 
 // The switch lives in a service aisle beside the machine. Keep every other
 // foundation (including vacant sites), its casing and its controls clear.
 // Reserve one contact for the trunk. The others take individual fibers.
-export function switchSites(play: Playback, layout: Layout, positions: readonly Point[]) {
+export function switchSites(play: Playback, layout: Layout, positions: readonly Point[], camera: WorkshopCamera) {
 	const installed: FiberSwitch[] = [];
 	const choices: FiberSwitch[] = [];
 	const site = play.shift.card.site;
@@ -35,30 +52,41 @@ export function switchSites(play: Playback, layout: Layout, positions: readonly 
 		if (!peers) feeds.set(s.jack, peers = []);
 		peers.push(s.pad);
 	}
-	function fitting(owner: number, bay: number, peers: number[]) {
+	function fitting(owner: number, bay: number, peers: number[], fabric: boolean) {
 		const here = positions[owner];
-		const x = here.x + (bay % 2 ? 8 : -8) * halfTile.x;
-		const y = here.y + (bay >= 2 ? 12 : -12) * halfTile.y;
+		const steps = fabric ? 14 : 12;
+		const anchor = {
+			x: here.x + (bay % 2 ? 8 : -8) * halfTile.x,
+			y: here.y + (bay >= 2 ? steps : -steps) * halfTile.y,
+		};
+		const { x, y } = camera.anchor(camera.foundation(anchor, fabric ? 2 : 1));
 		const distance = (i: number) => Math.hypot(positions[i].x - x, (positions[i].y - y) * halfTile.x / halfTile.y);
-		const nearest = peers.slice().sort((a, b) => distance(a) - distance(b) || a - b).slice(0, fiberPitchLimit - 1);
-		return { owner, bay, x, y, peers: nearest };
+		const nearest = peers.slice().sort((a, b) => distance(a) - distance(b) || a - b).slice(0, fabric ? fabricBranches : fiberPitchLimit - 1);
+		return { owner, bay, fabric, x, y, peers: nearest };
+	}
+	function install(owner: number, bay: number, fabric: boolean) {
+		const peers = feeds.get(owner) ?? [];
+		const s = fitting(owner, bay, peers, fabric);
+		installed.push(s);
+		feeds.set(owner, peers.filter(i => !s.peers.includes(i)));
 	}
 	for (const [owner, pad] of layout.entries()) {
-		for (const bay of pad?.switches ?? []) {
-			const peers = feeds.get(owner) ?? [];
-			const s = fitting(owner, bay, peers);
-			installed.push(s);
-			feeds.set(owner, peers.filter(i => !s.peers.includes(i)));
-		}
+		for (const bay of pad?.switches ?? []) install(owner, bay, false);
+		if (pad?.fabric !== undefined) install(owner, pad.fabric, true);
 	}
 	for (const [owner, peers] of feeds) {
 		if (peers.length < 2) continue;
-		for (let bay = 0; bay < 4; bay++) {
-			const s = fitting(owner, bay, peers);
-			if (s.x < 48 || s.x > site.width - 48 || s.y < 64 || s.y > site.height - 42) continue;
-			if (positions.some(p => Math.abs(p.x - s.x) < 88 && Math.abs(p.y - s.y) < 135)) continue;
-			if (installed.some(p => Math.abs(p.x - s.x) < 72 && Math.abs(p.y - s.y) < 58)) continue;
-			choices.push(s);
+		for (const fabric of [false, true]) {
+			if (fabric && layout[owner]?.fabric !== undefined) continue;
+			for (let bay = 0; bay < 4; bay++) {
+				const s = fitting(owner, bay, peers, fabric);
+				const edge = fabric ? 60 : 48;
+				if (s.x < edge || s.x > site.width - edge || s.y < 64 || s.y > site.height - 42) continue;
+				if (positions.some(p => Math.abs(p.x - s.x) < 88 && Math.abs(p.y - s.y) < 135)) continue;
+				if (installed.some(p => Math.abs(p.x - s.x) < (p.fabric || fabric ? 106 : 72) &&
+					Math.abs(p.y - s.y) < (p.fabric || fabric ? 75 : 58))) continue;
+				choices.push(s);
+			}
 		}
 	}
 	return { installed, choices };
@@ -91,18 +119,11 @@ export function switchBody(
 ) {
 	const y = s.y - groundOffset;
 	if (ghost) c.globalAlpha = 0.62;
-	c.drawImage(sheet, activity * 64, 0, 64, 64, s.x - 32, y - 42, 64, 64);
+	if (s.fabric) fabricBody(c, sheet, s.x, y, activity);
+	else c.drawImage(sheet, activity * 64, 0, 64, 64, s.x - 32, y - 42, 64, 64);
 	if (ghost) c.globalAlpha = 1;
 }
 
 export function switchShadow(c: CanvasRenderingContext2D, s: FiberSwitch) {
-	const y = s.y - groundOffset;
-	for (let edge = 3; edge >= 0; edge--) {
-		c.fillStyle = edge === 0 ? '#09121dcc' : '#080f1b32';
-		const h = 14 + edge;
-		for (let j = -h; j <= h; j++) {
-			const w = Math.round((h - Math.abs(j)) * 24 / 14);
-			c.fillRect(s.x - w, y + j + 2, w * 2 + 1, 1);
-		}
-	}
+	contactShadow(c, s.x, s.y - groundOffset, s.fabric ? 2 : 1);
 }

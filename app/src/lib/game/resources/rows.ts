@@ -1,5 +1,10 @@
 /** The partitions a store spreads its rows over. Reads and writes cost work units on the partitions they touch. */
 export const partitions = [0, 1, 2, 3] as const;
+/** One disk work unit takes one simulated millisecond at the standard rate. */
+export const rowReadBaseMs = 2;
+export const rowScanMs = 1;
+export const rowWriteMs = 7;
+export const indexWriteMs = 9;
 export type Value = string | number | boolean;
 export type Row = Record<string, Value>;
 export type Field<R> = Extract<keyof R, string>;
@@ -11,10 +16,14 @@ export interface IndexDef<R> {
 	order: readonly Order<R>[];
 	buckets: 1 | 4;
 }
-export interface Query<R> {
-	field: Field<R>; value: Value; order: readonly Order<R>[]; limit: number;
+export interface Equality<R> { field: Field<R>; value: Value }
+export interface Query<R> extends Equality<R> {
+	readonly and?: Equality<R>;
+	order: readonly Order<R>[]; limit: number;
 	after?: readonly Value[]; watermark?: { field: Field<R>; max: number };
 }
+/** With no equality predicate the store must examine every row. */
+type Scan<R> = Omit<Query<R>, 'field' | 'value' | 'and'> & { field?: never; value?: never; and?: never };
 export interface ReadPlan<R> { nodes: number[]; work: number[]; rows: number; found: R[] }
 
 export function hash(value: Value) {
@@ -52,6 +61,14 @@ export class RowIndex<R extends Row> {
 	}
 	sizeAt(node: number) { return this.counts[node]; }
 	get(id: Value) { return this.records.get(id); }
+	getMany(ids: ReadonlySet<Value>) {
+		const found: R[] = [];
+		for (const id of ids) {
+			const row = this.get(id);
+			if (row) found.push(row);
+		}
+		return found.sort((a, b) => compare(a[this.def.id], b[this.def.id]));
+	}
 	values() { return this.records.values(); }
 	bucket(row: R) { return hash(row[this.def.id]) % this.def.buckets; }
 	partition(row: R) { return (hash(row[this.def.group]) + this.bucket(row)) % this.nodes.length; }
@@ -61,8 +78,14 @@ export class RowIndex<R extends Row> {
 		if (old) {
 			this.counts[this.partition(old)]--;
 			if (group !== id) {
-				const list = this.groups.get(old[group])!.get(this.bucket(old))!;
+				const previous = this.groups.get(old[group])!;
+				const bucket = this.bucket(old);
+				const list = previous.get(bucket)!;
 				list.splice(list.indexOf(old), 1);
+				if (!list.length && old[group] !== row[group]) {
+					previous.delete(bucket);
+					if (!previous.size) this.groups.delete(old[group]);
+				}
 			}
 		}
 		this.records.set(row[id], row);
@@ -81,12 +104,15 @@ export class RowIndex<R extends Row> {
 		}
 		rows.splice(low, 0, row);
 	}
-	read(q: Query<R>): ReadPlan<R> {
+	read(q: Query<R> | Scan<R>): ReadPlan<R> {
 		const plan: ReadPlan<R> = { rows: 0, nodes: [], work: [], found: [] };
 		const { group, id } = this.def;
-		if (q.field === id && group === id && !q.after && !q.watermark) {
-			const row = this.get(q.value);
-			return { rows: 1, nodes: [hash(q.value) % this.nodes.length], work: [2], found: row ? [row] : [] };
+		const seek = q.field === group ? q.value : q.and?.field === group ? q.and.value : undefined;
+		const matches = (row: R) => (q.field === undefined || row[q.field] === q.value) &&
+			(!q.and || row[q.and.field] === q.and.value);
+		if (seek !== undefined && group === id && !q.after && !q.watermark) {
+			const row = this.get(seek);
+			return { rows: 1, nodes: [hash(seek) % this.nodes.length], work: [rowReadBaseMs], found: row && matches(row) ? [row] : [] };
 		}
 		const afterCursor = (row: R) => {
 			if (!q.after) return true;
@@ -102,11 +128,11 @@ export class RowIndex<R extends Row> {
 			const value = row[q.watermark.field];
 			return typeof value === 'number' && value <= q.watermark.max;
 		};
-		if (group === q.field && group !== id) {
+		if (seek !== undefined && group !== id) {
 			const ordered = q.order.every((v, i) => v.field === this.def.order[i]?.field &&
 				!!v.descending === !!this.def.order[i].descending);
 			for (let bucket = 0; bucket < this.def.buckets; bucket++) {
-				const rows = this.groups.get(q.value)?.get(bucket) ?? [];
+				const rows = this.groups.get(seek)?.get(bucket) ?? [];
 				let low = 0, high = rows.length;
 				while (ordered && q.after && low < high) {
 					const mid = (low + high) >>> 1;
@@ -115,22 +141,22 @@ export class RowIndex<R extends Row> {
 				let examined = 0, matched = 0;
 				for (let i = low; i < rows.length; i++) {
 					examined++;
-					if (!withinWatermark(rows[i]) || (!ordered && !afterCursor(rows[i]))) continue;
+					if (!matches(rows[i]) || !withinWatermark(rows[i]) || (!ordered && !afterCursor(rows[i]))) continue;
 					plan.found.push(rows[i]);
 					if (ordered && ++matched === q.limit) break;
 				}
-				plan.nodes.push((hash(q.value) + bucket) % this.nodes.length);
+				plan.nodes.push((hash(seek) + bucket) % this.nodes.length);
 				plan.rows += examined;
-				plan.work.push(2 + examined);
+				plan.work.push(rowReadBaseMs + rowScanMs * examined);
 			}
 		} else {
 			for (const p of this.nodes) {
 				plan.nodes.push(p);
 				plan.rows += this.counts[p];
-				plan.work.push(2 + this.counts[p]);
+				plan.work.push(rowReadBaseMs + rowScanMs * this.counts[p]);
 			}
 			for (const row of this.records.values())
-				if (row[q.field] === q.value && afterCursor(row) && withinWatermark(row)) plan.found.push(row);
+				if (matches(row) && afterCursor(row) && withinWatermark(row)) plan.found.push(row);
 		}
 		plan.found.sort((a, b) => compareRows(a, b, q.order));
 		if (plan.found.length > q.limit) plan.found.length = q.limit;
@@ -158,16 +184,20 @@ export class RowStore<R extends Row> {
 		this.primary = new RowIndex(primary);
 		if (secondary) this.secondary = new RowIndex(secondary);
 	}
-	seed(row: R) { this.primary.add(row); this.secondary?.add(row); }
+	/** One visibility boundary for an insert or a full replacement. Timed
+	 * callers invoke this only once all synchronous work has completed. */
+	replace(row: R) { this.primary.add(row); this.secondary?.add(row); }
+	seed(row: R) { this.replace(row); }
 	/** A single commit after the caller's service interval. A key collision
 	 * returns the original row and leaves both indexes untouched. */
 	insertIfAbsent(row: R): R | undefined {
 		const conflict = this.primary.get(row[this.primary.def.id]);
-		if (!conflict) this.seed(row);
+		if (!conflict) this.replace(row);
 		return conflict;
 	}
-	read(query: Query<R>) {
-		const index = this.secondary?.def.group === query.field ? this.secondary : this.primary;
+	read(query: Query<R> | Scan<R>) {
+		const index = this.secondary && (this.secondary.def.group === query.field || this.secondary.def.group === query.and?.field)
+			? this.secondary : this.primary;
 		return index.read(query);
 	}
 	write(row: R, asyncIndex: boolean, enqueue: (p: number, units: number, finish: () => void) => void,
@@ -176,26 +206,26 @@ export class RowStore<R extends Row> {
 		const nodes = [this.primary.partition(row)];
 		// A conflict is decided when the write would become visible. Two
 		// concurrent creates must not both succeed, even with different stamps.
-		const commit = (lookup?: RowIndex<R>) => {
+		const commit = (indexLater = false) => {
 			const conflict = condition && this.primary.get(row[this.primary.def.id]);
 			if (condition && (condition.operation === 'Create' ? !!conflict : !conflict)) {
 				condition.reject();
 				return false;
 			}
-			this.primary.add(row);
-			lookup?.add(row);
+			if (indexLater) this.primary.add(row);
+			else this.replace(row);
 			ack(nodes);
 			return true;
 		};
-		enqueue(nodes[0], 7, () => {
+		enqueue(nodes[0], rowWriteMs, () => {
 			const lookup = this.secondary;
 			if (!lookup) { commit(); return; }
 			const target = lookup.partition(row);
 			if (!nodes.includes(target)) nodes.push(target);
-			if (asyncIndex) { if (!commit()) return; pending(1); }
-			enqueue(target, 9, () => {
+			if (asyncIndex) { if (!commit(true)) return; pending(1); }
+			enqueue(target, indexWriteMs, () => {
 				if (asyncIndex) { lookup.add(row); pending(-1); }
-				else commit(lookup);
+				else commit();
 			});
 		});
 	}

@@ -2,7 +2,14 @@ import type { Tier } from '../campaign/runtime';
 import { starter, uninstall, type Kind, type Board } from '../factory/topology';
 
 export type FailureClass = 'app' | 'ingress' | 'writer' | 'replica' | 'site';
+interface WriteTraffic {
+	readonly seconds: 'all' | readonly number[];
+	readonly offsetMs: number;
+}
+const publication: WriteTraffic = { seconds: [3], offsetMs: 850 };
+const updates: WriteTraffic = { seconds: 'all', offsetMs: 850 };
 export interface Drill {
+	readonly linkLoss?: readonly import('../game/engine/link-loss').LinkLoss[];
 	id: string;
 	title: string;
 	tier: Tier;
@@ -11,6 +18,9 @@ export interface Drill {
 	faults: FailureClass[];
 	build: Kind[];
 	demand: number;
+	writeTraffic?: WriteTraffic;
+	replicationLinks?: boolean;
+	/** Require timely, durable updates during the outage. */
 	writes?: boolean;
 	probes?: boolean;
 	sites?: boolean;
@@ -54,6 +64,7 @@ export const drills: Drill[] = [
 	},
 	{
 		id: 'reader-failover',
+		writeTraffic: publication,
 		title: 'Serve reads with the writer offline',
 		tier: 'Senior',
 		faults: ['writer'],
@@ -77,6 +88,8 @@ export const drills: Drill[] = [
 	},
 	{
 		id: 'writer-recovery',
+		writeTraffic: updates,
+		replicationLinks: true,
 		title: 'Restore writes after primary loss',
 		tier: 'Senior',
 		faults: ['writer'],
@@ -89,6 +102,7 @@ export const drills: Drill[] = [
 	},
 	{
 		id: 'site-loss',
+		writeTraffic: publication,
 		title: 'Lose a serving site',
 		tier: 'Staff',
 		faults: ['site'],
@@ -101,6 +115,8 @@ export const drills: Drill[] = [
 	},
 	{
 		id: 'service-ha',
+		writeTraffic: updates,
+		replicationLinks: true,
 		title: 'Keep the service online',
 		tier: 'Staff',
 		faults: ['ingress', 'app', 'writer', 'replica', 'site'],

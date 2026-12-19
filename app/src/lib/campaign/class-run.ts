@@ -60,6 +60,8 @@ export interface ClassProfile {
 	readonly title: string;
 	readonly objective: string;
 	readonly client: string;
+	/** Use the complete finite window for percentiles when the shift has an end. */
+	readonly seconds?: number;
 	/** Keys requests are drawn from: videos in a library, shots in a film. */
 	readonly keys: number;
 	/** Most the floor may cost per hour. */
@@ -94,7 +96,16 @@ export function classRun(profile: ClassProfile, board: Installation, seed: numbe
 	const sim = new Factory(mediaBoard(board), offer, seed, newService('online'), {
 		readsPerSecond: () => 0, hot: 0, classes: profile.classes, outages: [...outages],
 	});
-	const stats = new ClassStats(profile.classes);
+	// One input can contribute at most one measured sample to each series.
+	// Bound whole-shift results by offers without preallocating that space.
+	let samples: number | undefined;
+	if (profile.seconds !== undefined) {
+		samples = 0;
+		for (const c of profile.classes)
+			for (let sec = 0; sec < profile.seconds; sec++) samples += classArrivals(c, sec);
+		samples = Math.max(1, samples);
+	}
+	const stats = new ClassStats(profile.classes, samples);
 	sim.workloadReplyObserved = (trace: Trace) => stats.observe(trace);
 	const floor = (): FloorState => ({
 		board,

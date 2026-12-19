@@ -1,4 +1,5 @@
 import type { RunEvidence } from './model-run';
+import { clientsAt } from './resources/client';
 import type { Job, UploadPlan } from './upload-service';
 
 interface Second {
@@ -25,6 +26,27 @@ interface Readings {
 }
 
 export const ms = (t?: number) => (t === undefined ? '—' : Math.round(t) + ' ms');
+
+/** Each dashboard has its own visit. Without polling, the uploader checks the ID once. */
+export function uploadClientReadings(
+	jobs: readonly Job[],
+	plan: Pick<UploadPlan, 'clients' | 'ackMs' | 'delayMs' | 'deadline'>,
+) {
+	return jobs.flatMap(job => job.clients.map((visit, index) => {
+		const name = job.clients.length > 1
+			? (job.clientName ?? job.name + ' · Viewer') + ' ' + (index + 1)
+			: job.clientName ?? job.name;
+		const receipt = ms(job.profile?.maxReceiptMs ?? plan.ackMs);
+		const subject = job.clientName ? ' for ' + job.name : '';
+		const promise = 'I need a working ID' + subject + ' within ' + receipt + ' of the final byte.';
+		if (!plan.clients) return visit.reading(name, promise, 'My ID worked.');
+		const due = job.profile?.maxWaitMs === undefined ? plan.deadline : visit.start + job.profile.maxWaitMs;
+		const delay = ms(job.profile?.maxDiscoveryMs ?? plan.delayMs);
+		return visit.reading(name,
+			promise + ' Show me the result within ' + delay + ' of completion and by ' + ms(due) + '.',
+			'I saw the completed job.');
+	}));
+}
 
 /** Both the benchmark and the live floor read these same job and machine counters. */
 export function uploadReadings(p: UploadPlan, state: Readings) {
@@ -129,6 +151,7 @@ export function uploadReadings(p: UploadPlan, state: Readings) {
 		return [
 			{
 				title: 'Upload timeline',
+				clients: clientsAt(uploadClientReadings(jobs, p), state.now),
 				columns: [
 					'File',
 					'Body',

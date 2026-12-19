@@ -655,7 +655,6 @@
 		font: var(--game-label);
 		text-transform: uppercase;
 		color: var(--lunar-sand);
-		letter-spacing: 0.05em;
 		margin: 18px 0 8px;
 	}
 	.workspace :global(p),
@@ -756,11 +755,12 @@
 	.workspace :global(select) {
 		font: var(--game-label);
 		color: var(--lunar-light);
-		background: var(--lunar-inset);
+		background-color: var(--lunar-inset);
 		border: 1px solid var(--lunar-edge);
 		padding: 8px;
 		max-width: 100%;
 	}
+	.workspace :global(select) { padding-inline-end: var(--ui-select-arrow); }
 	.workspace :global(button) {
 		cursor: pointer;
 	}

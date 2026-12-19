@@ -26,7 +26,7 @@ Replayed the [eight Junior goals](workshop-playtest-hosts.md#how-much-work-fits-
 | Six launch masters | A CPU and a GPU without a toleration each complete 0/6, for different reasons. Two eligible Spot Pods lose work at 5 s and finish 2/6. Owned capacity with the toleration delivers 6/6 by 17,504 ms. |
 | A safe release | Two slots leave no room to roll. A third lets v3 start, fail readiness at 6 s and keep its slot. Healthy v2 delivers 1,400 later replies. |
 | A trial run | A 10% split and a separate rollout yield 200 trial replies and 1,140 later v2 replies. |
-| Two entrances | Shortening address lifetime from 6 s to zero raises timely service from 81.81% to 99.9%. A fiber cut leaves the Pod standing. |
+| Two entrances | Shortening address lifetime from 6 s to zero raises timely service from [83.24% to 99.9%](scripts/mission-relay.md#follow-a-cached-address). A fiber cut leaves the Pod standing. |
 | An entire region | One Pod per entrance gives 67.61%. Two each give 99.88% under the same outages. |
 | Fetch the edition | With two edition Pods, reducing the configured remote hop from 120 to 40 ms raises timely service from 81.48% to 97.68%. Crossings rise from 1,338 to 1,343. |
 | An export rush | A late lease, warm capacity and four workers give 0, 6 and 8 completions respectively. A package running from 19,004 to 24,504 ms is still on the motor at closing time, 24,000 ms. |
@@ -72,7 +72,7 @@ These are simulation parameters for the puzzles. They do not predict hardware pe
 
 [Watch PostgreSQL at 1×](recordings/postgres-batches.mp4). The recall occupies the drive for 74 × 3 ms. One tank, 100 kits occupies it for 101 × 3 ms. Adjacent writes share smooth lift trips. Deferred copies let intervening reads take the drive. Replay samples a few commits for inspection and retains every service interval for the lift.
 
-There are two distinct correctness questions. A cache fill becomes visible only at completion. A purge at 137 ms can still lose to an older in-flight fill at 138 ms. The Auction Night test preserves that race. Separately, an empty query makes its 16 ms round trip without reserving a drive. A cancelled request that never starts takes no CPU time. Initial stock, passive expiry, grading and inspection do no independent service. Bookkeeping inside a charged operation shares its interval. The GPU first-token measurement ends at generation.
+There are two distinct correctness questions. A cache fill becomes visible only at completion. A purge at 137 ms can still lose to an older in-flight fill at 138 ms. The Auction Night test preserves that race. Separately, an empty query makes its 16 ms round trip without reserving a drive. A cancelled request that never starts takes no CPU time. Initial stock, passive expiry, grading and inspection do no independent service. Bookkeeping inside a charged operation shares its interval. The GPU first-token measurement ends when the crew receives the first token. [Compare send and receipt](scripts/llm-serving.md#follow-a-reply).
 
 ## Balance and replay
 
@@ -80,18 +80,10 @@ Compared against the previous local build (`f77b5a7`) without moving targets. Ac
 
 These are developer playtests and automated replays. Independent saves cleared all 116 campaign goals and 19 lessons on desktop. The separate New Grad and Junior passes tried 36 and 52 failed starts and solutions. Seven crafting shifts passed at 1360 × 810 and 1550 × 950. The 1× pause and resume check measured 30 frames per second at 1.25 device scale. First-time recognition of a two-slot pair and the first stale read still need a blind playtest.
 
-Run the following from the repository root with the game at localhost port 5173.
+Run `npm test` from `app/`. In the browser, compare failed starters with passing designs, pause and resume at 1×, and inspect the stale read on both sites. To capture the examples, run these commands from the repository root with the game on port 5173.
 
 ```sh
 export YARD_URL=http://localhost:5173
-node tools/art/lunar/verify-campaign.mjs
-node tools/art/lunar/verify-tutorial.mjs
-node tools/art/lunar/verify-new-grad-kits.mjs --desktop
-node tools/art/lunar/verify-junior-kits.mjs --desktop
-node tools/art/lunar/verify-cron-jobs.mjs --desktop
-node tools/art/lunar/verify-crafting.mjs
-node tools/art/lunar/verify-animation.mjs --desktop
-node tools/art/lunar/verify-replication.mjs --shots
 node tools/art/lunar/record-pace.mjs sites
 node tools/art/lunar/record-pace.mjs stale
 node tools/art/lunar/bake-pod-rack.mjs --verify

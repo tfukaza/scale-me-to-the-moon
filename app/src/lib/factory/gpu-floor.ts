@@ -1,7 +1,11 @@
+import { platformModels, platformPreviews, serviceCell } from './desk-platform';
+import { deskStroke } from './desk-stroke';
 import { padSteps } from './yard-atlas';
 import { AnimationFrames } from '../ui/animation-frames';
-import { LinkMotion, type Lead } from './link-motion';
+import { LinkMotion, seatedJack, type Lead, type LeadJack } from './link-motion';
 import { machineSprites } from './machine-sprites';
+import { vaultCell, vaultModels, vaultPreviews } from './desk-postgres';
+import { settledQueueShutter } from '../pallet/vault';
 import { lifeUrl, lifeAlpha } from './life';
 import { liftSheet, liftBed, liftHead, liftOffset } from './floor-sprite';
 import type { AssignedPod } from './cluster';
@@ -31,7 +35,7 @@ import { footprintRadius, machineRadius } from './topology';
 import type { InstancePhase } from './service-art';
 import { TrafficPlayback, dotSize, pixelCount, serviceSlotColor, slotOutline, slotOutlineColor, streakColors, type TrafficPainter } from './traffic-playback';
 import { pixelLine } from './pixel-line';
-import { jackOrigin, jackSprite, cableJackFacing, jackFacing, type JackFacing } from './ethernet-jack';
+import { jackOrigin, jackSprite, jackFacing, type JackFacing } from './ethernet-jack';
 
 const colors: Record<InstancePhase, number> = {
 	ready: 0x93ead7,
@@ -40,7 +44,7 @@ const colors: Record<InstancePhase, number> = {
 	failed: 0xee8d77,
 	offline: 0x738381,
 };
-const flashes = { reply: 0x46beff, request: 0x58f9a6, rejected: 0xff5e39, background: 0xbdc9ec, waiting: 0xffd27e };
+const flashes = { reply: 0x46beff, request: 0x58f9a6, rejected: 0xff5e39, background: 0xbdc9ec, waiting: 0xffd27e, address: 0xf1f3eb };
 
 function stroke(g: Graphics, pts: readonly Point[], color: number, width: number, dash = 0) {
 	const sink = {
@@ -72,6 +76,7 @@ class Equipment {
 	private readonly modules: Sprite[] = [];
 	private rail?: Sprite;
 	private handoff?: Sprite;
+	private queueShutters?: Sprite;
 	private bed?: Sprite;
 	private readonly contact: Sprite;
 	private readonly chassis: Sprite;
@@ -143,7 +148,7 @@ class Equipment {
 				sprite.position.set(podSpriteX, podSpriteY + podInset - podStackHeight(pods, i));
 			}
 		}
-		this.glow.texture = this.atlas.get('outline' + machineRadius);
+		this.glow.texture = this.atlas.get('outline' + footprintRadius(n.kind, n.sprite.art));
 		this.plate.position.set(this.x - 80, this.y - 110);
 		this.contact.position.set(this.x - 96, this.y - 76);
 		this.chassis.position.copyFrom(this.contact.position);
@@ -163,7 +168,7 @@ class Equipment {
 		}
 	}
 
-	animate(pose: Pose, handoff: ReturnType<typeof updateHandoff>) {
+	animate(pose: Pose, handoff: ReturnType<typeof updateHandoff>, stroke: number, waiting = 0, refused = false) {
 		const { node, dx, dy, frame, read } = pose;
 		this.contact.visible = this.plate.visible = pose.pad >= 0;
 		this.plate.texture = this.atlas.get(pose.pad >= padSteps || pose.pad < 0 ? 'plate' : 'pad' + pose.pad);
@@ -180,7 +185,10 @@ class Equipment {
 			socket.y = node.sprite.rise;
 			socket.visible = true;
 		} else if (this.bed) this.bed.visible = false;
-		const image = pose.life >= 0 ? this.atlas.animation(lifeUrl(node.sprite.model), pose.life)
+		const vault = node.sprite.vault;
+		const image = node.sprite.platform ? this.atlas.platform(stroke, !building && !!(node.pressure || node.smoking))
+			: vault ? this.atlas.postgres(vault, stroke, !building && !!(node.pressure || node.smoking || refused))
+			: pose.life >= 0 ? this.atlas.animation(lifeUrl(node.sprite.model), pose.life)
 			: lifting ? this.atlas.animation(liftSheet, liftHead(pose))
 			: this.atlas.animation(read ? node.sprite.readUrl : node.sprite.motionUrl, pose.tierY ? 0 : frame);
 		// Clip the moving head at its mounting surface without scaling or mutating a shared frame.
@@ -194,7 +202,15 @@ class Equipment {
 		} else this.body.texture = image;
 		this.body.alpha = pose.life >= 0 ? lifeAlpha(pose.life) : 1;
 		this.body.y = lifting ? node.sprite.rise + liftOffset(pose) : pose.tierY;
-		this.assembly.position.set(this.x + dx - 68, this.y - mountRise - 100 - node.sprite.rise + dy);
+		if (vault) {
+			const shutters = this.queueShutters ??= this.assembly.addChild(new Sprite());
+			shutters.texture = this.atlas.postgresShutters(settledQueueShutter(building ? 0 : waiting));
+			shutters.alpha = this.body.alpha;
+			shutters.y = this.body.y;
+		}
+		if (node.sprite.platform) this.assembly.position.set(this.x + dx - serviceCell.x, this.y + dy - serviceCell.y);
+		else if (vault) this.assembly.position.set(this.x + dx - vaultCell.x, this.y + dy - vaultCell.y);
+		else this.assembly.position.set(this.x + dx - 68, this.y - mountRise - 100 - node.sprite.rise + dy);
 		this.lights.position.set(this.x + dx, this.y + dy - mountRise);
 		if (!building && handoff) {
 			const stamp = this.handoff ??= this.props.addChild(new Sprite());
@@ -211,7 +227,8 @@ class Equipment {
 			module.texture = life >= 0 ? this.atlas.animation(lifeUrl('sqlite'), life)
 				: this.atlas.animation(read ? readModuleSheet : moduleSheet, col);
 			module.alpha = life >= 0 ? lifeAlpha(life) : 1;
-			module.position.set(31 - dx, 16 + node.sprite.rise - dy - i * 28);
+			if (node.sprite.platform) module.position.set(serviceCell.x + 31 - 68 - dx, serviceCell.y - 100 - dy - i * 28);
+			else module.position.set(31 - dx, 16 + node.sprite.rise - dy - i * 28);
 		}
 		const stamps = building ? undefined : pose.exhaust?.stamps;
 		for (let i = 0; i < Math.max(this.exhaust.length, stamps?.length ?? 0); i++) {
@@ -516,27 +533,34 @@ export async function drawGpuFloor(
 			}
 	}
 	let jackCount = 0;
-	function paintJack(point: Point, selected: boolean, facing: JackFacing, preview = false) {
-		const layer = !preview && (facing === 'top' || facing === 'left') ? rearJacks : jackLayer;
+	function paintJack(point: Point, selected: boolean, facing: JackFacing, layer: Container, depth = 0) {
 		const jack = jacks[jackCount] ??= new Sprite();
 		if (jack.parent !== layer) layer.addChild(jack);
 		jackCount++;
 		jack.texture = atlas.get(jackSprite(facing, selected));
 		jack.position.set(Math.round(point.x) - jackOrigin.x, Math.round(point.y) - jackOrigin.y);
+		jack.zIndex = depth;
 		jack.visible = true;
 	}
 	function syncJacks(f: FloorFrame) {
 		jackCount = 0;
-		for (const { route: r, parts, count } of links.leads.values()) {
-			if (!count) continue;
-			const { mounts } = raisedCable(r.pts);
-			if (mounts.length < 2) continue;
-			paintJack(mounts[0], r === f.highlightCable, cableJackFacing(mounts, false));
-			if (count === parts.length) paintJack(mounts[mounts.length - 1], r === f.highlightCable, cableJackFacing(mounts, true));
+		function drawJacks(jacks: readonly LeadJack[], layer: Container, depth = 0) {
+			for (const jack of jacks) {
+				if (!seatedJack(jack)) continue;
+				const { route } = jack.lead;
+				const focused = jack.owner === f.cableOwner && !!f.focusedCables?.has(route.id);
+				paintJack(jack.point, route === f.highlightCable || focused, jack.facing, layer, depth);
+			}
+		}
+		drawJacks(links.rearJacks, rearJacks);
+		for (const [owner, jacks] of links.frontJacks) {
+			const machine = equipment.get(owner);
+			if (machine) drawJacks(jacks, props, machine.assembly.zIndex + 0.0625);
+			else drawJacks(jacks, jackLayer);
 		}
 		if (f.rim) {
 			const { side, socket } = f.rim;
-			paintJack({ x: socket.x, y: socket.y - socketRise }, true, jackFacing[side], true);
+			paintJack({ x: socket.x, y: socket.y - socketRise }, true, jackFacing[side], jackLayer);
 		}
 		for (let i = jackCount; i < jacks.length && jacks[i].visible; i++) jacks[i].visible = false;
 	}
@@ -562,21 +586,30 @@ export async function drawGpuFloor(
 					id === f.destination ? 0xb6db9d : 0xefbd82,
 				);
 		}
-		if (f.suggestion) outline(f.suggestion, machineRadius, 0xefbd82);
+		if (f.suggestion) outline(f.suggestion, f.suggestion.radius ?? machineRadius, 0xefbd82);
 		if (f.guidePath) stroke(cableOverlay, raisedCable(f.guidePath).mounts, 0xffcc83, 3, 8);
 		if (f.highlightCable) stroke(cableOverlay, raisedCable(f.highlightCable.pts).pts, 0xffdc8c, 3);
 		if (f.draft) stroke(cableOverlay, raisedCable(f.draft).mounts, f.destination ? 0xb8dc9e : 0xffdc8c, 4, 8);
 		ghost.visible = ghostPad.visible = ghostContact.visible = ghostChassis.visible = !!f.ghost;
 		if (f.ghost) {
-			const x = Math.round(f.ghost.x) - (f.ghost.radius === machineRadius ? 0 : 24);
-			const y = Math.round(f.ghost.y) - (f.ghost.radius === machineRadius ? 0 : 14);
+			const x = Math.round(f.ghost.x) - (f.ghost.radius >= machineRadius ? 0 : 24);
+			const y = Math.round(f.ghost.y) - (f.ghost.radius >= machineRadius ? 0 : 14);
 			ghostPad.position.set(x - 80, y - 110);
 			ghostContact.position.set(x - 96, y - 76);
 			ghostChassis.position.copyFrom(ghostContact.position);
-			const film = previewLife.get(f.ghost.url);
-			if (film) atlas.prepare(film);
-			ghost.texture = atlas.get(f.ghost.url);
-			ghost.position.set(x - 68, y - 100 - mountRise);
+			const vault = vaultPreviews.get(f.ghost.url);
+			if (platformPreviews.has(f.ghost.url)) {
+				ghost.texture = atlas.platform();
+				ghost.position.set(x - serviceCell.x, y - serviceCell.y);
+			} else if (vault) {
+				ghost.texture = atlas.postgres(vault);
+				ghost.position.set(x - vaultCell.x, y - vaultCell.y);
+			} else {
+				const film = previewLife.get(f.ghost.url);
+				if (film) atlas.prepare(film);
+				ghost.texture = atlas.get(f.ghost.url);
+				ghost.position.set(x - 68, y - 100 - mountRise);
+			}
 			ghost.zIndex = f.ghost.y;
 			outline(f.ghost, f.ghost.radius, 0xefbd82);
 		}
@@ -635,6 +668,8 @@ export async function drawGpuFloor(
 		if (
 			rewired || !previous ||
 			previous.routes !== f.routes ||
+			previous.nodes !== f.nodes ||
+			previous.focusedCables !== f.focusedCables ||
 			previous.highlightCable !== f.highlightCable ||
 			previous.rim !== f.rim
 		)
@@ -665,9 +700,13 @@ export async function drawGpuFloor(
 				base.visible = true;
 			}
 			const sprite = debris[i] ??= props.addChild(new Sprite());
-			sprite.texture = atlas.animation(lifeUrl(model), life);
+			const vault = vaultModels.get(model);
+			const platform = platformModels.has(model);
+			sprite.texture = platform ? atlas.platform() : vault ? atlas.postgres(vault) : atlas.animation(lifeUrl(model), life);
 			sprite.alpha = lifeAlpha(life);
-			sprite.position.set(x, y);
+			if (platform) sprite.position.set(x + 68 - serviceCell.x, Math.round(z) - serviceCell.y);
+			else if (vault) sprite.position.set(x + 68 - vaultCell.x, Math.round(z) - vaultCell.y);
+			else sprite.position.set(x, y);
 			sprite.zIndex = z + 0.01;
 			sprite.visible = true;
 		}
@@ -687,10 +726,12 @@ export async function drawGpuFloor(
 			const item = equipment.get(id)!;
 			const n = pose.node;
 			if (n.cluster?.kind === 'host' && pose.pods) item.placePods(n.cluster.pods, pose.pods, now, !!f.paused || still);
-			const service = playback.occupancy(id)?.service;
+			const load = playback.occupancy(id), service = load?.service;
 			if (service && (pose.frame % 6 === 0 || pose.read === undefined)) pose.read = service.kind === 'read';
 			if (pose.frame < 6) pose.read = undefined;
-			item.animate(pose, updateHandoff(pose, playback, elapsedMs, still, !f.traffic && !!n.active));
+			const stroke = n.sprite.platform || n.sprite.vault ? deskStroke(pose, playback, playhead, still, !!f.traffic) : 0;
+			item.animate(pose, updateHandoff(pose, playback, elapsedMs, still, !f.traffic && !!n.active),
+				stroke, load?.waiting, !!load?.rejected);
 		}
 		for (let i = index; i < packets.length && packets[i].visible; i++) packets[i].visible = false;
 		previous = f;

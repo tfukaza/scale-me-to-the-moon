@@ -4,11 +4,16 @@ type Surface = CanvasRenderingContext2D;
 
 // Sweep the jib across the deck edge and ease back through the same poses. Sample the
 // existing playhead so a pause, replay or speed change also applies here.
-export function cranePose(elapsed: number, still: boolean) {
-	if (still) return 0;
-	const t = elapsed % 6800;
+export const craneCycle = 6800;
+/** Eased jib travel from rest (0) to full sweep (1). Every baked crane
+ * picks its nearest pose from this, whatever its pose count. */
+export function craneTravel(elapsed: number) {
+	const t = elapsed % craneCycle;
 	const travel = Math.max(0, Math.min(1, (t - 450) / 1400, (4200 - t) / 1850));
-	return Math.round((poses - 1) * travel * travel * (3 - 2 * travel));
+	return travel * travel * (3 - 2 * travel);
+}
+export function cranePose(elapsed: number, still: boolean) {
+	return still ? 0 : Math.round((poses - 1) * craneTravel(elapsed));
 }
 
 // Samples run from the winding drum around the sheave, then vertically

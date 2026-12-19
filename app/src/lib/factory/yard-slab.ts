@@ -31,7 +31,7 @@ export function curbSockets(ctx: CanvasRenderingContext2D, sheet: CanvasImageSou
 		const mounts = raisedCable(route.pts).mounts;
 		for (let i = 0; i < 2; i++) {
 			if (i ? !route.yardEnd || count !== parts.length : !route.yardStart) continue;
-			const face = cableJackFacing(mounts, !!i);
+			const face = route.walls?.[i] ?? cableJackFacing(mounts, !!i);
 			const point = mounts[i ? mounts.length - 1 : 0];
 			ctx.drawImage(sheet, portFaces.indexOf(face) * 48, portY, 48, 40, point.x - 24, point.y - 20, 48, 40);
 		}

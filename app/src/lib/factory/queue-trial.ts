@@ -5,7 +5,7 @@ import { WorkerSlots } from '../game/resources/workers';
 import { fifo, type DispatchPolicy } from '../game/work-queue';
 import type { RunVisual } from '../game/model-run';
 import type { Activity } from './activity-history';
-import { describeQueueDesign, queueContracts, queueScoreStage, type QueueDesign } from './queue-contracts';
+import { describeQueueDesign, queueContracts, queueScoreStage, type QueueDesign, type WriteOrder } from './queue-contracts';
 import { countMetric, goalReading, timingMetrics, type Scorecard } from './scorecard';
 
 type Status = 'waiting' | 'working' | 'retry' | 'complete' | 'rejected' | 'lost' | 'dead' | 'retained' | 'expired' | 'invalid';
@@ -32,10 +32,9 @@ interface TraceEvent {
 }
 
 /** A job on the trial's floor. Its `status` is what the player reads; the queue keeps its own delivery state. */
-interface Job extends Delivery {
+interface Job extends Delivery, WriteOrder {
 	readonly offeredAt: number;
 	readonly kind: Kind;
-	readonly label: string;
 	readonly order?: number;
 	readonly trace: TraceEvent[];
 	status: Status;
@@ -101,9 +100,19 @@ export class QueueTrial {
 	}
 	get end() { return this.redriveEnd ?? queueContracts[this.design.stage].end; }
 
+	private affected(incident: NonNullable<WriteOrder['incident']>) {
+		for (const job of this.jobs.values()) if (job.incident === incident) return job;
+	}
+
+	private get repairable() {
+		if (!this.done || this.redriveEnd !== undefined) return;
+		const job = this.affected('malformed');
+		return job?.status === 'dead' ? job : undefined;
+	}
+
 	repairMalformed() {
-		const job = this.jobs.get(3);
-		if (!this.done || this.design.stage !== 'receipt' || job?.status !== 'dead' || this.redriveEnd !== undefined) return false;
+		const job = this.repairable;
+		if (!job) return false;
 		this.redriveEnd = this.time + 2;
 		job.status = 'waiting';
 		job.eligible = this.time * 1000;
@@ -161,10 +170,10 @@ export class QueueTrial {
 		job.trace.push({ at: this.time, text });
 	}
 
-	private offer(kind: Kind, label: string, order?: number) {
+	private offer(kind: Kind, label: string, order?: number, incident?: WriteOrder['incident']) {
 		const id = this.jobs.size + 1;
 		const job: Job = {
-			id, key: order ?? id, offeredAt: this.time, kind, label, order, trace: [],
+			id, key: order ?? id, offeredAt: this.time, kind, label, order, incident, trace: [],
 			status: 'waiting', state: 'waiting', attempts: 0, eligible: this.time * 1000, acceptedAt: null,
 			completedAt: null, written: false, readMask: 0,
 		};
@@ -178,8 +187,8 @@ export class QueueTrial {
 		this.trace(job, 'Producer received acknowledgement');
 	}
 
-	private enqueue(kind: Kind, label: string, order?: number) {
-		const job = this.offer(kind, label, order);
+	private enqueue(kind: Kind, label: string, order?: number, incident?: WriteOrder['incident']) {
+		const job = this.offer(kind, label, order, incident);
 		this.queue.admit(job);
 		this.trace(job, 'Stored in work queue');
 		this.accept(job);
@@ -226,7 +235,10 @@ export class QueueTrial {
 				}
 			}
 		} else if (design.stage === 'receipt' && this.time === 0) {
-			for (let id = 1; id <= (this.probe?.count ?? 7); id++) this.enqueue('write', id === 3 ? 'Malformed write' : 'Write ' + id);
+			for (const write of queueContracts.receipt.writes) {
+				if (this.probe && this.jobs.size >= this.probe.count) break;
+				this.enqueue('write', write.label, undefined, write.incident);
+			}
 		} else if (design.stage === 'order' && this.time === 0) {
 			for (let order = 1; order <= (this.probe?.count ?? 3); order++) {
 				this.enqueue('reserve', 'Reserve order ' + order, order);
@@ -284,12 +296,12 @@ export class QueueTrial {
 
 	private finishWrite(job: Job, started: number, { ack, idempotent, deliveries = 3 }: Extract<QueueDesign, { stage: 'receipt' }>) {
 		const retry = ack === 'commit';
-		if (job.id === 3 && this.redriveEnd === undefined) {
+		if (job.incident === 'malformed' && this.redriveEnd === undefined) {
 			this.trace(job, 'Worker rejected malformed payload');
 			this.retryWrite(job, deliveries, this.time + retryDelay);
 			return;
 		}
-		if (job.id === 1 && job.attempts === 1) {
+		if (job.incident === 'before-write' && job.attempts === 1) {
 			this.trace(job, 'Worker failed before the write');
 			this.retryWrite(job, deliveries, started + visibility);
 			return;
@@ -302,7 +314,7 @@ export class QueueTrial {
 			this.trace(job, job.written ? 'Duplicate write committed' : 'Write committed');
 			job.written = true;
 		}
-		if (job.id === 2 && job.attempts === 1) {
+		if (job.incident === 'after-write' && job.attempts === 1) {
 			this.trace(job, 'Worker failed after the write');
 			if (retry) {
 				this.trace(job, 'Worker acknowledgement lost after commit');
@@ -404,6 +416,7 @@ export class QueueTrial {
 			committed: jobs.filter(job => job.written).length,
 			rejected: jobs.filter(job => job.status === 'rejected').length,
 			deadLetters: jobs.filter(job => job.status === 'dead').length,
+			repairableJobId: this.repairable?.id,
 			...this.waiting(),
 			depthHistory: this.depthHistory.slice(),
 			ageHistory: this.ageHistory.slice(),
@@ -446,14 +459,15 @@ export class QueueTrial {
 					status: upload?.status === 'rejected' ? 'missed' : upload?.status === 'complete' ? 'good' : 'waiting' }];
 		}
 		if (this.design.stage !== 'receipt') return [];
-		const replay = snap.jobs.find(job => job.id === 2);
-		return [belt, { label: 'Write 2', detail: replay ? queueJobStatus[replay.status] + ' · delivery ' + replay.attempts +
+		const replay = this.affected('after-write');
+		const label = replay?.label ?? queueContracts.receipt.writes.find(w => w.incident === 'after-write')?.label ?? 'Write';
+		return [belt, { label, detail: replay ? queueJobStatus[replay.status] + ' · delivery ' + replay.attempts +
 			(replay.written ? ' · committed' : '') +
 			(replay.workerAcknowledgedAt === undefined ? ' · worker acknowledgement pending' : ' · acknowledged at ' + replay.workerAcknowledgedAt + ' s') +
 			(this.duplicateWrites ? ' · duplicate write applied' : this.suppressedWrites ? ' · repeat suppressed' : '') : 'Awaiting first delivery',
 			status: this.duplicateWrites ? 'missed' : replay?.status === 'complete' ? 'good' : 'waiting' },
 			{ label: 'Dead-letter tray', detail: snap.deadLetters + ' quarantined' + (this.redriveEnd === undefined ? '' :
-				this.jobs.get(3)?.completedAt === null ? ' · repaired job back in the work queue' : ' · repaired write committed'),
+				this.affected('malformed')?.completedAt === null ? ' · repaired job back in the work queue' : ' · repaired write committed'),
 				tiles: snap.jobs.filter(job => job.status === 'dead').map(job => '#' + job.id) }];
 	}
 
@@ -497,24 +511,26 @@ export class QueueTrial {
 		if (design.stage === 'receipt') {
 			const lost = jobs.filter(job => job.status === 'lost').length;
 			const retries = jobs.reduce((sum, job) => sum + Math.max(0, job.attempts - 1), 0);
-			const malformed = jobs.find(job => job.id === 3);
-			const distinct = jobs.filter(job => job.id !== 3 && job.written).length;
+			const malformed = this.affected('malformed');
+			const required = queueContracts.receipt.writes.filter(w => w.incident !== 'malformed').length;
+			const valid = jobs.filter(job => job.incident !== 'malformed');
+			const distinct = valid.filter(job => job.written).length;
 			const quarantinedMalformed = malformed?.quarantinedAt !== undefined;
-			const validLost = jobs.filter(job => job.id !== 3 && job.status === 'lost').length;
-			const validQuarantined = jobs.filter(job => job.id !== 3 && job.status === 'dead').length;
-			const acknowledged = jobs.filter(job => job.id !== 3 && job.workerAcknowledgedAt !== undefined && job.workerAcknowledgedAt <= end).length;
-			const settled = jobs.filter(job => job.id !== 3 && job.completedAt !== null && job.completedAt <= end &&
+			const validLost = valid.filter(job => job.status === 'lost').length;
+			const validQuarantined = valid.filter(job => job.status === 'dead').length;
+			const acknowledged = valid.filter(job => job.workerAcknowledgedAt !== undefined && job.workerAcknowledgedAt <= end).length;
+			const settled = valid.filter(job => job.completedAt !== null && job.completedAt <= end &&
 				job.workerAcknowledgedAt !== undefined && job.workerAcknowledgedAt <= end).length;
-			card.passed = settled === 6 && this.duplicateWrites === 0 && quarantinedMalformed;
+			card.passed = settled === required && this.duplicateWrites === 0 && quarantinedMalformed;
 			card.summary = { goals: [
-				goalReading('settled', 'Settled valid jobs by 12 s', settled, 6, 'count'),
+				goalReading('settled', 'Settled valid jobs by 12 s', settled, required, 'count'),
 				goalReading('duplicate', 'Duplicate writes', this.duplicateWrites, 0, 'count', true),
 				goalReading('quarantine', 'Malformed job quarantined', Number(quarantinedMalformed), 1, 'count'),
 			] };
 			card.rows = [
-				countMetric('writes', 'Distinct valid writes committed', distinct, 6),
-				countMetric('worker-ack', 'Valid jobs acknowledged by workers', acknowledged, 6),
-				countMetric('settled', 'Valid jobs committed and acknowledged by 12 s', settled, 6),
+				countMetric('writes', 'Distinct valid writes committed', distinct, required),
+				countMetric('worker-ack', 'Valid jobs acknowledged by workers', acknowledged, required),
+				countMetric('settled', 'Valid jobs committed and acknowledged by 12 s', settled, required),
 				{ id: 'duplicate', label: 'Duplicate writes', value: this.duplicateWrites },
 				{ id: 'suppressed', label: 'Repeats suppressed by idempotency', value: this.suppressedWrites },
 				{ id: 'retries', label: 'Redeliveries', value: retries },

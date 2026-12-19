@@ -11,14 +11,14 @@
 	--surface: #edeeeb;
 	--surface-raised: #f7f7f4;
 	--border: #c6c9c6;
-	--border-active: #303332;
+	--border-active: var(--primary);
 
-	/* Primary — graphite */
-	--primary: #303332;
-	--primary-hover: #414544;
+	/* Primary */
+	--primary: #000;
+	--primary-hover: #242424;
 
 	/* Text */
-	--text-primary: #303332;
+	--text-primary: var(--primary);
 	--text-secondary: #595e5b;
 	--text-dim: #646a66;
 

@@ -2,11 +2,13 @@
 
 Choose **Play campaign** on the title screen or [open the floor](http://localhost:5173/campaign). The opening order is a nozzle replacement. One loaded pallet arrives at 0 ms. Empty ones follow at 75 and 140 ms. The crew needs a receipt and two copies of the revised kit. Each has its own 80 ms deadline.
 
+Continue with the same installation as the second counter opens. Later the whole launch crew arrives at once. See the [campaign map and playtest](campaign-architecture.md) for all 17 scenarios. Old chapter links in the equipment studies below open the corresponding practice boards.
+
 ## Guided practice
 
-Choose **Play Tutorial** on the title screen or **Chapters → Tutorial** from the campaign. [Open the workshop tutorial](http://localhost:5173/tutorial) and follow the hint next to each control. Select the hint itself to bring the control into view. Use **Lessons** to jump to any topic. On a short phone screen, an arrow shows when the control needs scrolling.
+Choose **Play Tutorial** on the title screen or **Scenarios → Tutorial** from the campaign. [Open the workshop tutorial](http://localhost:5173/tutorial) and follow the hint next to each control. Select the hint itself to bring the control into view. Use **Lessons** to jump to any topic. On a short phone screen, an arrow shows when the control needs scrolling.
 
-[Watch the opening lesson](recordings/build-and-wire.mp4). At 6 seconds the illuminated corners mark compatible fiber ends. At 11 seconds the highlight moves from the Node.js foundation to a single bay. Store saves the kit but the two empty pallets return empty. Select Node.js again and fit Clone on the right. The second run delivers all three orders. The campaign uses these same machines, deadlines and grading. Practice stores its own layouts and clears under `moon-rocket-tutorial-v1`.
+[Watch the opening lesson](recordings/build-and-wire.mp4). At 6 seconds the illuminated corners mark compatible fiber ends. At 11 seconds the highlight moves from the Node.js foundation to a single bay. Store saves the kit but the two empty pallets return empty. Select Node.js again and fit Clone on the right. The second run delivers all three orders. The campaign adds a choice of storage and a limit on rentals. Practice stores its own layouts and clears under `moon-rocket-tutorial-v1`.
 
 | Lessons | What to try |
 | --- | --- |
@@ -15,7 +17,7 @@ Choose **Play Tutorial** on the title screen or **Chapters → Tutorial** from t
 | 12–16 | Poll a job by its ID, recognize a retry, resume a log, schedule parcels and match work to an eligible host. |
 | 17–19 | Put readers side by side, reverse the order of access checks and reuse, then budget for a rental that takes time to boot. |
 
-[New Grad and Junior playtest](workshop-early-playtest.md) · [Senior and Staff playtest](workshop-advanced-playtest.md). These comparisons use known builds. The [tutorial check](../../tools/art/lunar/verify-tutorial.mjs) follows highlighted actions without loading a solution. This construction pass covers desktop. Most comparisons use **Finish**. Motion observations cover selected runs at 1×.
+[New Grad and Junior playtest](workshop-early-playtest.md) · [Senior and Staff playtest](workshop-advanced-playtest.md). These comparisons use known builds. The tutorial check follows highlighted actions without loading a solution. This construction pass covers desktop. Most comparisons use **Finish**. Motion observations cover selected runs at 1×.
 
 ## Playing the floor
 
@@ -26,23 +28,23 @@ Choose **Play Tutorial** on the title screen or **Chapters → Tutorial** from t
 - Adjust a lane with **−** and **+**. At [Dispatch](http://localhost:5173/campaign?chapter=dispatch), each part under RabbitMQ is one turn in the repeating pickup order. Tap it to exchange the tank and nozzle. The split red band marks urgent jobs. Routine jobs have a solid teal band.
 - Use **Run** to follow the work or **Finish** to see the outcome. Use the magnifier to compare the order, the delivery and, when available, the stored input. Tap the pallet or press Escape to return. The floor marks the missed delivery. For more detail after a miss, open **Show settings → Trace**.
 - Tap a machine for its other sockets. **How it works** explains the selected control. **Alt** or the layers button shows fitted settings.
-- Tap the crosshair to see every target. At the end, each square beside the goal represents one check. Pause or finish to step through boxes and read receipts. Open **Review run** or **Why it worked** in the goal card to compare the last two builds.
-- Continue from the same board after a reload. **Starter** only resets the current layout and **Undo** restores it. On the same equipment, the next goal inherits the last placement unless you already tried that goal. The browser stores progress under `moon-rocket-campaign-v1`. When storage is blocked, play continues in the current tab.
+- Tap **Targets** or the crosshair to see the brief and every target. At the end, each square beside the goal represents one check. Pause or finish to step through boxes and read receipts. Open **Review run** or **Why it worked** in the goal card to compare the last two builds.
+- Continue from the same board after a reload. **Starter** only resets the current layout and **Undo** restores it. On the same equipment, the next goal inherits the last placement unless you already tried that goal. The browser stores Campaign progress under `moon-rocket-campaign-v2` and keeps earlier practice boards in `moon-rocket-campaign-v1`. When storage is blocked, play continues in the current tab.
 
-| Rank | Chapters | Goals | A decision to observe |
+| Rank | Scenarios | Goals | A decision to observe |
 | --- | ---: | ---: | --- |
-| New Grad | 19 | 36 | Does the writer see the latest kit when other reads come from a replica? |
-| Junior | 25 | 52 | Should popular parts be copied to every box before pickup or assembled when requested? |
-| Senior | 6 | 15 | Can the encoders finish every acknowledged package before closing while the site keeps serving reads? |
-| Staff | 6 | 13 | Which checkpoints survive a crash, and when can the crew observe that recovery? |
+| New Grad | 5 | 23 | Can a crew at a second counter see the editor’s replacement nozzle? |
+| Junior | 6 | 26 | Which Pods can answer a blueprint request while an entire power zone is down? |
+| Senior | 3 | 14 | Can the encoders finish every acknowledged package before closing while the site keeps serving reads? |
+| Staff | 3 | 12 | Which checkpoints survive a crash, and when can the crew observe that recovery? |
 
-Complete the 116 required goals in any order. **Chapters** can return to the first unfinished one. Optional shifts and practice labs do not increase this count. For the previous newspaper lesson, open **Scenarios → New Grad → Your first web server** or [go directly to it](http://localhost:5173/tutorial/news).
+**Scenarios** opens the first unfinished goal in each installation. A numbered button opens a specific goal. Search works across ranks. All 76 goals can be attempted independently. Practice and Tutorial runs have separate progress.
 
 ## How much text belongs on the floor?
 
 [Desktop at 1×](art/workshop-desktop.png) · [Phone at 1×](art/workshop-phone.png) · [Landing day after Finish](art/workshop-miss.png)
 
-The campaign uses the v0.2 orbital backdrop and deck tiles. The upper left card shows one promise. Tap **−** to fold it until the result arrives. In chapters with four or more goals, tap the goal count to switch. The bottom controls leave the floor clear for editing. Hover, focus or select a part to see what it does. The menu at the lower left opens Chapters, progress, previous builds and the way back to the title screen.
+The campaign uses the v0.2 orbital backdrop and deck tiles. The upper left card shows one promise. Tap **−** to fold it until the result arrives. Tap the goal count to switch between requirements. The bottom controls leave the floor clear for editing. Hover, focus or select a part to see what it does. The menu at the lower left opens Chapters, progress, previous builds and the way back to the title screen.
 
 On [Landing day](http://localhost:5173/campaign?chapter=celebrity&goal=2), finish the starter. Three checks pass and the delivery deadline fails. **Trace** rewinds from 6,000 ms to 1,088 ms. The highlighted crew and “Crew 3 · 88 ms late” stay visible. Open the receipt to see that all ten launches arrived and the request took 288 ms in total. A missing launch calls for a different repair.
 
@@ -54,7 +56,7 @@ On [Landing day](http://localhost:5173/campaign?chapter=celebrity&goal=2), finis
 
 The first two counts are from the earlier study against `587eb65`. The last column counts visible words with letters on a fresh 1366 × 768 campaign screen. It includes offscreen controls reachable by scrolling and excludes hidden hints, icon descriptions and numbers alone. Most remaining words in the harder levels identify a setting or explain a failed promise. Test with a new player whether the magnifier is discoverable and whether they can identify the cause of a late reply from the floor.
 
-[The workshop test](../../tools/art/lunar/verify-workshop.mjs) checks a broken and repaired opener, folding the goal, escaping the packet view and resizing mid-build. On short phones the floor scrolls above the dock. A 390 × 844 phone at 2.625 device pixels per CSS pixel fits the six-machine launch board before the result opens. The result takes extra room. Scroll the board to reach the bottom machine or fold the card.
+The workshop test checks a broken and repaired opener, folding the goal, escaping the packet view and resizing mid-build. On short phones the floor scrolls above the dock. A 390 × 844 phone at 2.625 device pixels per CSS pixel fits the six-machine launch board before the result opens. The result takes extra room. Scroll the board to reach the bottom machine or fold the card.
 
 ## Reading the floor at 1×
 
@@ -71,7 +73,7 @@ The original replay fit most runs into 8.5 seconds. A 4 ms fiber crossing in a s
 
 The opener runs at a steady pace. The first crossing of each route, short pickups and replica writes get a closer look when needed. **»** beside the simulated time means the replay is moving faster between those detailed stretches. Compare latency using the printed milliseconds. A fading trace shows where a fast burst just went. Simultaneous requests stay simultaneous, so pause and use the arrows beside the ticket to step between deliveries. The tray selector inside the magnified view shows more items in the same delivery. Changing playback speed scales the same sequence. **Finish** still jumps straight to the outcome. Calendar boards retain 250 ms per simulated day.
 
-The [pacing test](../../app/src/lib/pallet/works/__tests__/replay-pace.test.ts) exercises a starter and a passing design for each of 116 goals. Of the 210 non-calendar runs, 198 have a full crossing. The shortest first crossing plays for 320 ms. Eleven runs have only instantaneous transfers and the opening starter has no cable. The average non-calendar replay lasts 20.9 seconds, with a ceiling of 24 seconds at 1×. A useful human playtest is whether a new player can point to the first write, the acknowledgement and a subsequent clone without pausing.
+The pacing test exercises a starter and a passing design for each of 116 practice goals. Of the 210 non-calendar runs, 198 have a full crossing. The shortest first crossing plays for 320 ms. Eleven runs have only instantaneous transfers and the opening starter has no cable. The average non-calendar replay lasts 20.9 seconds, with a ceiling of 24 seconds at 1×. A useful human playtest is whether a new player can point to the first write, the acknowledgement and a subsequent clone without pausing.
 
 ### Following one carton
 
@@ -89,7 +91,7 @@ On desktop, the first 1 ms lookup and fill each get about 19 frames. The fill us
 
 In [Two owners](http://localhost:5173/campaign?chapter=sharding) the Filter and Router keep the original handoff time. Both orientations lower the carton through four or more clipped positions before it leaves at 9 ms.
 
-Reproduce the close-ups with `node tools/art/lunar/record-pace.mjs handoffs`. The [machine tests](../../app/src/lib/pallet/works/__tests__/handoffs.test.ts) check rewind, overlapping commits and stock publication. The [platform tests](../../app/src/lib/pallet/works/__tests__/chamber-lift.test.ts) sample both diagonals at the recorder cadence.
+Reproduce the close-ups with `node tools/art/lunar/record-pace.mjs handoffs`. The machine tests check rewind, overlapping commits and stock publication. The platform tests sample both diagonals at the recorder cadence.
 
 ## Which copy left the shelf?
 
@@ -301,7 +303,7 @@ In the working pair, a large box carries a write and a slim packet carries a rea
 
 In [Three CPUs](http://localhost:5173/campaign?chapter=night&goal=1&extra=1), rent up to three CPUs across two Node.js hosts. The cone and box mark the NGINX Routers for blueprint searches and direct packages. Tap a Router and a host to toggle its fiber. Connecting both hosts alternates calls across live destinations. A lit letter shows the recipient. A reinstalled Router starts disconnected.
 
-Try the [CPU transfer](../../app/src/lib/pallet/works/__tests__/placement.test.ts). Six calls arrive at 0 ms, then one during each outage at 320 and 620 ms. The deadline is 80 ms. Four fiber hops take 16 ms in total. Each CPU job takes 32 ms. Keep searches routed to the Filter on B.
+Try the CPU transfer. Six calls arrive at 0 ms, then one during each outage at 320 and 620 ms. The deadline is 80 ms. Four fiber hops take 16 ms in total. Each CPU job takes 32 ms. Keep searches routed to the Filter on B.
 
 | Move | Rush on time | Maintenance on time |
 | --- | ---: | ---: |
@@ -326,7 +328,7 @@ Open [The late search](http://localhost:5173/campaign?chapter=night&goal=2&extra
 
 In **The late search**, two packages return at 48 ms on different floors of B. Step between their receipts. **Lower** identifies the second worker. When B is under maintenance the incoming order is a search, which A can handle alone. In **Match and assemble**, adding a floor to the whole Filter → Assembler chain costs two extra CPUs. The extra capacity fixes a late search but misses the three-CPU budget. The second shot in the stack recording shows that expensive layout.
 
-The [browser test](../../tools/art/lunar/verify-floors.mjs) exercises top edits, outage, lease, undo and reload. A separate enumeration of 108,300 lab layouts covered 830,300 requests. Every request completed exactly once, including failed replies. All 16,960 local transfers remained on the sending floor. Nine winning layouts in **The late search** used vertical scaling. Neither of the other two labs had a stacked win.
+The browser test exercises top edits, outage, lease, undo and reload. A separate enumeration of 108,300 lab layouts covered 830,300 requests. Every request completed exactly once, including failed replies. All 16,960 local transfers remained on the sending floor. Nine winning layouts in **The late search** used vertical scaling. Neither of the other two labs had a stacked win.
 
 ### Connect two modules
 
@@ -342,7 +344,7 @@ Move A’s Assembler from the right side to the front. It now takes the Filter�
 
 Each module reserves its own CPU for 32 ms. If the Assembler is busy, the order queues immediately. Its parcel joins the stack when it reaches the inlet. At 620 ms, B is offline. A receives the search at 628 ms, hands the matches directly to the other CPU at 660 ms and finishes assembly at 692 ms. The crew receives the parts at 700 ms.
 
-The [module trace](../../app/src/lib/pallet/works/module-trace.ts) follows the original dispatch, CPU reservations and outages. A white corner marks the module that handled the selected receipt, even after it starts another job. The [browser checks](../../tools/art/lunar/verify-modules.mjs) distinguish three replies at 48 ms by their serving CPUs.
+The [module trace](../../app/src/lib/pallet/works/module-trace.ts) follows the original dispatch, CPU reservations and outages. A white corner marks the module that handled the selected receipt, even after it starts another job. The browser checks distinguish three replies at 48 ms by their serving CPUs.
 
 ### Two sources on a Node.js platform
 
@@ -372,7 +374,7 @@ Keep Clone and Filter on opposite corners and enable Redis. In Landing day, Clon
 
 The warm reply carries nine saved receipts and one Redis copy. Previously the saved read waited for Redis and the cached tray appeared as the reply left. That added 10 ms to the warm visit. Now the two readers finish independently and the later result releases the reply. Each first SQL stroke gets 589 ms of the 24-second replay. The first Filter read used to get only 18 ms.
 
-Redis checks age on arrival. A copy is usable as soon as it arrives and expires at its exact deadline. Purging on publication also cancels an older outstanding fill for the same workshop. [Sensor history tests](../../app/src/lib/factory/__tests__/feed-cache-timing.test.ts) cover these races on the same clock.
+Redis checks age on arrival. A copy is usable as soon as it arrives and expires at its exact deadline. Purging on publication also cancels an older outstanding fill for the same workshop. Sensor history tests cover these races on the same clock.
 
 In **A workshop doubles**, a previously unused 32-crew selection can carry into the shift. Packing that group as well takes 48 updates against a limit of 40. Crews 1–3 still lack #12 when they ask, leaving 39/42 current. In the parallel build with purge, Crew 6 waits 52 ms for the saved read and 162 ms for the direct query. Only the 162 ms wait explains the 8 ms miss because those waits overlap. Fetching it at pickup brings the indexed build to 85.71%. An eight-second Redis copy can miss #11. Purging on each launch clears the shift at 95.24%. The original load and the extra keep separate builds.
 
@@ -434,7 +436,7 @@ The index saves read work but adds 10 ms per insert in this model. The lift carr
 
 ## What the player sees and what is measured
 
-The [course](../../app/src/lib/pallet/works/course.ts) maps physical boards into syllabus order. The [shared player](../../app/src/lib/pallet/works/PalletWorks.svelte) displays placements and observations. The four operations apply to packages, blueprints and receipts. A profile maps their contents and the fitted parts to the shared engines. The renderer consumes the recorded events. A passing build is a test fixture and has no role in grading.
+The [course](../../app/src/lib/pallet/works/course.ts) assembles the rank profiles into scenarios and goals. The [shared player](../../app/src/lib/pallet/works/PalletWorks.svelte) displays placements and observations. The four operations apply to packages, blueprints and receipts. The application maps their contents and the fitted parts to shared operations. The renderer consumes the recorded events. Grade the measured promises and keep example builds in playtest notes.
 
 - The first five Senior video goals reuse the desk measurements. The final load sends six builds per second through 29 s. It requires zero unfinished and zero lost acknowledged builds at 30 s. Report refused submissions separately. Four encoder slots leave nine unfinished on the default seed. Six clear the backlog.
 - The cluster and portfolio boards use the original placements, costs, forecasts and failure schedules. One optional migration rematch interrupts a host. One run can represent many days.
@@ -450,17 +452,11 @@ The player can reveal settings together, inspired by [Factorio's Alt mode](https
 
 ## Repeat the playthrough
 
-With the app development server at `http://localhost:5173`, run these from the repository root. Set `YARD_URL` for another port. The browser runner reads test fixtures from Vite and uses the visible controls to fit parts. It starts with fresh storage and verifies both failure and success at each stop, rank transitions, resume and the ending.
+Run `npm test` from `app/` for the simulation and renderer. Start the development server, open `/tutorial` or `/campaign` with fresh progress and fit parts on the floor. Observe failure and recovery, carry a working layout into the next goal and reload to check resume.
+
+Run the following recording and asset commands from the repository root. The recorders use `http://localhost:5173` by default. Set `YARD_URL` for another port.
 
 ```sh
-node tools/art/lunar/verify-tutorial.mjs
-node tools/art/lunar/verify-tutorial.mjs --phone
-node tools/art/lunar/verify-campaign.mjs
-node tools/art/lunar/verify-campaign.mjs --phone
-node tools/art/lunar/verify-modules.mjs
-node tools/art/lunar/verify-modules.mjs --phone
-node tools/art/lunar/verify-mounts.mjs
-node tools/art/lunar/verify-floors.mjs
 node tools/art/lunar/record-pace.mjs opener
 node tools/art/lunar/record-pace.mjs disks
 node tools/art/lunar/bake-vault.mjs --verify

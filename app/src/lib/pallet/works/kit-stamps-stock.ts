@@ -149,6 +149,7 @@ export function claim(
 	when: 'read' | 'commit',
 	proofs: number,
 	goals: readonly Goal[],
+	seed: number,
 ): Receipt {
 	const machine = new FieldSession(inventory(load), 0, {
 		when,
@@ -156,7 +157,7 @@ export function claim(
 		hold: proofs & 2 ? 'on' : 'off',
 		expiry: proofs & 4 ? 'on' : 'off',
 		counter: proofs & 8 ? 'on' : 'off',
-	});
+	}, seed);
 	machine.tick(machine.duration);
 	const { receipts, stateErrors } = machine.snapshot();
 	const marks: Mark[] = [];

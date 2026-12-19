@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import { artStudio, enamel, nearest } from './studio.mjs';
-import { cutawaySheets, stableFrame } from './bake-cutaway.mjs';
+import { cutawaySheets, stableFrame, supportSheet } from './bake-cutaway.mjs';
 
 process.chdir(import.meta.dirname);
 const path = '../../../app/static/machines/pallet-platform.png';
@@ -16,6 +16,11 @@ const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
 let cutaways;
 try {
 	const page = await artStudio(browser);
+	if (process.argv.includes('--supports-only')) {
+		saveSheet('../../../app/static/machines/pallet-support.png', await supportSheet(page, dim));
+		await browser.close();
+		process.exit(0);
+	}
 	async function bake(row, phase, x, y, w, h, ox, oy, sheet = atlas, size = 1, route = 'both') {
 		const frame = await stableFrame(
 			page,
@@ -147,6 +152,10 @@ for (const [file, sheet] of [
 	[stockPath, stock],
 	...cutaways.sheets,
 ]) {
+	saveSheet(file, sheet);
+}
+
+function saveSheet(file, sheet) {
 	if (process.argv.includes('--verify')) {
 		const actual = PNG.sync.read(readFileSync(file));
 		assert.equal(actual.width, sheet.width);

@@ -46,7 +46,7 @@
 		revision;
 		return { flow: session.flow, replyFlow: session.replyFlow, traffic: session.traffic, queue: () => 0, condition: () => '' };
 	});
-	const marketProfiles = $derived(frame.market?.profiles.map(({ label, latest, offered, correct }) => ({ label,
+	const actorProfiles = $derived(frame.breakdown?.profiles.map(({ label, latest, offered, correct }) => ({ label,
 		detail: latest ? correct + '/' + offered + ' correct · ' + latest.resourceLabel + ' · expected ' +
 			accessDecisionLabels[latest.request.expected].toLowerCase() + ' · got ' + accessDecisionLabels[latest.decision].toLowerCase() : 'Awaiting first request',
 		status: latest ? latest.correct ? 'good' as const : 'missed' as const : 'waiting' as const,
@@ -214,14 +214,14 @@
 		<aside class="panel access-panel" aria-label={active} data-window-content>
 			<PracticeTraffic roles={session.roles} send={(role,count) => new AccessSession(scenario, rules).testTraffic(role,count)} />
 			<div class="access-body">
-				{#if frame.market}
-					<section class="stalls" aria-label="Market stalls and customers">
+				{#if frame.breakdown}
+					<section class="stalls" aria-label={frame.breakdown.title}>
 						<div class="prices">
 							{#each frame.resources as resource (resource.id)}
-								<b class:changed={running && frame.market.changingPrice === resource.id}>{resource.label} · {resource.value}</b>
+								<b class:changed={running && frame.breakdown.changedResource === resource.id}>{resource.label} · {resource.value}</b>
 							{/each}
 						</div>
-						<WorkloadVisuals items={marketProfiles} paused={!running} inspect={inspectReceipt} />
+						<WorkloadVisuals items={actorProfiles} paused={!running} inspect={inspectReceipt} />
 					</section>
 				{/if}
 				{#if active === 'Access policy'}
@@ -341,7 +341,7 @@
 	p { margin: 0 0 10px; font: 13px/1.5 var(--body); color: var(--muted); }
 	label, dl div { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
 	label { border-top: 1px solid var(--lunar-edge); padding: 9px 0; font: 13px var(--body); }
-	select { max-width: 58%; padding: 5px 8px; background: var(--lunar-panel); border: 1px solid var(--lunar-rim); color: inherit; }
+	select { max-width: 58%; padding: 5px 8px; padding-inline-end: var(--ui-select-arrow); background-color: var(--lunar-panel); border: 1px solid var(--lunar-rim); color: inherit; }
 	details { border-top: 1px solid var(--lunar-edge); padding: 8px 0; }
 	details.wrong { border-left: 2px solid #db926e; padding-left: 8px; }
 	summary { cursor: pointer; font: 13px/1.4 var(--body); }

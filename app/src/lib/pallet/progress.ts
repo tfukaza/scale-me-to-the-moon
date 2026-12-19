@@ -9,6 +9,8 @@ export interface ProgressPlan {
 	deadline: number;
 	ackMs: number;
 	delayMs: number;
+	maxGapMs?: number;
+	maxReplyMs?: number;
 	seed: number;
 	pollBudget?: number;
 	keepHistory?: boolean;

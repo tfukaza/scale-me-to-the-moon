@@ -25,6 +25,7 @@ export interface WorkerSlot<J, Q extends WorkSource<J>> {
 export class WorkerSlots<J, Q extends WorkSource<J>> {
 	readonly slots: WorkerSlot<J, Q>[] = [];
 	private workedMs = 0;
+	private cursor = 0;
 
 	/** Gives machine `node` `count` more slots, numbered on from the ones it has. */
 	add(node: string, sources: readonly Q[], count = 1) {
@@ -86,8 +87,15 @@ export class WorkerSlots<J, Q extends WorkSource<J>> {
 	 * whether a slot can do a piece of work, and `start` returns how long the work will take.
 	 */
 	dispatch(at: number, accepts: (slot: WorkerSlot<J, Q>, job: J) => boolean,
-		start: (job: J, slot: WorkerSlot<J, Q>, owner: Q) => number) {
-		for (const slot of this.slots) {
+		start: (job: J, slot: WorkerSlot<J, Q>, owner: Q) => number,
+		routing: 'first' | 'last' | 'round-robin' = 'first') {
+		// Walk each eligible slot once. A wake with no delivery does not
+		// advance round robin. Busy slots never block a ready peer.
+		const size = this.slots.length;
+		const offset = routing === 'round-robin' ? this.cursor : 0;
+		for (let n = 0; n < size; n++) {
+			const index = routing === 'last' ? size - n - 1 : (offset + n) % size;
+			const slot = this.slots[index];
 			if (slot.job !== undefined) continue;
 			for (const source of slot.sources) {
 				const job = source.take(at, job => accepts(slot, job));
@@ -96,6 +104,7 @@ export class WorkerSlots<J, Q extends WorkSource<J>> {
 				slot.owner = source;
 				slot.started = at;
 				slot.due = at + start(job, slot, source);
+				if (routing === 'round-robin') this.cursor = (index + 1) % size;
 				break;
 			}
 		}

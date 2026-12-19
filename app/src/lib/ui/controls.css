@@ -1,0 +1,179 @@
+/* Game palette and density on top of the global 98.css controls. */
+:root {
+	--ui-seam: 2px;
+	--ui-gap: 4px;
+	--ui-inset: 8px;
+	--ui-key-height: 34px;
+	--ui-key-padding: var(--ui-gap) var(--ui-inset);
+	--ui-select-arrow: 22px;
+	--ui-tool-size: 39px;
+	--ui-bar-height: 46px;
+	--desktop-face: #c0c0c0;
+	--desktop-title: var(--primary);
+	--desktop-paper: #f7f7f7;
+	--desktop-bevel: #fff #494949 #494949 #fff;
+	--desktop-pressed: #494949 #fff #fff #494949;
+	--desktop-gap: var(--ui-inset);
+}
+@media (min-width: 960px) and (pointer: fine) {
+	:root {
+		--ui-key-height: 22px;
+		--ui-key-padding: 1px 3px;
+		--ui-tool-size: 28px;
+		--ui-bar-height: 34px;
+		--ui-bar-inset: calc((var(--ui-bar-height) - var(--ui-tool-size) - var(--ui-seam)) / 2);
+	}
+}
+
+body { font-family: var(--lunar-pixel); }
+:where(button, input, label, legend, option, select, table, textarea, .window, .title-bar, [role=tab]) {
+	font-family: inherit;
+	font-size: inherit;
+}
+:where(button, input[type=reset], input[type=submit]) {
+	min-width: 0;
+	padding-inline: var(--ui-inset);
+	color: var(--primary);
+	text-shadow: none;
+}
+:where(button, input, select, textarea, a, summary):focus-visible {
+	outline: 1px dotted currentColor;
+	outline-offset: 2px;
+}
+a { color: inherit; }
+a:focus-visible { outline-color: currentColor; }
+:where(table, pre) { color: var(--primary); }
+table { white-space: normal; }
+:where(select) {
+	height: auto;
+	min-height: var(--ui-key-height);
+	padding-block: 3px;
+	padding-inline: 4px var(--ui-select-arrow);
+	/* The arrow button fills the field's inner height like a Windows 98
+	   combo box. Its bevels stay 1px at any height. */
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='100%25' shape-rendering='crispEdges'%3E%3Crect width='16' height='100%25' fill='%23dfdfdf'/%3E%3Crect x='1' y='1' width='14' height='100%25' fill='white'/%3E%3Crect x='2' y='2' width='12' height='100%25' fill='silver'/%3E%3Crect x='14' y='1' width='1' height='100%25' fill='gray'/%3E%3Crect x='15' width='1' height='100%25' fill='black'/%3E%3Csvg y='100%25' overflow='visible'%3E%3Crect x='1' y='-2' width='14' height='1' fill='gray'/%3E%3Crect y='-1' width='16' height='1' fill='black'/%3E%3C/svg%3E%3Csvg x='50%25' y='50%25' overflow='visible'%3E%3Cpath d='M-4-2h7v1h-1v1h-1v1h-1v1h-1v-1h-1v-1h-1v-1h-1z' fill='black'/%3E%3C/svg%3E%3C/svg%3E");
+	background-size: 16px calc(100% - 4px);
+	background-position: right 2px top 2px;
+}
+select:active { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='100%25' shape-rendering='crispEdges'%3E%3Crect width='16' height='100%25' fill='gray'/%3E%3Csvg y='100%25' overflow='visible'%3E%3Crect y='-1' width='16' height='1' fill='gray'/%3E%3C/svg%3E%3Crect x='1' y='1' width='14' height='100%25' fill='silver'/%3E%3Csvg y='100%25' overflow='visible'%3E%3Crect x='1' y='-1' width='14' height='1' fill='gray'/%3E%3C/svg%3E%3Csvg x='50%25' y='50%25' overflow='visible'%3E%3Cpath d='M-3-1h7v1h-1v1h-1v1h-1v1h-1v-1h-1v-1h-1v-1h-1z' fill='black'/%3E%3C/svg%3E%3C/svg%3E"); }
+.title-bar { background: var(--desktop-title); color: white; }
+select:focus,
+ul.tree-view a:focus,
+table > tbody > tr.highlighted,
+.progress-indicator > .progress-indicator-bar {
+	background-color: var(--primary);
+}
+select:focus { color: white; }
+
+/* 98.css draws these on a following sibling label. Game controls also
+   wrap the input or project their own hit areas inside the label. */
+label > input:is([type=checkbox], [type=radio]) {
+	appearance: auto;
+	accent-color: var(--primary);
+	position: static;
+	opacity: 1;
+}
+
+/* Keep desktop controls independent from the dark space behind the deck. */
+.desktop-panel {
+	--lunar-night: #fff;
+	--lunar-inset: #ebebeb;
+	--lunar-panel: var(--desktop-face);
+	--lunar-glass: var(--lunar-panel);
+	--lunar-raised: #d6d6d6;
+	--lunar-track: #eeeeee;
+	--lunar-edge: #808080;
+	--lunar-rim: #606060;
+	--lunar-stone: #505050;
+	--lunar-muted: #333;
+	--lunar-text: #181818;
+	--lunar-light: #000;
+	--lunar-sand: var(--desktop-title);
+	--lunar-clay: #414141;
+	--lunar-cyan: var(--desktop-title);
+	--lunar-selected: #eeeeee;
+	--lunar-mint: #191919;
+	--lunar-amber: #303030;
+	--lunar-coral: #101010;
+	--base: var(--lunar-night);
+	--panel: var(--lunar-panel);
+	--panel2: var(--lunar-raised);
+	--edge: var(--lunar-edge);
+	--ink: var(--lunar-light);
+	--muted: var(--lunar-muted);
+	--faint: var(--lunar-stone);
+	--orange: var(--lunar-sand);
+	color: var(--lunar-text);
+	color-scheme: light;
+}
+@media (max-width: 810px), (max-height: 540px) {
+	:root { --desktop-gap: 4px; }
+}
+.desktop-frame, .desktop-window {
+	box-sizing: border-box;
+	border: 0;
+	background: var(--desktop-face);
+	font-family: var(--lunar-pixel);
+	font-size: inherit;
+}
+.desktop-frame { padding: 0; }
+.desktop-window { padding: calc(var(--ui-seam) * 2); }
+.desktop-panel :is(button, input, select, summary, a):focus-visible {
+	outline: 2px dotted currentColor;
+	outline-offset: -3px;
+}
+.desktop-panel :is(button, input, select):disabled { opacity: 0.55; }
+
+
+.game-titlebar {
+	color: white;
+	background: var(--desktop-title);
+	font: inherit;
+	padding: var(--ui-seam) var(--ui-seam) var(--ui-seam) 6px;
+}
+.title-bar .window-close {
+	display: grid;
+	place-items: center;
+	padding: 0;
+	background: var(--desktop-face);
+	color: var(--primary);
+}
+.title-bar .window-close:hover { background: var(--lunar-inset); }
+.game-key, .game-keys button:not(.help-trigger) {
+	min-width: 0;
+	min-height: var(--ui-key-height);
+	padding: var(--ui-key-padding);
+	font: var(--game-label);
+	color: var(--lunar-text);
+	text-shadow: none;
+}
+.game-key {
+	background: var(--lunar-raised);
+	cursor: pointer;
+}
+:is(.game-key, .desktop-panel.game-keys button):is(.primary, [aria-selected=true], [aria-pressed=true]) {
+	background: var(--desktop-title);
+	color: white;
+}
+.game-key.primary:enabled:hover { background: var(--primary-hover); }
+.game-field {
+	width: 100%;
+}
+.game-field, .desktop-panel select {
+	min-width: 0;
+	min-height: var(--ui-key-height);
+	padding-block: 3px;
+	font: inherit;
+	color: var(--desktop-title);
+	background-color: var(--desktop-paper);
+}
+:is(select.game-field, .desktop-panel select) {
+	padding-inline: 4px var(--ui-select-arrow);
+	cursor: pointer;
+}
+:is(select.game-field, .desktop-panel select):focus { background-color: var(--primary); color: white; }
+
+.game-window :is(input:not([type=checkbox], [type=radio], [type=range]), textarea) {
+	font: var(--game-label);
+	color: var(--primary);
+}

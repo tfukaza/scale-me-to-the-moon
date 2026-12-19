@@ -57,7 +57,7 @@ export function dispatchCopy(
 	if (!load || drop === 34) return;
 	const { x: u, y: v } = mounts.dispatch;
 	aperture(c, u, v, 15);
-	box(c, u, v + boxSeat + drop, load.item.key, load.item.version);
+	box(c, u, v + boxSeat + drop, load.item.key, load.item.version, false, load.item.kitPart);
 	c.restore();
 }
 

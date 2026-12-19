@@ -55,7 +55,7 @@ export function faultTargets(d: Design, drill: Drill, practice = false) {
 		const source = graph.machine(a);
 		const destination = graph.machine(b);
 		if (!source || !destination) continue;
-		const replication = drill.writes && serving.has(a) && source.kind === 'primary' &&
+		const replication = drill.replicationLinks && serving.has(a) && source.kind === 'primary' &&
 			destination.kind === 'replica' && graph.from(a).includes(destination);
 		if (
 			practice || replication ||
@@ -170,7 +170,7 @@ export class RedundancyTrial {
 				this.observeBoundary(sec + 1);
 			},
 			handle: (at, event) => this.dispatch(event, at),
-		}, seed, { durationMs: finishAt * 1000 });
+		}, seed, { durationMs: finishAt * 1000, linkLoss: drill.linkLoss });
 		this.graph = new Connections(design.board);
 		this.fibers = design.board.nodes.filter((n) => n.kind === 'client');
 		const writer = design.board.nodes.find((n) => n.kind === 'primary')!;
@@ -320,6 +320,7 @@ export class RedundancyTrial {
 				this.end(trace, at, trace.failure);
 			},
 			traffic: this.traffic,
+			linkLoss: this.engine.linkLoss,
 			sent: key => this.traffic.count(key),
 			replied: wire => this.traffic.countReply(linkId(wire.from, wire.to)),
 		}, { processed: (trace, node, at) => this.process(trace, node, at) });
@@ -337,8 +338,9 @@ export class RedundancyTrial {
 				const at = sec * 1000 + ((i + this.engine.random() * 0.5) * 1000) / this.drill.demand;
 				this.engine.schedule(at, { kind: 'offer', write: false });
 			}
-			if (this.drill.writes || (sec === 3 && (this.drill.sites || this.drill.faults.includes('writer'))))
-				this.engine.schedule(sec * 1000 + 850, { kind: 'offer', write: true });
+			const traffic = this.drill.writeTraffic;
+			if (traffic && (traffic.seconds === 'all' || traffic.seconds.includes(sec)))
+				this.engine.schedule(sec * 1000 + traffic.offsetMs, { kind: 'offer', write: true });
 		}
 	}
 	private offer(at: number, write: boolean) {
@@ -523,7 +525,7 @@ export class RedundancyTrial {
 		const r = this.result;
 		const lost = this.storage.lostEdits;
 		const rate = r.total ? (100 * r.timely) / r.total : 0;
-		const gap = this.drill.writes
+		const gap = r.arrivals > r.total
 			? Math.max(r.longestWriteGap, Math.min(this.time, this.fault.end) - this.lastWrite - 1)
 			: 0;
 		const allRate = this.allReads ? (100 * this.onTimeReads) / this.allReads : 0;

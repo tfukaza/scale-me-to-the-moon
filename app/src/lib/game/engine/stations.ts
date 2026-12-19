@@ -95,7 +95,8 @@ export class Stations<F extends Floor = Host, C extends Service = Capacity> {
 
 	private deliver(message: Message, at: number) {
 		const k = this.kernel, { cable } = message;
-		const arrives = k.graph.installed(cable) && (message.kind === 'flush' || at <= (message.deadline ?? Infinity));
+		if (message.dropped && message.droppedPacket !== undefined) k.traffic?.end(message.droppedPacket, at, true);
+		const arrives = !message.dropped && k.graph.installed(cable) && (message.kind === 'flush' || at <= (message.deadline ?? Infinity));
 		if (message.kind === 'fillAck') {
 			// Nothing waits for a fill's acknowledgement. It is only counted as a reply on its cable.
 			if (arrives && !k.graph.repliesBlocked(cable.from, cable.to)) k.replied?.(cable);

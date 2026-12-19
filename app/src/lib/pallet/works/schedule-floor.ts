@@ -1,8 +1,7 @@
 import { pixelDigits } from '../../factory/traffic-playback';
-import { aperture, packet, stamp } from '../cargo';
+import { drawHostBank } from './host-bank';
 import { claim } from '../status-art';
 import { paper as tickets } from '../receipts.json';
-import { web } from './pod-rack.json';
 import type { ScheduleTrace } from './schedule-trace';
 
 type Pen = CanvasRenderingContext2D;
@@ -71,52 +70,24 @@ function print(c: Pen, paper: HTMLImageElement, x: number, y: number, stroke: nu
 	}
 }
 
-function socket(c: Pen, pods: HTMLImageElement, x: number, y: number, trace: ScheduleTrace, still: boolean) {
-	const { current, previous, age } = trace;
-	if (!current) return;
-	const held = current.waiting ?? 0;
-	const ready = current.value;
-	const bed = y - 54;
-	const released = !held && previous?.waiting && ready > previous.value && !still;
-	// The server casting already has a circular seat and four twist
-	// locks. The order stops inside that seat until actual provision.
-	aperture(c, x, bed, 18);
-	if (held || (released && age < 66)) {
-		const sink = held ? 0 : Math.round(18 * age / 66);
-		packet(c, x, bed + 3 + sink, trace.kind === 'depot' ? 1 : 0, false);
-	} else if (ready) {
-		const sink = released ? Math.round(20 * Math.max(0, 1 - (age - 66) / 125) ** 2) : 0;
-		stamp(c, pods, x, bed + 22 + sink, web[0]);
-	}
-	c.restore();
-	// Left and right banks are independent, so starting a second
-	// rental never blanks the first ready hosts. One pip per host.
-	for (let i = 0; i < 18; i++) {
-		const offset = (i % 9) * 4 + 4;
-		const v = y - 32 - Math.round(offset * 14 / 24) + Math.floor(i / 9) * 4;
-		c.fillStyle = i < ready ? '#95efc1' : '#29323a';
-		c.fillRect(x + offset, v, 2, 3);
-		c.fillStyle = i < held ? '#ffce86' : '#29323a';
-		c.fillRect(x - offset - 2, v, 2, 3);
-	}
-}
-
 /** Sample the shared playhead. No work or dispatch is generated here. */
 export function scheduleFloor(
-	c: Pen, pods: HTMLImageElement, paper: HTMLImageElement, x: number, y: number,
+	c: Pen, bank: HTMLImageElement, paper: HTMLImageElement, x: number, y: number,
 	trace: ScheduleTrace, still: boolean, closed: boolean,
 	film: (name: string, x: number, y: number, pose: number, work: boolean, alarm: boolean) => void,
 ) {
 	const { kind, current, age, previous } = trace;
-	const host = kind === 'rentals' || kind === 'depot';
+	if (kind === 'rentals' || kind === 'depot') {
+		drawHostBank(c, bank, x, y, current?.value ?? 0, current?.waiting ?? 0, current?.offline ?? 0,
+			previous || current?.waiting ? age : Infinity, kind === 'depot', still, current?.cooling);
+		return;
+	}
 	const billing = kind === 'billing';
-	const progress = Math.min(1, age / (host || billing ? 195 : 540));
-	const moving = progress < 1 && !(host && !previous && !current?.waiting);
-	const casing = host ? kind === 'rentals' ? 'node-cloud' : 'node-server' : 'terminal';
-	film(casing, x, y, moving && !still ? Math.floor(progress * 6) : 0, moving, false);
+	const progress = Math.min(1, age / (billing ? 195 : 540));
+	const moving = progress < 1;
+	film('terminal', x, y, moving && !still ? Math.floor(progress * 6) : 0, moving, false);
 	const ink = c.fillStyle;
-	if (host) socket(c, pods, x, y, trace, still);
-	else if (trace.every === 0) display(c, x, y, '∞', false, true);
+	if (trace.every === 0) display(c, x, y, '∞', false, true);
 	else if (trace.every && !current) display(c, x, y, trace.every + 's', false, true);
 	else if (current) {
 		const held = !!current.waiting;

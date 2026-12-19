@@ -17,5 +17,6 @@
 <style>
 	.probe { padding:.45rem .6rem; border:1px solid var(--edge,#71858a); background:var(--panel,#26303a); color:var(--ink,#eee); font:13px var(--body,sans-serif); }
 	summary { cursor:pointer; } label { display:block; margin:.5rem 0; } button,select { font:inherit; padding:.3rem; }
+	select { padding-inline-end:var(--ui-select-arrow); }
 	ul { margin:.4rem 0 0; padding-left:1rem; max-height:10rem; overflow:auto; }
 </style>

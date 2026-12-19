@@ -93,7 +93,12 @@
 				sprite: machineSprite(key, tier),
 			})),
 		},
-	]);
+	].map(section => ({
+		...section,
+		// A Node.js platform is assembled from modules on the floor. Its
+		// retired single-body films don't represent the deployed service.
+		items: section.items.filter(item => !item.sprite.platform),
+	})));
 
 	// Browsers can round CSS canvas origins before painting. Pad cells and
 	// gutters to spans that land on both CSS and physical pixel boundaries.
@@ -228,6 +233,7 @@
 			<h1>Machine catalog</h1>
 		</div>
 		<nav aria-label="Art studies">
+			<a href="/gallery#works-platform">Node.js 4×4 <PixelIcon name="ArrowUpRight" /></a>
 			<a href="/preview/cargo">Cargo register <PixelIcon name="ArrowUpRight" /></a>
 			<a href="/preview/fibers">Fiber bundles <PixelIcon name="ArrowUpRight" /></a>
 			<a href="/preview/factory-art">Live floor <PixelIcon name="ArrowUpRight" /></a>
@@ -367,7 +373,6 @@
 	small {
 		color: var(--lunar-amber);
 		text-transform: uppercase;
-		letter-spacing: 0.08em;
 	}
 	h1 {
 		font-size: clamp(22px, 3vw, 32px);

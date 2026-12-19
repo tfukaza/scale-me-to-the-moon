@@ -1,7 +1,7 @@
 import { Engine } from '../game/engine/engine';
 import { messageHopMs } from '../game/traffic';
 import { evaluateAccess, type AccessDecision } from './access-rules';
-import type { AccessRequest, AccessScenario, AccessSettings } from './access-scenarios';
+import type { AccessBreakdown, AccessRequest, AccessScenario, AccessSettings } from './access-scenarios';
 import { CustomerMonitor } from './monitor';
 
 export const accessDecisionLabels: Record<AccessDecision, string> = {
@@ -56,7 +56,7 @@ export class AccessSession {
 	/** The clock in simulated ms. */
 	get now() { return this.engine.now; }
 
-	constructor(readonly scenario: AccessScenario, settings = scenario.defaults) {
+	constructor(readonly scenario: AccessScenario, settings = scenario.defaults, private readonly seed = 7143) {
 		this.settings = { ...settings };
 		for (const resource of scenario.resources) this.values.set(resource.id, resource.value);
 		this.duration = scenario.requests.at(-1)!.at + 1;
@@ -64,7 +64,7 @@ export class AccessSession {
 			open: () => undefined,
 			close: () => this.receive(),
 			handle() {},
-		}, 7143, { durationMs: this.duration * 1000 });
+		}, seed, { durationMs: this.duration * 1000 });
 	}
 
 	get done() {
@@ -88,7 +88,7 @@ export class AccessSession {
 		if (this.done) return;
 		this.engine.advanceTo(ms);
 		if (!this.done) return;
-		const trial = new AccessSession(this.scenario, this.settings);
+		const trial = new AccessSession(this.scenario, this.settings, this.seed);
 		trial.engine.advanceTo(trial.duration * 1000);
 		this.qualification = {
 			correct: trial.correct,
@@ -110,7 +110,7 @@ export class AccessSession {
 	testTraffic(role: string, count: 1 | 5) {
 		const requests = this.scenario.requests.filter(r => r.actorLabel === role);
 		if (!requests.length) return [];
-		const trial = new AccessSession(this.scenario, this.settings);
+		const trial = new AccessSession(this.scenario, this.settings, this.seed);
 		for (let i = 0; i < count; i++) trial.execute(requests[i % requests.length]);
 		return trial.traces.map(t => t.request.label + ' · ' + t.decision + ' · ' + t.resourceLabel);
 	}
@@ -217,7 +217,7 @@ export class AccessSession {
 	snapshot() {
 		const offered = this.scenario.requests.length;
 		const trialPassed = this.done && this.correct === offered;
-		const market = this.scenario.id === 'market-day' ? this.marketSnapshot() : undefined;
+		const { breakdown } = this.scenario;
 		return {
 			time: this.time,
 			done: this.done,
@@ -231,7 +231,7 @@ export class AccessSession {
 			releases: this.releases,
 			unwantedWrites: this.unwantedWrites,
 			traces: this.traces.slice(),
-			market,
+			breakdown: breakdown && this.summarize(breakdown),
 			resources: this.scenario.resources.map((resource) => ({
 				...resource,
 				value: this.values.get(resource.id)!,
@@ -244,21 +244,27 @@ export class AccessSession {
 		};
 	}
 
-	private marketSnapshot() {
-		const groups = [
-			{ label: 'Guest reads correct', matches: (r: AccessRequest) => r.actor.id === 'guest' },
-			{ label: 'Owner edits correct', matches: (r: AccessRequest) => r.operation === 'write' && r.expected === 'allowed' },
-			{ label: 'Wrong-listing edits blocked', matches: (r: AccessRequest) => r.operation === 'write' && r.expected === 'forbidden' },
-		];
-		const rows = groups.map(group => ({ label: group.label, offered: this.scenario.requests.filter(group.matches).length,
-			correct: this.traces.filter(trace => group.matches(trace.request) && trace.correct).length }));
-		const profiles = ['Guest','Ada','Bo'].map(label => {
-			const traces = this.traces.filter(trace => trace.request.actorLabel === label);
-			const latest = traces.at(-1);
-			return { label, offered: traces.length, correct: traces.filter(trace => trace.correct).length, latest };
+	private summarize({ title, groups }: AccessBreakdown) {
+		const rows = groups.map(({ label, operation, actorId, expected }) => {
+			const matches = (r: AccessRequest) => r.operation === operation &&
+				(actorId === undefined || r.actor.id === actorId) && (expected === undefined || r.expected === expected);
+			let offered = 0, correct = 0;
+			for (const request of this.scenario.requests) if (matches(request)) offered++;
+			for (const trace of this.traces) if (trace.correct && matches(trace.request)) correct++;
+			return { label, offered, correct };
 		});
+		const actors = new Map<string, { label: string; offered: number; correct: number; latest?: AccessTrace }>();
+		for (const { actor, actorLabel } of this.scenario.requests) {
+			if (!actors.has(actor.id)) actors.set(actor.id, { label: actorLabel, offered: 0, correct: 0 });
+		}
+		for (const trace of this.traces) {
+			const profile = actors.get(trace.request.actor.id)!;
+			profile.offered++;
+			if (trace.correct) profile.correct++;
+			profile.latest = trace;
+		}
 		const change = this.traces.at(-1);
-		const changingPrice = change?.request.at === this.time && change.before !== change.after ? change.request.resource : undefined;
-		return { rows, profiles, changingPrice };
+		const changedResource = change?.request.at === this.time && change.before !== change.after ? change.request.resource : undefined;
+		return { title, rows, profiles: [...actors.values()], changedResource };
 	}
 }

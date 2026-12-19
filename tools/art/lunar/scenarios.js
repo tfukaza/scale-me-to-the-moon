@@ -215,7 +215,21 @@ function marketplace({box,post}) {
  }
 }
 
+function parcel({ box, plate }) {
+	// A taped carton with a printed label and a raised return arrow.
+	box(0, 0, 8, 51, 38, 32, bronze);
+	box(0, 0, 39, 53, 40, 4, gold);
+	box(0, 0, 8, 10, 41, 36, wood);
+	box(0, 0, 43, 8, 41, 2, ivory);
+	box(-10, 21, 15, 23, 2, 18, ivory);
+	for (const x of [-18, -15, -10, -8, -4]) box(x, 22, 18, 1.5, 1, 7, dark);
+	box(-12, 22, 28, 14, 1, 2, navy);
+	plate(shape([[-25, 12], [-6, 26], [-6, 18], [13, 18], [22, 10], [22, -1],
+		[12, -1], [12, 5], [9, 8], [-6, 8], [-6, 0]]), 0, 1, 45, 8, teal);
+}
+
 const exhibits = {
+	parcel,
  marketplace,
 	'workshop-cap': cap, newspaper, junction, film, ticket, upload, recovery,
 	acknowledgement: receipt, search, auction, waves: m => monitor(m, false), ledger,

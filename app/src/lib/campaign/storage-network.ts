@@ -2,7 +2,7 @@ import {lookup,fill} from '../game/resources/cache';
 import { MonitorTransitions } from '../measure/run';
 import { CityWorld } from '../factory/city/world';
 import { FieldSession } from '../factory/field-db/session';
-import { auctionWave, databaseScenarios } from '../factory/field-db/scenarios';
+import { databaseScenarios } from '../factory/field-db/scenarios';
 import { defaults } from '../factory/field-db/rules';
 import { LinkExchange, preset } from '../factory/link-exchange';
 import { Factory } from '../factory/engine';
@@ -11,60 +11,64 @@ import { copyBoard, link, type Board, type Offer } from '../factory/topology';
 import type { Trace } from '../factory/workload';
 import { timingMetrics } from '../factory/scorecard';
 import type { Model } from './experiment';
+import type { Settings } from './runtime';
+import { defaultSimulationSeed } from './simulation-profile';
 import { byInterval } from '../game/model-run';
 
-const field: Model = s => {
+/** Translate saved menu choices once. Only the declared slot keys, variant
+ * data and measurement seed enter the field application. */
+function fieldPlan(s: Settings) {
 	const source = databaseScenarios.find(d => d.id === s.scenario)!;
-	const definition = s.bidPhase === 'rush' ? {
-		...source, waves: [source.waves[0], auctionWave(true, false)],
-	} : source;
+	const variant = source.variants?.[s.bidPhase];
+	const definition = variant?.waves ? { ...source, waves: variant.waves } : source;
 	const settings = defaults(definition);
 	for (const slot of definition.slots) {
 		const option = slot.options.find(([value,label]) => s[slot.id] === label || s[slot.id] === value);
 		if (option) settings[slot.id] = option[0];
 	}
-	const session = new FieldSession(definition, Number(s.wave ?? 0), settings);
-	const auction = definition.id === 'auction-night';
+	const observer = variant?.observeUntilMs !== undefined && s.observerKey ? {
+		until: variant.observeUntilMs, key: s.observerKey, field: s.observerField,
+		ttl: Number(s.observerTTL), invalidate: s.observerWrites === 'invalidate' || s.observerWrites === 'Delete copy (invalidate)',
+	} : undefined;
+	return {
+		session: new FieldSession(definition, Number(s.wave ?? 0), settings, Number(s.workloadSeed ?? defaultSimulationSeed)),
+		tickMs: definition.sampleMs ?? 1000, observer,
+		showClock: !variant || !!variant.showClosing, announceClosing: !!variant?.showClosing,
+		budget: variant?.showStorageBudget ? Number(s.checkBudget) : undefined,
+	};
+}
+
+const field: Model = s => {
+	const { session, tickMs, observer, showClock, announceClosing, budget } = fieldPlan(s);
 	const monitor = new MonitorTransitions();
-	const expectReceipt = (bid: { expected: string; incident: string }) => bid.expected === 'accepted' ? 'Accepted'
-		: ['In flight at closing', 'After closing'].includes(bid.incident) ? 'Closed' : 'Outbid';
-	const tickMs = auction ? 50 : 1000;
 	const copies = new Map<string, { expires: number; value: unknown }>();
 	let reads = 0,
 		stale = 0,
 		previous: unknown;
-	const spectators = s.bidPhase === 'closing' && !!s.observerKey;
 	function tick() {
 		session.tick(tickMs);
-		if (!spectators || session.time > 6000) return;
-		const key = s.observerKey,
-			price = session.currentValue(key, s.observerField);
-		if (price !== previous && s.observerWrites === 'Delete copy (invalidate)') copies.delete(key);
+		if (!observer || session.time > observer.until) return;
+		const key = observer.key, price = session.currentValue(key, observer.field);
+		if (price !== previous && observer.invalidate) copies.delete(key);
 		previous = price;
 		const hit = lookup(copies, key, session.time);
 		if (!hit) {
 			reads++;
-			fill(copies, key, { expires: session.time + Number(s.observerTTL), value: price }, session.time, 1);
+			fill(copies, key, { expires: session.time + observer.ttl, value: price }, session.time, 1);
 		} else if (hit.value !== price) stale++;
 	}
-	const bell = session.wave.initial[0]?.closesAt;
-	const planned = auction ? [
-		...session.wave.arrivals.filter(a => a.incident === 'Closing rush' || a.incident === 'Two bids for Luna')
-			.filter((a, i, all) => all.findIndex(other => other.incident === a.incident) === i)
-			.map(a => ({ at: a.at / 1000, label: a.incident })),
-		...(s.bidPhase === 'closing' && typeof bell === 'number' ? [{ at: bell / 1000, label: 'Closing bell' }] : []),
-	] : definition.id === 'last-seat' ? session.wave.arrivals
-		.filter((a,i,all) => all.findIndex(other=>other.incident===a.incident)===i)
-		.map(a=>({at:a.at/1000,label:a.incident})) : undefined;
+	const events = session.wave.arrivals.filter(a => a.announce).map(a => ({ at: a.at / 1000, label: a.incident }));
+	if (announceClosing && session.bell !== undefined) events.push({ at: session.bell / 1000, label: 'Closing bell' });
+	const planned = events.length ? events : undefined;
 	return {planned, events: () => monitor.read(session.snapshot().monitor), advanceTo: byInterval(tickMs,tick), metrics() {
 		const snap = session.snapshot();
 		const auctionTiming = snap.auction ? timingMetrics(snap.latencies)[1].value : null;
-		return {...(spectators?{'Spectator storage reads':reads,'Outdated prices':stale}:{}),'Customer promises met': Number(snap.passed), 'Wrong replies': snap.outcomes.incorrect, 'Late replies': snap.outcomes.late,
+		return {...(observer?{'Spectator storage reads':reads,'Outdated prices':stale}:{}),'Customer promises met': Number(snap.passed), 'Wrong replies': snap.outcomes.incorrect, 'Late replies': snap.outcomes.late,
 			'Unanswered requests': snap.outcomes.unanswered, 'Record errors': snap.stateErrors,
 			...(snap.auction ? { 'Bid checks at storage': snap.auction.storageChecks,
-				'Wrong bidder receipts': snap.outcomes.unanswered + snap.auction.bids.filter(bid => bid.delivery !== undefined && bid.status !== expectReceipt(bid)).length,
+				'Wrong bidder receipts': snap.outcomes.unanswered + snap.auction.bids.filter(bid => bid.delivery !== undefined && !bid.correctDecision).length,
 				'Correct bid replies within 200 ms (%)': 100 * snap.auction.bids.filter(bid =>
-					bid.delivery !== undefined && bid.delivery <= 200 && bid.status === expectReceipt(bid)).length / session.wave.arrivals.length,
+					bid.delivery !== undefined && bid.delivery <= 200 && bid.correctDecision).length / session.wave.arrivals.length,
 			} : {}),
 			...(typeof auctionTiming === 'number' ? { 'Bid reply p95 (ms)': auctionTiming } : {}) };
 	}, visuals() {
@@ -72,7 +76,7 @@ const field: Model = s => {
 		const frame = snap.auction;
 		if (!frame) return [];
 		const latest = frame.bids.at(-1);
-		return [...(s.bidPhase && s.bidPhase !== 'closing' ? [] : [{ label: 'Closing bell', detail: frame.bell + ' ms · ' + (frame.closed ? 'Closed' : 'Open'),
+		return [...(!showClock ? [] : [{ label: 'Closing bell', detail: frame.bell + ' ms · ' + (frame.closed ? 'Closed' : 'Open'),
 			status: frame.closed ? 'waiting' as const : undefined }]),
 			{ label: 'Latest bidder', detail: latest ? latest.bidder + ' · ' + latest.lot + ' · ' + latest.status : 'Awaiting first bid',
 				status: latest?.correct === false ? 'missed' : latest?.correct ? 'good' : 'waiting' },
@@ -98,30 +102,31 @@ const field: Model = s => {
 				issue,
 			}];
 		}
-		const wrong = frame.bids.find(bid => bid.delivery !== undefined && bid.status !== expectReceipt(bid));
+		const wrong = frame.bids.find(bid => bid.delivery !== undefined && !bid.correctDecision);
 		const late = frame.bids.find(bid => (bid.delivery ?? 0) > 200);
-		const overBudget = s.bidPhase === 'rush' && frame.storageChecks > Number(s.checkBudget);
-		const excess = overBudget ? frame.bids.filter(bid => bid.commit !== undefined).sort((a, b) => a.commit! - b.commit!)[Number(s.checkBudget)] : undefined;
+		const excess = budget !== undefined && frame.storageChecks > budget
+			? frame.bids.filter(bid => bid.commit !== undefined).sort((a, b) => a.commit! - b.commit!)[budget] : undefined;
 		const first = wrong ?? late ?? excess;
 		const issue = first && (first.bidder + ' · ' + first.lot + ' · ' + first.amount + ' at ' + first.at + ' ms. ' +
-			(wrong ? first.status + ' receipt, expected ' + expectReceipt(first) + '.'
+			(wrong ? first.status + ' receipt, expected ' + first.expectedText + '.'
 				: late ? 'Reply took ' + first.delivery + ' ms against the 200 ms deadline.'
-				: 'This bid exceeded the storage allowance of ' + s.checkBudget + ' checks.'));
+				: 'This bid exceeded the storage allowance of ' + budget + ' checks.'));
 		const ordered = first ? [first, ...frame.bids.filter(bid => bid !== first)] : frame.bids;
-		return [{ title: s.bidPhase && s.bidPhase !== 'closing' ? 'Bids and receipts' : 'Bids and receipts · closing bell at ' + frame.bell + ' ms',
+		return [{ title: showClock ? 'Bids and receipts · closing bell at ' + frame.bell + ' ms' : 'Bids and receipts',
 			issue: issue || snap.finalProblem || undefined,
 			columns: ['Bid', 'Arrival', 'Read · high bid seen', 'Storage decision', 'Winner · stored high bid', 'Receipt / expected', 'Reply latency'],
 			rows: ordered.map(bid => [bid.bidder + ' · ' + bid.lot + ' · ' + bid.amount, bid.at + ' ms',
 				bid.read === undefined ? 'Pending' : bid.read + ' ms · ' + bid.highBidRead,
 				bid.commit === undefined ? 'No storage check' : bid.commit + ' ms',
 				bid.winner === undefined ? 'No write' : bid.winner + ' · ' + bid.highBid,
-				bid.status + ' / ' + expectReceipt(bid), bid.delivery === undefined ? 'Pending' : bid.delivery + ' ms']) }];
+				bid.status + ' / ' + bid.expectedText, bid.delivery === undefined ? 'Pending' : bid.delivery + ' ms']) }];
 	}};
 };
 const links: Model = s => {
 	const layout = preset(s.family === 'Indexed SQL' ? 'Indexed SQL' : 'Key-value');
 	const sim = new LinkExchange(Number(s.wave ?? 1), {...layout, group:s.group === 'Creator' ? 'Creator' : 'Short code', secondary:s.lookup !== 'Primary only',
-		buckets:s.buckets === '4' ? 4 : 1, order:s.order === 'Short code' ? 'Short code' : 'Creation time'}, undefined, s.probe === 'index-gap');
+		buckets:s.buckets === '4' ? 4 : 1, order:s.order === 'Short code' ? 'Short code' : 'Creation time'}, undefined,
+		s.probe === 'index-gap', s.workloadSeed === undefined ? undefined : Number(s.workloadSeed));
 	const monitor = new MonitorTransitions();
 	return {events: () => monitor.read(sim.snapshot().monitor), advanceTo: byInterval(1000, () => sim.tick()), evidence: () => sim.indexProbeEvidence(), metrics() {
 		const snap = sim.snapshot();
@@ -155,29 +160,30 @@ const eviction: Model = (s, installed) => {
 	const cacheId = s.cacheNode ?? 'cache';
 	const base = installed ?? referenceBoard;
 	// The lesson is about which copy is dropped, so copies never expire during a replay.
-	const policy = { entries, eviction: s.eviction === 'Least recently used' ? 'lru' as const : 'fifo' as const, ttl: 3600 };
+	const policy = { entries, eviction: s.eviction === 'lru' || s.eviction === 'Least recently used' ? 'lru' as const : 'fifo' as const, ttl: 3600 };
 	const board: Board = { ...base, nodes: base.nodes.map(node => node.id === cacheId ? { ...node, cachePolicy: policy } : node) };
 	const replay = (last: string, title: string) => {
 		const asked = ['featured', 'archive', 'featured', 'new', last];
-		const sim = new Factory(copyBoard(board), replayOffer, 7143, newService('online'), {
+		const sim = new Factory(copyBoard(board), replayOffer, Number(s.workloadSeed ?? defaultSimulationSeed), newService('online'), {
 			readsPerSecond: () => 0, hot: 0,
 			script: asked.map((page, index) => ({ at: index * 1000, key: pages.indexOf(page) })),
 		});
 		const replies: Trace[] = [];
 		sim.workloadReplyObserved = trace => { replies.push(trace); };
 		const rows: string[][] = [];
-		let hits = 0, resident: number[] = [];
+		let hits = 0, resident: number[] = [], lastHit = false;
 		return { title, rows, sim, get hits() { return hits; }, get resident() { return resident.length; },
+			get lastHit() { return lastHit; },
 			/** Plays the second in which read `index` is sent, then notes what the cache did with it. */
 			read(index: number) {
 				if (index >= asked.length) return;
 				sim.tick();
 				const reply = replies[index], before = resident;
 				resident = sim.cacheKeys(cacheId);
-				const hit = reply?.cacheLookup?.outcome === 'hit';
-				if (hit) hits++;
+				lastHit = reply?.cacheLookup?.outcome === 'hit';
+				if (lastHit) hits++;
 				const evicted = before.find(key => !resident.includes(key));
-				rows.push([asked[index], !reply?.ok ? 'No reply' : hit ? 'Cache hit' : 'Origin fetch',
+				rows.push([asked[index], !reply?.ok ? 'No reply' : lastHit ? 'Cache hit' : 'Origin fetch',
 					evicted === undefined ? '—' : pages[evicted], resident.length ? pages[resident[0]] : '—',
 					resident.length > 1 ? pages[resident[resident.length - 1]] : '—']);
 			} };
@@ -197,7 +203,7 @@ const eviction: Model = (s, installed) => {
 			board: sim.board, controlOwners, flow: sim.flow, replyFlow: sim.replyFlow, traffic: sim.traffic,
 			queue: node => sim.queue(node),
 			condition: id => id === cacheId
-				? (latest ? (latest[1] === 'Cache hit' ? 'Hit' : 'Miss') + ' · ' : '') + primary.resident + '/' + entries + ' slots'
+				? (latest ? (primary.lastHit ? 'Hit' : 'Miss') + ' · ' : '') + primary.resident + '/' + entries + ' slots'
 				: '',
 		};
 	}, advanceTo: byInterval(1000, time => {
@@ -212,6 +218,10 @@ const eviction: Model = (s, installed) => {
 };
 
 const city: Model = s => {
+	const policy = {
+		resubscribe: s.chat === 'Resubscribe', reconnect: s.index === 'Reconnect index',
+		restore: s.backup === 'Restore snapshot', promote: s.writer === 'Promote replica',
+	};
 	const world = new CityWorld();
 	const publicLine = world.s.layout.cables.find(line => line.from === 'fiber')!;
 	const indexLine = world.s.layout.cables.find(line => line.from === 'log' && line.to === 'index')!;
@@ -221,15 +231,15 @@ const city: Model = s => {
 			case 'subscribe': world.act('subscribe'); break;
 			case 'cut': case 'reconnect': world.toggle(publicLine.id); break;
 			case 'message': world.act('message'); break;
-			case 'resume-chat': if(s.chat === 'Resubscribe') world.act('subscribe'); break;
+			case 'resume-chat': if (policy.resubscribe) world.act('subscribe'); break;
 			case 'lose-index': world.toggle(indexLine.id); break;
-			case 'restore-index': if(s.index === 'Reconnect index') world.toggle(indexLine.id); break;
+			case 'restore-index': if (policy.reconnect) world.toggle(indexLine.id); break;
 			case 'location': world.act('location'); break;
 			case 'crawl': world.act('crawl'); break;
 			case 'delete': world.deleteHeadline('writer'); break;
-			case 'restore': if(s.backup === 'Restore snapshot') world.captureBackup('backup'); break;
+			case 'restore': if (policy.restore) world.captureBackup('backup'); break;
 			case 'fail-writer': world.toggle('writer'); break;
-			case 'promote': if(s.writer === 'Promote replica') world.promote('reader'); break;
+			case 'promote': if (policy.promote) world.promote('reader'); break;
 			case 'verify-write': world.act('publish'); break;
 			default: throw new Error('Unknown city action ' + action);
 		}

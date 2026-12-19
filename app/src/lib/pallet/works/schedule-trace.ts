@@ -8,6 +8,10 @@ export interface ScheduleEntry {
 	readonly value: number;
 	/** Outstanding provision requests. These are not queued customer jobs. */
 	readonly waiting?: number;
+	/** Purchased capacity temporarily unavailable. */
+	readonly offline?: number;
+	/** Draining or stopping rentals, still billed but unable to serve. */
+	readonly cooling?: number;
 }
 
 export interface Schedule {
@@ -27,23 +31,22 @@ export class CalendarJournal {
 	private readonly charges: ScheduleEntry[] = [];
 
 	record(at: number, fleet: Fleet) {
-		let ready = 0, starting = 0;
-		for (const host of fleet.hosts) {
-			if (host.phase === 'ready') ready++;
-			if (host.phase === 'starting') starting++;
-		}
+		const { ready, owned, starting, offline, cooling } = fleet.available;
+		const rentals = ready - owned;
 		const last = this.rentals.at(-1);
-		if (last?.value !== ready || last.waiting !== starting)
-			this.rentals.push({ at, value: ready, waiting: starting });
+		if (last?.value !== rentals || last.waiting !== starting || last.cooling !== cooling)
+			this.rentals.push({ at, value: rentals, waiting: starting, cooling });
 
-		// A signed order is a ticket, not delivered hardware. Ownership
-		// changes at the opening of the reported day, charges at its close.
-		if (fleet.ledger.purchase && !this.depot.length)
-			this.depot.push({ at, value: 0, waiting: fleet.p.buy });
+		// Delivery, outage and recovery use the same hourly cursor as rentals.
+		// The daily statement includes hardware even while it is unavailable.
+		if (fleet.ledger.purchase) {
+			const waiting = owned + offline ? 0 : fleet.p.buy;
+			const hardware = this.depot.at(-1);
+			if (hardware?.value !== owned || hardware.waiting !== waiting || hardware.offline !== offline)
+				this.depot.push({ at, value: owned, waiting, offline });
+		}
 		if (fleet.history.length === this.charges.length) return;
 		const row = fleet.history.at(-1)!;
-		if (row.owned && this.depot.at(-1)?.value !== row.owned)
-			this.depot.push({ at: (row.day - 1) * day, value: row.owned });
 		this.charges.push({ at: row.day * day, value: row.cost });
 	}
 
@@ -63,6 +66,10 @@ export class ScheduleTrace {
 	readonly kind: Schedule['kind'];
 	readonly every?: number;
 	private readonly entries: Schedule['entries'];
+	/** Ordered releases for the spring timer. A placement, retry of a
+	 * pending reservation or change in free slots does not fire it. */
+	private readonly releases?: Schedule['entries'];
+	private readonly dial = { turn: -1, age: Infinity };
 	current?: ScheduleEntry;
 	previous?: ScheduleEntry;
 	age = Infinity;
@@ -71,6 +78,32 @@ export class ScheduleTrace {
 		this.kind = schedule.kind;
 		this.every = schedule.every;
 		this.entries = schedule.entries;
+		if (this.kind === 'source') this.releases = this.entries;
+		else if (this.kind === 'controller' && this.every)
+			this.releases = this.entries.filter((entry, i, all) => entry.value > (all[i - 1]?.value ?? 0));
+	}
+
+	/** Sample the hand, order reader and pointer target at the same
+	 * cursor. A delayed first release winds only the remaining fraction
+	 * of a turn. The hand rests after the last confirmed release. */
+	timerAt(now: number): Readonly<{ turn: number; age: number }> {
+		const sends = this.releases;
+		if (!sends?.length) return this.dial;
+		let lo = 0, hi = sends.length;
+		while (lo < hi) {
+			const mid = (lo + hi) >>> 1;
+			if (sends[mid].at <= now) lo = mid + 1;
+			else hi = mid;
+		}
+		const last = lo ? sends[lo - 1].at : 0;
+		this.dial.age = lo ? this.pace.screenAt(now) - this.pace.screenAt(last) : Infinity;
+		if (lo === sends.length) this.dial.turn = 0;
+		else {
+			const due = sends[lo].at;
+			const period = lo || sends.length === 1 ? due - last : sends[1].at - due;
+			this.dial.turn = 1 - (due - now) / Math.max(due - last, period);
+		}
+		return this.dial;
 	}
 
 	static from(fitted: Fitted, marks: readonly Mark[], pace: ReplayPace) {
@@ -84,11 +117,11 @@ export class ScheduleTrace {
 		}
 	}
 
-	seek(now: number) {
+	seek(now: number, slowdown = 1) {
 		while (this.cursor >= 0 && this.entries[this.cursor].at > now) this.cursor--;
 		while (this.cursor + 1 < this.entries.length && this.entries[this.cursor + 1].at <= now) this.cursor++;
 		this.current = this.entries[this.cursor];
 		this.previous = this.entries[this.cursor - 1];
-		this.age = this.current ? this.pace.screenAt(now) - this.pace.screenAt(this.current.at) : Infinity;
+		this.age = this.current ? (this.pace.screenAt(now) - this.pace.screenAt(this.current.at)) * slowdown : Infinity;
 	}
 }

@@ -101,7 +101,7 @@ class ExposurePath {
 				// The bandwidth is in MB/s: an exposure takes its size of it, the acknowledgement next to nothing.
 				size: (_wire, _packet, reply) => reply ? 0 : exposureMegabytes,
 				// Sending is the whole crossing: the service has the exposure when its last byte leaves the uplink.
-				distance: (_wire, _packet, reply) => reply ? replyMs : 0,
+				latencyMs: (_wire, _packet, reply) => reply ? replyMs : 0,
 				sendBuffer: () => true,
 			},
 			threads: () => shape.threads,

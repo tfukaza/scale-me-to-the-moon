@@ -30,6 +30,32 @@ export function cableJackFacing(points: readonly Point[], end: boolean): JackFac
 // Recolour that one material once per jacket. The filament, clamps and
 // rubber keep their own lighting at every status and on every route.
 const sheets = new WeakMap<HTMLImageElement, Map<string, HTMLCanvasElement>>();
+const focusSheets = new WeakMap<HTMLImageElement, Map<boolean, HTMLCanvasElement>>();
+
+/** Lift the existing jacket and its clamps together on the native pixel grid. */
+export function focusedCableSheet(sheet: HTMLImageElement, unavailable: boolean) {
+	let variants = focusSheets.get(sheet);
+	if (!variants) focusSheets.set(sheet, variants = new Map());
+	const cached = variants.get(unavailable);
+	if (cached) return cached;
+	const canvas = document.createElement('canvas');
+	const width = canvas.width = sheet.naturalWidth;
+	const height = canvas.height = sheet.naturalHeight / 2;
+	const ctx = canvas.getContext('2d')!;
+	ctx.drawImage(sheet, 0, 0);
+	const pixels = ctx.getImageData(0, 0, width, height);
+	const data = pixels.data;
+	for (let i = 0; i < data.length; i += 4) {
+		if (!data[i + 3]) continue;
+		const value = (data[i] * 2 + data[i + 1] * 3 + data[i + 2]) / 6;
+		data[i] = value * 1.14 + 48;
+		data[i + 1] = value * (unavailable ? .67 : .96) + (unavailable ? 23 : 32);
+		data[i + 2] = value * (unavailable ? .56 : .61) + (unavailable ? 25 : 23);
+	}
+	ctx.putImageData(pixels, 0, 0);
+	variants.set(unavailable, canvas);
+	return canvas;
+}
 
 export function jacketSheet(sheet: HTMLImageElement, jacket: string): HTMLCanvasElement {
 	let tints = sheets.get(sheet);
@@ -68,7 +94,6 @@ interface Sleeve {
 	h: number;
 	ox: number;
 	oy: number;
-	dip: number;
 }
 const pieces: Readonly<Record<string, Sleeve>> = fitting.pieces;
 const slope = 14 / 24;
@@ -85,61 +110,23 @@ function turn(a: Point, b: Point, c: Point) {
 	return extent >= 24 ? 12 : extent >= 12 ? 6 : extent >= 6 ? 3 : 0;
 }
 
-// Short offcuts have a flat tangent. Longer runs hang in balanced spans
-// from one to four tiles, with the extra tile always on the screen left.
-// Reversing a connection therefore leaves its hardware in the same place.
-function isometricRun(a: Point, b: Point, start: number, end: number, stamp?: Stamp, trace?: Point[], supported = false) {
+// The same rigid sleeve fits a lone cable and each lane of a bundle.
+// Cut in increasing x for identical seams when the line is reversed,
+// but install from the sending end when the player builds the link.
+function isometricRun(a: Point, b: Point, start: number, end: number, stamp: Stamp | undefined, prefix: string) {
+	if (!stamp) return;
 	const sign = Math.sign(b.x - a.x);
-	const down = (b.y - a.y) * sign > 0;
-	const fall = down ? slope : -slope;
-	const key = down ? 'se' : 'ne';
+	const tile = pieces[prefix + ((b.y - a.y) * sign > 0 ? 'se' : 'ne')];
 	const x0 = Math.round(a.x) + sign * start;
 	const x1 = Math.round(b.x) - sign * end;
-	const length = Math.abs(x1 - x0);
-	// A bank of supported conduits uses the full-size straight jacket.
-	// Independently sagging cables of different lengths would braid together.
-	if (supported) {
-		if (!stamp) return;
-		const tile = pieces[key];
-		const left = Math.min(x0, x1), right = Math.max(x0, x1);
-		for (let x = left; x < right; x += tile.w) {
-			const w = Math.min(tile.w, right - x);
-			const cx = x + Math.floor(w / 2);
-			const cy = a.y + (b.y - a.y) * (cx - a.x) / (b.x - a.x);
-			stamp(tile.x + tile.ox - (cx - x), tile.y, w, tile.h, x, Math.round(cy) - tile.oy, sign);
-		}
-		return;
-	}
-	const spare = length % 24;
-	const units = Math.floor(length / 24);
-	const spans = Math.ceil(units / 4);
-	const lead = sign > 0 ? Math.floor(spare / 2) : Math.ceil(spare / 2);
-	let x = x0;
-	for (let i = -1; i <= spans; i++) {
-		const order = sign > 0 ? i : spans - 1 - i;
-		const hanging = i >= 0 && i < spans;
-		const w = hanging ? 24 * (Math.floor(units / spans) + Number(order < units % spans))
-			: i < 0 ? lead : spare - lead;
-		if (!w) continue;
-		const tile = pieces[hanging ? key + w : key];
-		const left = sign > 0 ? x : x - w;
-		const cx = left + Math.floor(w / 2);
-		// Both mounting points are snapped before layout. Interpolate their
-		// small rounding error instead of accumulating it from either end.
+	const left = Math.min(x0, x1), right = Math.max(x0, x1);
+	const count = Math.ceil((right - left) / tile.w);
+	for (let i = 0; i < count; i++) {
+		const x = left + (sign > 0 ? i : count - 1 - i) * tile.w;
+		const w = Math.min(tile.w, right - x);
+		const cx = x + Math.floor(w / 2);
 		const cy = a.y + (b.y - a.y) * (cx - a.x) / (b.x - a.x);
-		// At a jog shorter than a hose diameter the two cuts butt together
-		// instead of taking an elbow. Include their shared end column.
-		const width = !hanging && left + w === Math.max(x0, x1) ? w + 1 : w;
-		stamp?.(tile.x + tile.ox - (cx - left), tile.y, width, tile.h, left, Math.round(cy) - tile.oy, sign);
-		if (trace && hanging) {
-			for (let j = 1; j < 8; j++) {
-				const px = x + sign * w * j / 8;
-				const slack = tile.dip * (1 - Math.cos(Math.PI * j / 4)) / 2;
-				trace.push({ x: px, y: cy + (px - cx) * fall + slack });
-			}
-		}
-		x += sign * w;
-		if (trace && x !== x1) trace.push({ x, y: cy + (x - cx) * fall });
+		stamp(tile.x + tile.ox - (cx - x), tile.y, w, tile.h, x, Math.round(cy) - tile.oy, sign);
 	}
 }
 
@@ -163,20 +150,19 @@ function diagramRun(a: Point, b: Point, start: number, end: number, stamp: Stamp
 // On parallel leads less than half a tile apart a single S-shaped length
 // makes the entire transfer. Its origin is the first corner when read
 // left to right, regardless of which plug is sending.
-function jog(a: Point, b: Point, c: Point, stamp?: Stamp, trace?: Point[]) {
+function jog(a: Point, b: Point, c: Point, prefix: string, stamp?: Stamp, trace?: Point[]) {
 	const sign = Math.sign(b.x - a.x);
 	const down = sign * (b.y - a.y) > 0;
 	const fall = down ? slope : -slope;
 	const offset = sign * (Math.round(c.x) - Math.round(b.x));
-	const tile = pieces[(down ? 'se:' : 'ne:') + offset];
+	const tile = pieces[prefix + (down ? 'se:' : 'ne:') + offset];
 	const cx = Math.round(sign > 0 ? b.x : c.x);
 	const cy = Math.round((b.y + c.y + offset * fall) / 2);
 	stamp?.(tile.x, tile.y, tile.w, tile.h, cx - tile.ox, cy - tile.oy);
 	if (trace) for (let j = 0; j <= 8; j++) {
 		const t = sign > 0 ? j / 8 : 1 - j / 8;
 		const u = 24 * t - 12, v = offset * t * t * (3 - 2 * t);
-		const slack = tile.dip * Math.sin(Math.PI * t) ** 2;
-		trace.push({ x: cx + u + v, y: cy + (u - v) * fall + slack });
+		trace.push({ x: cx + u + v, y: cy + (u - v) * fall });
 	}
 }
 
@@ -190,7 +176,7 @@ function fitsJog(a: Point, b: Point, c: Point, d: Point, start: number, next?: P
 
 // Ascending, descending and all four elbows are separate bakes. The
 // same layout supplies both the sprite rectangles and the pulse path.
-function layout(points: readonly Point[], stamp?: Stamp, trace?: Point[], supported = false) {
+function layout(points: readonly Point[], stamp?: Stamp, trace?: Point[], prefix = '') {
 	if (!points.length) return;
 	trace?.push(points[0]);
 	let start = 0;
@@ -199,8 +185,8 @@ function layout(points: readonly Point[], stamp?: Stamp, trace?: Point[], suppor
 		if (a.x === b.x && a.y === b.y) continue;
 		const flat = a.x === b.x || a.y === b.y;
 		if (!flat && points[i + 2] && fitsJog(a, b, c, points[i + 2], start, points[i + 3])) {
-			isometricRun(a, b, start, 12, stamp, trace, supported);
-			jog(a, b, c, stamp, trace);
+			isometricRun(a, b, start, 12, stamp, prefix);
+			jog(a, b, c, prefix, stamp, trace);
 			start = 12;
 			i++;
 			continue;
@@ -208,7 +194,7 @@ function layout(points: readonly Point[], stamp?: Stamp, trace?: Point[], suppor
 		const end = c ? turn(a, b, c) : 0;
 		if (flat) {
 			if (stamp) diagramRun(a, b, start, end, stamp);
-		} else isometricRun(a, b, start, end, stamp, trace, supported);
+		} else isometricRun(a, b, start, end, stamp, prefix);
 		if (end) {
 			// Identify the two axes of the elbow. Its 3D centreline is a
 			// quarter-circle between the tangents, projected once below.
@@ -216,7 +202,7 @@ function layout(points: readonly Point[], stamp?: Stamp, trace?: Point[], suppor
 			const bx = Math.sign(c.x - b.x), by = Math.sign(c.y - b.y);
 			const xSign = flat ? ax || bx : ax === ay ? ax : bx;
 			const zSign = flat ? ay || by : ax === ay ? by : ay;
-			const tile = pieces[xSign + ',' + zSign + ',' + end];
+			const tile = pieces[(flat ? '' : prefix) + xSign + ',' + zSign + ',' + end];
 			stamp?.(tile.x, tile.y, tile.w, tile.h, Math.round(b.x) - tile.ox, Math.round(b.y) - tile.oy);
 			if (trace) {
 				for (let j = 0; j <= 4; j++) {
@@ -231,14 +217,14 @@ function layout(points: readonly Point[], stamp?: Stamp, trace?: Point[], suppor
 	}
 }
 
-export function cableCurve(points: readonly Point[], supported = false): Point[] {
+export function cableCurve(points: readonly Point[]): Point[] {
 	const trace: Point[] = [];
-	layout(points, undefined, trace, supported);
+	layout(points, undefined, trace);
 	return trace;
 }
 
-export function cablePieces(points: readonly Point[], emit: (sx: number, sy: number, w: number, h: number, x: number, y: number) => void, supported = false): void {
-	layout(points, (sx, sy, w, h, x, y) => emit(sx, sy, w, h, x, y), undefined, supported);
+export function cablePieces(points: readonly Point[], emit: (sx: number, sy: number, w: number, h: number, x: number, y: number) => void, profile: 'fiber' | 'fabric' = 'fiber'): void {
+	layout(points, (sx, sy, w, h, x, y) => emit(sx, sy, w, h, x, y), undefined, profile === 'fabric' ? 'fabric-' : '');
 }
 
 export function drawCable(ctx: CanvasRenderingContext2D, sheet: HTMLImageElement, points: readonly Point[], jacket: string): void {
@@ -246,9 +232,8 @@ export function drawCable(ctx: CanvasRenderingContext2D, sheet: HTMLImageElement
 	cablePieces(points, (sx, sy, w, h, x, y) => ctx.drawImage(loom, sx, sy, w, h, x, y, w, h));
 }
 
-// Split long sleeves in travel order. Keep the baked profile of each span
-// (including its sag), and install bends and S-joints in one piece.
-export function cableSections(points: readonly Point[]) {
+// Split sleeves in travel order. Install turns and offsets in one piece.
+export function cableSections(points: readonly Point[], profile: 'fiber' | 'fabric' = 'fiber') {
 	const sections: { sx: number; sy: number; w: number; h: number; x: number; y: number }[] = [];
 	layout(points, (sx, sy, w, h, x, y, sign, vertical) => {
 		if (!sign) {
@@ -265,6 +250,18 @@ export function cableSections(points: readonly Point[]) {
 			if (vertical) sections.push({ sx, sy: sy + from, w, h: size, x, y: y + from });
 			else sections.push({ sx: sx + from, sy, w: size, h, x: x + from, y });
 		}
-	});
+	}, undefined, profile === 'fabric' ? 'fabric-' : '');
 	return sections;
+}
+
+// Native spans of the two glass ferrules and the keeper lamp. They come
+// from the lit and unlit passes of the same jack, with the same pivot.
+export function lightContact(c: CanvasRenderingContext2D, facing: JackFacing, p: Point, color: string, alpha: number) {
+	const spans = fitting.contacts[facing];
+	const opacity = c.globalAlpha;
+	c.globalAlpha = opacity * alpha;
+	c.fillStyle = color;
+	for (let i = 0; i < spans.length; i += 3)
+		c.fillRect(p.x + spans[i], p.y + spans[i + 1], spans[i + 2], 1);
+	c.globalAlpha = opacity;
 }

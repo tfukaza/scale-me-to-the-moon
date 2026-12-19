@@ -478,9 +478,10 @@
 		margin-top: 12px;
 	}
 	.case-picker select {
-		background: var(--base);
+		background-color: var(--base);
 		color: var(--ink);
 		padding: 10px;
+		padding-inline-end: var(--ui-select-arrow);
 		border: 1px solid var(--edge);
 	}
 	.phasebar button {
@@ -541,9 +542,10 @@
 
 	.knobs select,
 	.chart-label select {
-		background: var(--base);
+		background-color: var(--base);
 		color: var(--ink);
 		padding: 5px;
+		padding-inline-end: var(--ui-select-arrow);
 		border: 1px solid var(--edge);
 		margin: 5px 0;
 		border-radius: 3px;

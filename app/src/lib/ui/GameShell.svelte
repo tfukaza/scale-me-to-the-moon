@@ -449,7 +449,7 @@
 		{/if}
 		<GameNotice message={notification} />
 	</div>
-	<div class="transport">
+	<div class="transport desktop-panel game-keys">
 		<button class="menu-key" data-teach="menu" aria-label="Menu" data-hud-tip="Game menu (Esc)" onclick={open}>
 			<PixelIcon name="Menu" size={17} />
 		</button>
@@ -474,7 +474,7 @@
 			{/each}
 		</div>
 	</div>
-	<div class="tool-station"><div class="commands">
+	<div class="tool-station desktop-panel game-keys"><div class="commands">
 		<button bind:this={scenarioButton} aria-label="Brief" data-hud-tip="Brief" aria-haspopup="dialog" onclick={openScenario}>
 			<PixelIcon name="Crosshair" size={17} />
 		</button>
@@ -716,11 +716,9 @@
 	.tool-hint button { flex: none; min-width: 28px; min-height: 28px; }
 	.transport, .tool-station {
 		pointer-events: auto;
-		border: 1px solid var(--lunar-rim);
-		border-top: 2px solid var(--lunar-stone);
-		border-bottom: 3px solid var(--lunar-inset);
-		background: var(--lunar-panel) url('/hud-finish.png') left top / 8px 64px repeat-x;
-		padding: 5px;
+		border: 0;
+		background: var(--lunar-panel);
+		padding: 0;
 	}
 	.transport, .commands, .play-keys, .speed-keys, .measure-station {
 		display: flex;
@@ -741,15 +739,23 @@
 		justify-content: center;
 		color: var(--lunar-light);
 		background: var(--lunar-raised);
-		border: 1px solid var(--lunar-edge);
-		padding: 0 6px;
+		padding: 0 var(--ui-gap);
 		font: var(--game-label);
 	}
 	.menu-key, .commands :global(button[data-hud-tip]:not(.camera-keys button)) { width: var(--dock-key-height); padding: 0; }
 	.measure-station { justify-self: end; pointer-events: auto; }
 	.measure-station :global(button) { min-height: 42px; padding-inline: 9px; }
 	.measure-station :global(.forecast-action) { background: var(--lunar-cyan); color: var(--lunar-inset); }
-	.camera-station { --camera-key-width: 34px; --camera-key-height: var(--dock-key-height); padding-inline-start: 4px; border-inline-start: 1px solid var(--lunar-edge); }
+	.camera-station { --camera-key-width: 34px; --camera-key-height: var(--dock-key-height); padding-inline-start: 0; }
+	@media (min-width: 960px) and (pointer: fine) {
+		.console { --dock-key-height: var(--ui-tool-size); }
+		.camera-station { --camera-key-width: var(--ui-tool-size); }
+		.measure-station :global(button), .menu-actions :global(button) {
+			min-height: var(--ui-tool-size);
+			padding: var(--ui-key-padding);
+		}
+		.menu-actions { gap: var(--ui-inset); }
+	}
 	@media (max-width: 800px) {
 		.console { grid-template-columns: minmax(0, 1fr) auto; }
 		.tool-station { grid-row: 1; grid-column: 1/-1; }

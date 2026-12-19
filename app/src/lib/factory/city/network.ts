@@ -1,10 +1,13 @@
-import { fiberMount, machines, type Board, type CableRims, type Kind } from '../topology';
+import { defaultRoof, type RoofSize } from '../../game/resources/node-program';
+import type { Operation } from './operations';
+import type { Packet, Traffic } from '../../game/traffic';
+import { fiberMount, footprintRadius, machineRadius, machines, squareSpan, tileCenter, tileSize, type Board, type CableRims, type Kind } from '../topology';
 
 export const equipment = {
 	fiber: [machines.client.name, 'client'],
 	uplink: ['Site uplink', 'router'],
 	gateway: ['Envoy HTTP gateway', 'balance'],
-	app: ['Kubernetes app pool', 'app'],
+	app: ['Node.js', 'app'],
 	cache: ['Redis cache', 'cache'],
 	writer: ['PostgreSQL writer', 'primary'],
 	reader: ['PostgreSQL read replicas', 'replica'],
@@ -23,6 +26,8 @@ export interface Position {
 	y: number;
 }
 export interface Site extends Position {
+	/** Fixed installed capacity or metered burst capacity for application pools. */
+	hosting?: 'owned' | 'cloud';
 	id: string;
 	bayStart?: number;
 	bayLayoutVersion?: number;
@@ -33,6 +38,26 @@ export interface Site extends Position {
 	online: boolean;
 }
 export interface Unit extends Position {
+	/** Identifies the public connections which survive a backend restart. */
+	gatewayEpoch?: number;
+	programs?: import('./application-roof').Programs;
+	/** Original conflicting circuits retained for explicit import, never execution. */
+	handlerImports?: readonly import('./endpoint-upgrade').HandlerImport[];
+	/** Saved handlers whose old fittings could not all be separated in place. */
+	roofRepairs?: readonly Operation[];
+	roofSize?: RoofSize;
+	/** The installed API accepts all endpoints unless an explicit set is fitted. */
+	operations?: readonly Operation[];
+	cacheReads?: boolean;
+	cacheMedia?: boolean;
+	reuseUploadReceipts?: boolean;
+	renderPolicy?: import('../video').Policy;
+	renderOnly?: import('../video').Job['type'];
+	/** Let this worker take the other rendition when its assigned queue is empty. */
+	renderLend?: true;
+	feedSource?: 'inbox' | 'posts';
+	/** Maximum audience admitted by this inbox's log consumer. Zero pauses new fan-out. */
+	inboxAudienceMax?: number;
 	id: string;
 	site: string;
 	role: Role;
@@ -42,6 +67,13 @@ export interface Unit extends Position {
 	writerId?: string;
 	replicaShare?: number;
 	replicationPaused?: boolean;
+	/** Keep the follower syncing while closing it to newly routed reads. */
+	holdReads?: boolean;
+	streamCommits?: boolean;
+	tableIndex?: boolean;
+}
+export function equipmentName(unit: Pick<Unit, 'role' | 'inboxAudienceMax'>) {
+	return unit.role === 'chat' && unit.inboxAudienceMax !== undefined ? 'Subscriber inbox' : equipment[unit.role][0];
 }
 export interface Cable {
 	id: string;
@@ -55,14 +87,32 @@ export interface Cable {
 	bandwidth: number;
 	latency: number;
 }
+/** A routed hop keeps the installed cable's endpoints. Only the traversal can run backwards. */
+export interface Crossing extends Cable {
+	readonly back?: boolean;
+	readonly dropped?: boolean;
+}
 export interface Transit {
 	id: string;
 	epoch: number;
+	wan?: true;
+	dropped?: boolean;
 }
-export function inFlight(path: readonly Cable[]): Transit[] {
-	return path.map((c) => ({ id: c.id, epoch: c.epoch ?? 0 }));
+export interface WanBlock {
+	link: string;
+	kind: 'offline' | 'at-capacity';
+}
+export function inFlight(path: readonly Crossing[]): Transit[] {
+	return path.map(c => ({ id: c.id, epoch: c.epoch ?? 0, ...(c.trunk && { wan: true }), ...(c.dropped && { dropped: true }) }));
 }
 export interface Layout {
+	readonly linkLoss?: readonly import('../../game/engine/link-loss').LinkLoss[];
+	/** New application buildings start with this installation's module kit. */
+	appTemplate?: import('./application-roof').Programs;
+	appTemplateImports?: readonly import('./endpoint-upgrade').HandlerImport[];
+	linkedSchema?: import('./linked-tables').LinkedSchema;
+	tableRange?: import('./table-range').TableRange;
+	feedAudience?: import('./publications').FeedAudience;
 	sites: Site[];
 	units: Unit[];
 	cables: Cable[];
@@ -72,9 +122,9 @@ const ports: Record<Role, readonly Role[]> = {
 	fiber: ['gateway', 'app'],
 	gateway: ['app', 'gateway', 'log'],
 	app: ['writer', 'reader', 'cache', 'chat', 'index', 'object', 'log'],
-	writer: ['reader', 'log', 'backup'],
-	log: ['index', 'analytics', 'chat'],
-	object: ['worker'],
+	writer: ['reader', 'log', 'backup', 'writer'],
+	log: ['index', 'analytics', 'chat', 'app'],
+	object: ['worker', 'app', 'log'],
 	worker: ['object'],
 	cache: [],
 	reader: [],
@@ -169,17 +219,33 @@ export function addSite(layout: Layout, p: Position, name?: string, width = 640,
 	layout.units.push({ id: id + '-port', site: id, role: 'uplink', x: 64, y: 64, online: true });
 	return site;
 }
+export function roofSpan({ width, height }: RoofSize) {
+	return { width: width * tileSize, height: height * tileSize };
+}
+
+function unitSpan(role: Role, roof?: RoofSize) {
+	return roof ? roofSpan(roof) : squareSpan(role === 'fiber' ? footprintRadius('client') : machineRadius);
+}
+
+export function freeSiteSlot(layout: Layout, site: Site, role: Role, p: Position, moving?: Unit, roof?: RoofSize) {
+	const programSize = roof ?? moving?.roofSize ??
+		(role === 'app' && (moving?.programs ?? layout.appTemplate) ? defaultRoof : undefined);
+	const span = unitSpan(role, programSize);
+	const x = tileCenter(p.x, 0, span.width / 2), y = tileCenter(p.y, 0, span.height / 2);
+	if (x < span.width / 2 || y < span.height / 2 || x > site.width - span.width / 2 ||
+		y > (site.bayStart ?? site.height) - span.height / 2) return;
+	for (const unit of layout.units) {
+		if (unit === moving || unit.site !== site.id) continue;
+		const other = unitSpan(unit.role, unit.programs ? unit.roofSize ?? defaultRoof : undefined);
+		if (Math.abs(tileCenter(unit.x, 0, other.width / 2) - x) * 2 < span.width + other.width &&
+			Math.abs(tileCenter(unit.y, 0, other.height / 2) - y) * 2 < span.height + other.height) return;
+	}
+	return { x, y };
+}
 export function install(layout: Layout, site: Site, role: Role, p: Position, id = '') {
-	const x = Math.round(p.x / 32) * 32,
-		y = Math.round(p.y / 32) * 32;
-	if (
-		x < 48 ||
-		y < 48 ||
-		x > site.width - 48 ||
-		y > (site.bayStart ?? site.height) - 48 ||
-		layout.units.some((n) => n.site === site.id && Math.abs(n.x - x) < 96 && Math.abs(n.y - y) < 96)
-	)
-		return;
+	const slot = freeSiteSlot(layout, site, role, p);
+	if (!slot) return;
+	const { x, y } = slot;
 	const unit = { id: id || role + '-' + ++layout.serial, site: site.id, role, x, y, online: true };
 	layout.units.push(unit);
 	return unit;
@@ -321,8 +387,24 @@ export function singleSite(board: Board): Layout {
 }
 
 /** Physical transit and logical service connections consume the same per-cable budgets in both directions. */
-export function transitDelay(path: readonly Cable[]) {
-	return path.reduce((sum, c) => sum + c.latency, 0);
+export function transitDelay(path: readonly Crossing[], reply = false) {
+	let delay = 0;
+	for (let i = 0; i < path.length; i++) {
+		const cable = path[reply ? path.length - 1 - i : i];
+		delay += cable.latency;
+		if (cable.dropped) break;
+	}
+	return delay;
+}
+
+export function recordTransit(traffic: Traffic, packet: Packet, path: readonly Crossing[], at: number, reply = false) {
+	for (let i = 0; i < path.length; i++) {
+		const cable = path[reply ? path.length - 1 - i : i];
+		traffic.leg(packet, cable.from, cable.to, at, at + cable.latency, reply !== !!cable.back);
+		at += cable.latency;
+		if (cable.dropped) break;
+	}
+	return at;
 }
 export class Network {
 	readonly units = new Map<string, Unit>();
@@ -332,7 +414,7 @@ export class Network {
 	private readonly transit = new Map<string, { site: string; cable: Cable }[]>();
 	readonly traffic = new Map<string, number>();
 	readonly replies = new Map<string, number>();
-	constructor(readonly layout: Layout) {
+	constructor(readonly layout: Layout, private readonly loss?: import('../../game/engine/link-loss').LinkLosses) {
 		this.rebuild();
 	}
 	rebuild() {
@@ -364,12 +446,25 @@ export class Network {
 			}
 		}
 	}
+	hosting(id: string) {
+		const n = this.units.get(id);
+		return n && this.sites.get(n.site)?.hosting;
+	}
 	up(id: string) {
 		const n = this.units.get(id);
 		return !!n?.online && !!this.sites.get(n.site)?.online;
 	}
 	open(c: Cable) {
 		return c.online && this.up(c.from) && this.up(c.to);
+	}
+	resolve(wire: readonly Transit[], reply = false) {
+		const path: Crossing[] = [];
+		for (const hop of wire) {
+			const cable = this.cables.get(hop.id);
+			if (hop.dropped || !cable || !this.open(cable) || (cable.epoch ?? 0) !== hop.epoch || reply && cable.blocksReply) return;
+			path.push(cable);
+		}
+		return path;
 	}
 	private available(c: Cable, size: number) {
 		return (
@@ -382,18 +477,42 @@ export class Network {
 		const service = this.outgoing.get(from)?.find((c) => c.to === to && this.available(c, size));
 		if (!a || !b || !service) return;
 		if (a.site === b.site) return [service];
-		const queue = [{ site: a.site, path: [] as Cable[] }],
-			seen = new Set([a.site]);
+		const path = this.sitePath(a.site, b.site, size);
+		path?.push(service);
+		return path;
+	}
+	/** Construction check. Power, holds and current link load are checked only when a Call runs. */
+	hasInstalledRoute(from: string, to: string) {
+		const a = this.units.get(from), b = this.units.get(to);
+		return !!a && !!b && !!this.outgoing.get(from)?.some(cable => cable.to === to) &&
+			(a.site === b.site || this.sitePath(a.site, b.site) !== undefined);
+	}
+	private sitePath(from: string, to: string, size?: number) {
+		const queue = [{ site: from, path: [] as Cable[] }], seen = new Set([from]);
 		for (let i = 0; i < queue.length; i++) {
 			const next = queue[i];
 			for (const hop of this.transit.get(next.site) ?? []) {
-				if (seen.has(hop.site) || !this.available(hop.cable, size)) continue;
+				if (seen.has(hop.site) || (size !== undefined && !this.available(hop.cable, size))) continue;
 				const path = [...next.path, hop.cable];
-				if (hop.site === b.site) return [...path, service];
+				if (hop.site === to) return path;
 				seen.add(hop.site);
 				queue.push({ site: hop.site, path });
 			}
 		}
+	}
+	/** Inspect a failed booking without reserving traffic or adding a hop. */
+	wanBlock(from: string, to: string): WanBlock | undefined {
+		const a = this.units.get(from), b = this.units.get(to);
+		if (!a || !b || a.site === b.site ||
+			!this.outgoing.get(from)?.some(c => c.to === to && this.available(c, 1))) return;
+		const open = this.sitePath(a.site, b.site, 0);
+		if (open) return this.wanFull(open);
+		const offline = this.sitePath(a.site, b.site)?.find(c => !this.open(c));
+		if (offline) return { link: offline.id, kind: 'offline' };
+	}
+	wanFull(path: readonly Cable[]): WanBlock | undefined {
+		const full = path.find(c => c.trunk && this.open(c) && !this.available(c, 1));
+		if (full) return { link: full.id, kind: 'at-capacity' };
 	}
 	targets(from: string, role: Role) {
 		return (this.outgoing.get(from) ?? [])
@@ -404,10 +523,35 @@ export class Network {
 		this.traffic.clear();
 		this.replies.clear();
 	}
-	send(path: Cable[], reply = false, size = 1) {
-		if (!path.every((c) => this.available(c, size) && (!reply || !c.blocksReply))) return false;
-		const meter = reply ? this.replies : this.traffic;
-		for (const c of path) meter.set(c.id, (meter.get(c.id) ?? 0) + size);
+	/** Reserve the whole trip, then mark reverse hops on this path only. */
+	send(path: Crossing[], reply = false, size = 1) {
+		for (const hop of path) {
+			const c = hop.back ? this.cables.get(hop.id) : hop;
+			if (!c || !this.available(c, size) || (reply && c.blocksReply)) return false;
+		}
+		// Each service cable follows its WAN hops. Walk back from its destination
+		// to orient those hops, including paths restored from cable IDs on a reply.
+		let destination: string | undefined;
+		for (let i = path.length - 1; i >= 0; i--) {
+			const c = path[i];
+			const back = c.trunk && this.units.get(c.from)!.site === destination;
+			if (back && !c.back) path[i] = { ...c, back };
+			if (i && path[i - 1].trunk) {
+				const port = c.trunk && !back ? c.from : c.to;
+				destination = this.units.get(port)!.site;
+			}
+		}
+		for (let i = 0; i < path.length; i++) {
+			const index = reply ? path.length - 1 - i : i;
+			const c = path[index];
+			const reverse = reply !== !!c.back;
+			const meter = reverse ? this.replies : this.traffic;
+			meter.set(c.id, (meter.get(c.id) ?? 0) + size);
+			if (this.loss?.drops(reverse ? c.to : c.from, reverse ? c.from : c.to)) {
+				path[index] = { ...c, dropped: true };
+				break;
+			}
+		}
 		return true;
 	}
 }

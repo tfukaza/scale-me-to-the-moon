@@ -5,12 +5,12 @@ import { messageHopMs as hop } from '../../game/traffic';
 import type { ModelTray } from '../../game/packet-mark';
 import { fit, deck, socket, type Port } from './fitting';
 import { Trial, type Goal } from './records-core';
-import type { Line, Mark, OrderCard } from './types';
+import type { Application, Line, Mark, OrderCard } from './types';
 
-type Kind = 'tank' | 'nozzle' | 'engine' | 'cone' | 'rocket';
+export type Kind = 'tank' | 'nozzle' | 'engine' | 'cone' | 'rocket';
 type Field = Exclude<Kind, 'rocket'>;
-type Layout = Record<Field | 'prepare', boolean>;
-interface Card extends OrderCard {
+export type Layout = Record<Field | 'prepare', boolean>;
+export interface Card extends OrderCard {
 	sockets: readonly Port<Layout>[];
 	stock: readonly Ingredient<Kind>[];
 	editAt: number;
@@ -22,7 +22,7 @@ interface Card extends OrderCard {
 	required?: readonly [number, number][];
 	goals: readonly Goal[];
 }
-const recipes = { engine: ['tank', 'nozzle'], rocket: ['cone', 'engine'] } as const;
+export const recipes = { engine: ['tank', 'nozzle'], rocket: ['cone', 'engine'] } as const;
 const mount = socket<Layout>();
 function field(pad: number, kind: Field, name: string, parent: 'engine' | 'rocket') {
 	const storage = mount(
@@ -68,7 +68,7 @@ const rush: Card = {
 	goal: 1,
 	title: 'Six rockets',
 	cargo: 'models',
-	pads: deck(['client', 'Launch dock'], ['app', 'Node.js'], ['store', 'PostgreSQL']),
+	pads: deck(['client', 'Launch dock'], ['app', 'Node.js', 'nodejs'], ['store', 'PostgreSQL', 'postgresql']),
 	sockets,
 	controls: sockets.map((s) => ({
 		kind: 'switch',
@@ -219,7 +219,7 @@ const readMs = 16,
 	writeMs = 7,
 	strokeMs = 12;
 
-function run(c: Card, pins: readonly number[], seed: number) {
+function run(c: Application<Card>, pins: readonly number[], seed: number) {
 	const { prepare, ...layout } = fit<Layout>(
 		{ tank: false, nozzle: false, cone: false, engine: false, prepare: false },
 		c.sockets,

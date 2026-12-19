@@ -101,6 +101,6 @@ The review covers the chapter boards and their lesson inventory. The old New Gra
 
 ## Regression checks
 
-Run the [inspector tests](../../app/src/lib/campaign/__tests__/inspector-profiles.test.ts) for all scenarios. Compare the palette, choices and valid cable destinations between goals. Restore edited boards and verify that values and controls survive. Check conditional controls with their prerequisites enabled, including queue priority and a connected cache. In a browser, advance to a later goal, reload, and confirm the same inspector is available.
+Open the inspector in each scenario. Compare the palette, choices and valid cable destinations between goals. Restore edited boards and verify that values and controls survive. Check conditional controls with their prerequisites enabled, including queue priority and a connected cache. In a browser, advance to a later goal, reload, and confirm the same inspector is available.
 
 [Current inspector](../../app/src/lib/campaign/WorkshopGame.svelte) · [Equipment and queue policies](../../app/src/lib/campaign/equipment.ts) · [Policy registry](../../app/src/lib/campaign/workshop-design.ts) · [Workload catalog](../../app/src/lib/campaign/chapters.ts) · [Installed simulation entry point](../../app/src/lib/campaign/workshop-run.ts) · [Lesson experiments](../../app/src/lib/campaign/learning-lab.ts)

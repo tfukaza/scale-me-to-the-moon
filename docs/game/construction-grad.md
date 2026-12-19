@@ -6,7 +6,7 @@ This review covers the [introductory server](../../app/src/lib/factory/tutorial-
 
 ## Evidence and how to read it
 
-The measurements below belong to the **original game** at ca675fc. I checked [golden measurements](../../app/src/lib/campaign/__tests__/golden/new-grad.json) for seed 7143 against the [fixture designs](../../app/src/lib/campaign/__tests__/lab-solutions.ts). I reran the golden suite, the [first-server test](../../app/src/lib/factory/__tests__/tutorial.test.ts), campaign balance, feed, replica, storage progression and transaction workshop suites. All 61 tests passed. These are simulator checks. They do not establish that players understand the lesson. Each row gives a counterexample to carry into a port. Where several settings change together the figures compare whole builds.
+The measurements below belong to the **original game** at ca675fc. I checked golden measurements for seed 7143 against the fixture designs. I reran the golden suite, the first-server test, campaign balance, feed, replica, storage progression and transaction workshop suites. All 61 tests passed. These are simulator checks. They do not establish that players understand the lesson. Each row gives a counterexample to carry into a port. Where several settings change together the figures compare whole builds.
 
 ## Tutorials
 

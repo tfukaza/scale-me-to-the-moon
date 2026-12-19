@@ -25,7 +25,7 @@
 		titleHelp?: string;
 		monitorEvidence?: boolean;
 		result?: boolean;
-		size?: 'compact' | 'standard' | 'wide';
+		size?: 'compact' | 'standard' | 'wide' | 'large';
 		fillHeight?: boolean;
 		height?: string;
 		position?: 'center' | 'corner';
@@ -76,7 +76,7 @@
 
 <dialog
 	bind:this={dialog}
-	class="game-window" class:fill-height={fillHeight || !!height} class:clear-backdrop={!dimBackdrop}
+	class="game-window window desktop-panel desktop-window" class:fill-height={fillHeight || !!height} class:clear-backdrop={!dimBackdrop}
 	class:frame-backdrop={frameBackdrop} class:inspection class:compact-header={compactHeader || inspection}
 	style:--window-height={height}
 	data-size={size}
@@ -97,7 +97,7 @@
 >
 	{@render backdropEffect?.()}
 	<div class="window-frame" class:has-backdrop-effect={!!backdropEffect}>
-		<header>
+		<header class="title-bar game-titlebar">
 			<span class="emblem"><PixelIcon name={icon} size={18} /></span>
 			<div class="window-caption">
 				<h2 id={titleId} tabindex="-1" data-teach={titleTarget} data-monitor-evidence={monitorEvidence ? '' : undefined} data-benchmark-result={result ? '' : undefined}>
@@ -123,7 +123,7 @@
 
 <style>
 	.game-window {
-		--window-gutter: clamp(12px, 2.7vw, 22px);
+		--window-gutter: var(--ui-inset);
 		--window-width: 620px;
 		--window-accent: var(--lunar-sand);
 		box-sizing: border-box;
@@ -131,21 +131,17 @@
 		max-width: none;
 		--window-height: min(88dvh, calc(100dvh - 24px));
 		max-height: var(--window-height);
-		padding: 0;
 		overflow: hidden;
-		background: var(--lunar-panel);
 		color: var(--lunar-light);
-		border: 1px solid var(--lunar-rim);
-		border-top: 2px solid var(--lunar-stone);
-		border-bottom: 3px solid var(--lunar-track);
 		border-radius: 0;
 		font: var(--game-reading);
-		color-scheme: dark;
+		color-scheme: light;
 	}
 	.game-window.fill-height { height: var(--window-height); }
 	.fill-height .window-frame { height: 100%; }
 	.game-window[data-size='compact'] { --window-width: 420px; }
 	.game-window[data-size='wide'] { --window-width: 810px; }
+	.game-window[data-size='large'] { --window-width: 1040px; }
 	.game-window[data-tone='live'] { --window-accent: var(--lunar-cyan); }
 	.game-window[data-tone='success'] { --window-accent: var(--lunar-mint); }
 	.game-window[data-tone='warning'] { --window-accent: var(--lunar-coral); }
@@ -155,8 +151,8 @@
 		margin: 0;
 		inset: auto max(12px, env(safe-area-inset-right)) calc(var(--dock-clearance, 0px) + 8px) auto;
 	}
-	.game-window::backdrop { background: color-mix(in srgb, var(--lunar-night) 72%, transparent); }
-	.game-window[data-position='corner']::backdrop { background: color-mix(in srgb, var(--lunar-night) 35%, transparent); }
+	.game-window::backdrop { background: rgb(0 0 0 / 52%); }
+	.game-window[data-position='corner']::backdrop { background: rgb(0 0 0 / 35%); }
 	.game-window.clear-backdrop::backdrop { background: transparent; }
 	.window-frame {
 		display: grid;
@@ -170,46 +166,31 @@
 		display: grid;
 		grid-template-columns: auto minmax(0, 1fr) auto;
 		align-items: center;
-		gap: 12px;
-		padding: 10px var(--window-gutter);
-		border-bottom: 1px solid var(--lunar-rim);
-		background: url('/hud-finish.png') left top / calc(8 * var(--art-unit, 1px)) calc(64 * var(--art-unit, 1px)) repeat-x, var(--lunar-raised);
+		gap: 6px;
 	}
 	.emblem {
 		display: grid;
 		place-items: center;
-		width: 36px;
-		height: 36px;
-		border: 1px solid var(--lunar-edge);
-		border-bottom: 2px solid var(--window-accent);
-		color: var(--window-accent);
-		background: var(--lunar-inset);
+		width: 20px;
+		height: 20px;
+		color: white;
 	}
 	h2 {
 		margin: 0;
-		font: var(--game-title);
+		font: 16px/1.2 var(--lunar-pixel);
 		overflow-wrap: anywhere;
 	}
 	h2:focus { outline: none; }
 	header p {
-		margin: 3px 0 0;
-		color: var(--lunar-muted);
+		margin: 0;
+		color: white;
 		font: 12px/1.3 var(--lunar-pixel);
 	}
 	:global(.game-window .window-close) {
-		display: grid;
-		place-items: center;
-		width: 36px;
-		height: 36px;
-		padding: 0;
-		border: 1px solid var(--lunar-edge);
-		background: var(--lunar-panel);
-		color: var(--lunar-text);
-		cursor: pointer;
+		width: min(30px, var(--ui-key-height));
+		height: min(28px, var(--ui-key-height));
 	}
-	:global(.game-window .window-close):hover { border-color: var(--lunar-coral); color: var(--lunar-coral); }
-	:global(.game-window .window-close):focus-visible { outline: 2px solid var(--lunar-cyan); outline-offset: 2px; }
-	.window-toolbar { grid-row: 2; padding: 9px var(--window-gutter); border-bottom: 1px solid var(--lunar-edge); }
+	.window-toolbar { grid-row: 2; padding: 4px var(--window-gutter); }
 	.window-toolbar:has(:global([role='tablist'])) {
 		padding-bottom: 0;
 		background: var(--lunar-inset);
@@ -219,11 +200,10 @@
 		grid-row: 3;
 		min-height: 0;
 		min-width: 0;
-		padding: 14px var(--window-gutter);
+		margin: 0;
+		padding: 8px var(--window-gutter);
 		overflow: auto;
 		overscroll-behavior: contain;
-		scrollbar-width: thin;
-		scrollbar-color: var(--lunar-rim) var(--lunar-inset);
 	}
 	footer {
 		grid-row: 4;
@@ -233,10 +213,9 @@
 		display: flex;
 		align-items: center;
 		justify-content: flex-end;
-		gap: 8px;
+		gap: var(--ui-gap);
 		flex-wrap: wrap;
-		padding: 9px var(--window-gutter);
-		border-top: 1px solid var(--lunar-edge);
+		padding: var(--ui-gap) var(--window-gutter);
 		background: var(--lunar-inset);
 	}
 	footer :global(.primary), footer :global(.secondary) { border-radius:0; }
@@ -248,13 +227,14 @@
 		--window-width: 390px;
 		--window-height: min(72dvh, calc(100dvh - var(--dock-clearance, 106px) - 24px));
 	}
-	.inspection { font: var(--game-label); --window-gutter: 10px; }
-	.compact-header header { padding-block: 6px; gap: 8px; }
+	.inspection { font: var(--game-label); }
+	.compact-header header { padding-block: 0; gap: 3px; }
 	.compact-header h2 { font: 15px/1.25 var(--lunar-pixel); }
 	.compact-header .emblem,
 	.compact-header :global(.window-close) { width: 26px; height: 26px; }
-	.inspection .window-body { padding: 8px var(--window-gutter); }
-	.inspection :global([data-section] + [data-section]) { border-top: 1px solid var(--lunar-edge); }
+	.inspection .window-body { padding: 6px var(--window-gutter); }
+	.window-body > :global(p) { margin-block: 4px 8px; }
+	.window-body > :global(h3) { font-size: 15px; margin-block: 10px 4px; }
 	@media (max-width: 680px) {
 		.inspection { inset: auto 8px calc(var(--dock-clearance, 0px) + max(8px, env(safe-area-inset-bottom))); margin-inline: auto; }
 	}

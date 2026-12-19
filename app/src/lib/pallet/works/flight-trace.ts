@@ -1,5 +1,7 @@
+import kitLight from './part-light.json';
 import { messageHopMs } from '../../game/traffic';
 import type { ReplayScale } from '../../game/pace';
+import { filmMasterLight, filmReelLight, pipeLight, rowLight } from './grid-cargo';
 import { cableKey } from './cable-key';
 import { arrival, departure } from './replay-pace';
 import { burstMs, lossHoldMs } from './packet-burst';
@@ -21,11 +23,28 @@ export function trafficMarks(receipt: Receipt): readonly Mark[] {
 	return [...marks];
 }
 
+// Nose cone, fins, nozzle, capsule, tank and solar array follow the
+// same order as the carrier inserts. An address alone has no part light.
+function payloadLight(m: Mark, part?: number) {
+	if (m.tableReturn?.kind === 'row') return rowLight(m.tableReturn.cargo);
+	if (m.tableReturn?.kind === 'receipt' || m.stage === 'Save receipt') return '#60ffd1';
+	if (m.cargo && (m.op === 'write' || m.op === 'reply' || m.waitingFor === 'write' || m.loss))
+		return pipeLight(m.cargo);
+	if (m.op === 'read' || m.op === 'drop') return;
+	if (m.op === 'reply' && m.product === 'rendered' && m.slip?.complete) return filmMasterLight;
+	if (m.op === 'write' && m.product === 'encoded' && m.request?.rendition?.media === 'film') return filmMasterLight;
+	if (m.op === 'work' && (m.attempt?.product ?? m.product) === 'rendered') return filmReelLight(m.request ?? m.inFlight);
+	const insert = m.kitPart ?? part;
+	if (insert !== undefined && m.version !== undefined) return kitLight[insert];
+	if (m.parcel) return rowLight(m.parcel.kind);
+}
+
 type Hue = 'fault' | 'reply' | 'urgent' | 'job' | 'request';
 
 /** An admission decision belongs to the receiving station. A rejection
  * already on the way back, by contrast, leaves its sender as a fault. */
 function emitted(m: Mark): Hue {
+	if (m.returnOf !== undefined) return 'reply';
 	if (m.op === 'reply') return m.stage === 'Blocked' ? 'fault' : 'reply';
 	// A lost copy/confirmation is journalled back at the writer. It never
 	// broadcast its eventual failure on the outbound strand.
@@ -43,6 +62,7 @@ export interface Flight {
 	readonly cable: number;
 	readonly reverse: boolean;
 	readonly emitted: Hue;
+	readonly light?: string;
 	readonly refusedAt?: number;
 	hue: Hue;
 	/** A refusal and a normal reply are traveling the same strand together. */
@@ -56,6 +76,8 @@ export interface Flight {
 }
 
 export interface PacketImpact {
+	readonly mark: Mark;
+	readonly refused?: Mark['bufferFull'];
 	readonly at: number;
 	readonly screen: number;
 	readonly pad: number;
@@ -82,7 +104,7 @@ function losses(marks: readonly Mark[], pace: ReplayScale) {
 			// A full rack ejects at the receiving mouth. Keep the incoming
 			// flight intact and count the refusal once, even without fiber.
 			if (m.bufferFull) events.push({
-				at: m.at, screen: pace.screenAt(m.at), pad: m.pad, reverse: false, age: 0,
+				mark: m, at: m.at, screen: pace.screenAt(m.at), pad: m.pad, reverse: false, age: 0, refused: m.bufferFull,
 			});
 			continue;
 		}
@@ -91,7 +113,7 @@ function losses(marks: readonly Mark[], pace: ReplayScale) {
 		const cable = to !== undefined && (kind === 'link' || inFlight) ? cableKey(from, to) : undefined;
 		const pad = kind === 'unsent' || kind === 'refused' ? from : kind === 'offline' && to !== undefined ? to : m.pad;
 		events.push({
-			at, screen: pace.screenAt(at), pad, cable, reverse: to !== undefined && from > to,
+			mark: m, at, screen: pace.screenAt(at), pad, cable, reverse: to !== undefined && from > to,
 			progress: kind !== 'link' && inFlight ? (at - departed) / (due - departed) : undefined,
 			output: m.routeFault?.pad === pad ? m.routeFault.output : undefined,
 			age: 0,
@@ -150,11 +172,16 @@ export class FlightTrace {
 	constructor(
 		marks: readonly Mark[],
 		private readonly pace: ReplayScale,
+		maxHold = Infinity,
+		returnedParts?: ReadonlyMap<Mark, number>,
 	) {
 		const { bursts, counts } = losses(marks, pace);
 		this.strikes = bursts;
 		this.lossSteps = counts;
 		for (const m of marks) {
+			// A station can report an operator outcome about another pad.
+			// Only an actual transfer lights the fiber between them.
+			if (m.notice) continue;
 			if (m.cutFrom !== undefined) {
 				const key = cableKey(m.cutFrom, m.pad);
 				if (!this.cuts.has(key)) this.cuts.set(key, []);
@@ -177,11 +204,14 @@ export class FlightTrace {
 				cable: cableKey(from, pad),
 				reverse: from > pad,
 				emitted: hue,
+				// A confirmed save returns a receipt, even when the stored
+				// part also appears in the customer's inspection.
+				light: payloadLight(m, returnedParts?.get(m)),
 				refusedAt: m.op === 'drop' && !m.loss && hue !== 'fault' ? m.at : undefined,
 				hue,
 				mixed: false,
 				landed,
-				hold: start === end ? 320 : 210,
+				hold: Math.min(maxHold, start === end ? 320 : 210),
 				trail: Math.max(0, 1 - crossing / 180),
 				elapsed: 0,
 				strength: 0,
@@ -247,7 +277,7 @@ export class FlightTrace {
 				prior.cable === f.cable &&
 				prior.reverse === f.reverse
 			) {
-				if (prior.emitted === f.emitted && prior.refusedAt === f.refusedAt) continue;
+				if (prior.emitted === f.emitted && prior.light === f.light && prior.refusedAt === f.refusedAt) continue;
 				// Only known return signals can combine. An intake rejection
 				// is still an ordinary incoming pulse until actual contact.
 				if (

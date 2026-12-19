@@ -159,7 +159,8 @@ function processor(m, pose) {
 		alarm = pose === -2;
 	const deck = table(pose);
 	const turn = active ? tau * ease((pose - 3) / 18) : 0;
-	casing(m, alarm ? 3 : pose === -3 ? 1 : 0, alarm);
+	const vent = alarm ? 3 : pose === -3 ? 1 : 0;
+	casing(m, vent, alarm);
 	const cx = -14,
 		z = -17,
 		h = 64;

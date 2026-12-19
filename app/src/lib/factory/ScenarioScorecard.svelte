@@ -153,7 +153,7 @@
 	h2 { font: 600 15px var(--body, sans-serif); margin: 0; }
 	header span, .comparison { color: var(--lunar-muted); }
 	p, details { margin: 8px 0; overflow-wrap: anywhere; }
-	select { color: var(--ink, var(--lunar-light)); background: var(--lunar-raised); max-width: 100%; min-height: 30px; }
+	select { color: var(--ink, var(--lunar-light)); background-color: var(--lunar-raised); max-width: 100%; min-height: 30px; }
 	table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; }
 	th, td { padding: 5px 3px; border-bottom: 1px solid var(--lunar-edge); overflow-wrap: anywhere; }
 	th:first-child { text-align: left; width: 43%; }

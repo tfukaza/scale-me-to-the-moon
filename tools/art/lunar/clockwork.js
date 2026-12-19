@@ -1,6 +1,6 @@
 // All dimensions use the floor's model units. Z faces the left of the screen.
 import * as T from 'three';
-import { gatePose, rabbitLift, rimHeight, rollerHeight } from './infrastructure.js';
+import { brokerShutter, gateLens, gatePose, rabbitLift, rimHeight, rollerHeight } from './infrastructure.js';
 
 const iron = 0x283438,
 	dark = 0x151f26,
@@ -221,7 +221,7 @@ export function conveyorRim(tools, front) {
 			for (let u = -18; u <= 27; u += 15) {
 				beam(u, 50, 10, 12.5, 0.6, 7, dark);
 				beam(u, 50.35, 11, 11.5, 0.45, 5.6, 0x435864);
-				beam(u, 50.7, 13.1, 7, 0.3, 1, 0x8dc8cf);
+				beam(u, gateLens.face, gateLens.base, gateLens.length, 0.3, 1, 0x8dc8cf);
 				beam(u - 7.5, 49.4, 8, 1.2, 2.6, top - 7, iron);
 				shaft(side ? 50.6 : u - 7.5, side ? u - 7.5 : 50.6, top - 2, 0.63, 0.9, nickel, side);
 			}
@@ -323,9 +323,7 @@ export function clockwork(tools, name, phase, { idle = 0, shake = 0 } = {}) {
 	const intake = name.endsWith('Out')
 		? 0
 		: [0, 0, 0.08, 0.32, 0.66, 0.92, 1, 0.96, 0.74, 0.45, 0.18, 0.05, 0][phase];
-	const release = name.endsWith('In')
-		? 0
-		: [0, 0.05, 0.34, 0.79, 0.98, 1, 1, 0.94, 0.73, 0.46, 0.19, 0.04, 0][phase];
+	const release = name.endsWith('In') ? 0 : brokerShutter[phase];
 	block(0, 0, 6, 67.8, 67.8, 4, iron);
 	block(0, 0, 10, 67, 67, 1.4, nickel);
 	block(-2, -2, 11, 56, 54, 29, dark);
@@ -363,15 +361,26 @@ export function clockwork(tools, name, phase, { idle = 0, shake = 0 } = {}) {
 	// The side hatch rolls up into the lintel. A weight drops beside it.
 	for (const z of [-20, 9]) {
 		block(29, z, 11, 7, 4, 27, oxide);
-		post(33, z, 12, 1, 25, nickel);
+		block(33.1, z, 12.1, 2, 2.6, 22.7, iron);
+		block(34.3, z, 12.7, 1.2, 1.65, 21.8, 0xb4c2bb);
+		for (const y of [14, 32]) smallScrew(35.1, z, y, true);
 	}
 	for (let i = 0; i < 6; i++) {
 		const y = 12 + i * 3.8 + release * 21;
-		if (y < 35) block(30, -5.5, y, 3, 25, 3.45, i === 0 ? edge : worn);
+		if (y >= 35) continue;
+		block(30, -5.5, y, 3, 25, Math.min(3.45, 35 - y), worn);
+		// The nickel shoe marks the lower edge as it rises in the dark guide.
+		if (!i) {
+			block(31.6, -5.5, y + 0.15, 1.1, 23, 1.9, 0xcbd4ca);
+			block(31.7, -5.5, y + 2.08, 0.9, 22.8, 0.85, nickel);
+		}
 	}
 	block(31, -5.5, 35, 6, 34, 4, paint);
 	for (const z of [16, 23]) post(30, z, 11, 0.75, 29, nickel);
-	block(30, 19.5, 28 - release * 15, 6, 10, 7, bronze);
+	const counterweight = 28 - release * 15;
+	block(31.3, 19.5, counterweight, 7.4, 10, 7, iron);
+	block(35.1, 19.5, counterweight + 0.9, 1.9, 8.3, 5.1, 0xa3b4ae);
+	block(36.12, 19.5, counterweight + 2.15, 0.65, 6.8, 2.25, worn);
 	shaft(30, 19.5, 36, 4, 5, iron, true);
 	// A low compressed-air tank fits behind the head.
 	shaft(0, -21, 49, 12, 54, worn, true);

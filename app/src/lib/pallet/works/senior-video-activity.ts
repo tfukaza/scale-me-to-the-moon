@@ -1,37 +1,52 @@
-import { transcodeMs } from '../../factory/media-jobs';
+import type { MediaJob } from '../../factory/media-jobs';
 import type { Trace } from '../../factory/workload';
 import type { RequestSlip } from '../../game/resources/order';
 import type { TrafficStay, TrafficView } from '../../game/traffic';
+import type { DispatchBuild } from './dispatch-evidence';
 import type { Slip } from './fleet-model';
 import type { Mark } from './types';
+
+/** The gateway pad in the senior video deck. */
+export const balancerPad = 7;
 
 interface Crossing {
 	departed: number;
 	arrived: number;
 }
 interface Interval {
+	arrive: number;
+	lost: boolean;
 	start: number;
 	end: number;
 	input?: Crossing;
 	reply?: Crossing;
 }
+export interface Build {
+	trace: Trace;
+	store?: Trace;
+	facts: DispatchBuild;
+}
+
 export interface Activity {
+	/** The load balancer between the dock and the apps, when installed. */
+	balance?: Interval;
 	app?: Interval;
+	stream?: Interval;
+	primary?: Interval;
 	broker?: Interval;
-	encoder?: Interval;
 	object?: Interval;
 }
 
 // Traffic recycles its entries. Keep the measured crossings separate from
 // the service interval: a parcel may arrive well before a CPU is available.
-function interval(traffic: TrafficView, stay?: TrafficStay): Interval | undefined {
-	if (!stay || stay.rejected || stay.lost) return;
+function interval(traffic: TrafficView, stay?: TrafficStay, interrupted = false): Interval | undefined {
+	if (!stay || stay.rejected || (stay.lost && !interrupted)) return;
 	const crossing = (reply: boolean): Crossing | undefined => {
 		// Return legs use the same cable endpoints in reverse.
 		const leg = traffic.legs.findLast((l) => l.id === stay.id && l.to === stay.node && l.reply === reply);
 		if (leg && !leg.lost) return { departed: leg.t0, arrived: leg.t1 };
 	};
-	return { start: stay.start, end: stay.end, input: crossing(false), reply: crossing(true) };
+	return { arrive: stay.arrive, lost: stay.lost, start: stay.start, end: stay.end, input: crossing(false), reply: crossing(true) };
 }
 
 /** Both inline and background builds occupy S3 before their write commits. */
@@ -39,7 +54,7 @@ function recordWrite(s: Slip, t: Trace, object: Interval, request?: RequestSlip,
 	const label = 'Model ' + t.key;
 	if (object.start <= s.duration) {
 		const write = s.mark(object.start, 4, 'wait', t.key, label + ' · S3 writing', undefined, object.end);
-		if (inlineHost === undefined) Object.assign(write, object.input);
+		if (object.input) Object.assign(write, { from: inlineHost }, object.input);
 		write.product = 'encoded';
 		write.deliveryId = t.id;
 		write.request = request;
@@ -47,20 +62,21 @@ function recordWrite(s: Slip, t: Trace, object: Interval, request?: RequestSlip,
 		write.stage = 'Held';
 		write.waitingFor = 'write';
 	}
-	if (object.end <= s.duration) {
+	if (object.end <= s.duration && !object.lost) {
 		const commit = s.mark(object.end, 4, 'write', t.key, label + ' · S3 stored');
-		if (inlineHost !== undefined && object.input) Object.assign(commit, { from: inlineHost }, object.input);
 		commit.product = 'encoded';
 		commit.deliveryId = t.id;
+		commit.request = request;
+		commit.order = request?.order;
 	}
 }
 
 export class ArchiveActivity {
 	private readonly seen = new WeakMap<Trace, Activity>();
-	private readonly finished = new Set<number>();
+	readonly builds = new Map<number, Build>();
 	constructor(
 		private readonly traffic?: TrafficView,
-		private readonly encoder?: string,
+		private readonly queued = false,
 		private readonly spare?: string,
 	) {}
 
@@ -72,14 +88,34 @@ export class ArchiveActivity {
 
 	get hasSpare() { return this.spare !== undefined; }
 
+	/** Draw the measured crossings through the load balancer (pad 7):
+	 * a forward decision on the way in and a return on the way out. The
+	 * customer's receipt still lands at the dock, arriving from the gate. */
+	gateway(s: Slip, t: Trace, host: number, deliveryId: number) {
+		const { balance, app } = this.get(t);
+		if (!balance) return;
+		const forwardAt = app?.input?.departed ?? balance.end;
+		const forward = s.mark(forwardAt, balancerPad, 'copy', t.key, 'Load balancer · forward to ' + (host === 6 ? 'Node.js 2' : 'Node.js'), 0);
+		forward.gate = 'forward';
+		forward.deliveryId = deliveryId;
+		if (balance.input) forward.departed = balance.input.departed;
+		if (balance.reply) {
+			const back = s.mark(balance.reply.arrived, balancerPad, 'reply', t.key, 'Load balancer · return to Crews', host);
+			back.gate = 'return';
+			back.departed = balance.reply.departed;
+			back.deliveryId = deliveryId;
+		}
+		return balancerPad;
+	}
+
 	observe(t: Trace) {
 		if (!this.traffic) return;
-		if (t.op === 'store') this.finished.add(t.id);
 		const visits: Activity = {};
 		for (const { kind, node } of t.steps) {
-			if (kind !== 'app' && kind !== 'broker' && kind !== 'encoder' && kind !== 'object') continue;
+			if (kind !== 'app' && kind !== 'broker' && kind !== 'object'
+				&& kind !== 'stream' && kind !== 'primary' && kind !== 'balance') continue;
 			const stay = this.traffic.stays.findLast((s) => s.id === t.id && s.node === node);
-			visits[kind] = interval(this.traffic, stay);
+			visits[kind] = interval(this.traffic, stay, kind === 'app');
 		}
 		this.seen.set(t, visits);
 	}
@@ -88,41 +124,67 @@ export class ArchiveActivity {
 		return this.seen.get(t) ?? {};
 	}
 
+	// Capture the worker's separate trace by its parent delivery, even when
+	// the return is lost or two submissions share a key and timestamp.
+	begin(trace: Trace) {
+		if (trace.op !== 'upload') return;
+		this.builds.set(trace.id, {
+			trace, facts: { index: this.builds.size, key: trace.key, queued: this.queued, sent: trace.start },
+		});
+	}
+
+	pickup(job: MediaJob, slot: number, at: number) {
+		const build = this.builds.get(job.id);
+		if (!build || !job.trace) return;
+		build.store = job.trace;
+		build.facts.slot = slot;
+		build.facts.pickup = at;
+	}
+
 	// The broker and encoder see every accepted build. Keep the upload's id
 	// through pickup even if another submission asks for the very same model.
-	recordJob(journal: Slip, background: Slip, upload: Trace, store?: Trace, sample?: Mark) {
-		const s = sample ? journal : background;
+	recordJob(s: Slip, background: Slip, build: Build, sample?: Mark) {
+		const { trace: upload, store, facts } = build;
 		const request = sample?.request;
 		const { broker, app } = this.get(upload);
-		const { encoder, object } = this.get(store ?? upload);
+		const { object } = this.get(store ?? upload);
 		const label = 'Model ' + upload.key;
 		const node = upload.steps.find((step) => step.kind === 'app');
 		const host = this.appPad(upload);
-		const inline = upload.steps.at(-1)?.kind === 'object';
-		if (app && node) {
-			const text = node.name + (inline ? ' built inline · ' : ' handled ') + label;
+		const inline = !facts.queued;
+		if (app && node && app.arrive < app.start) {
+			const wait = s.mark(app.arrive, host, 'wait', upload.key, label + ' · waiting for ' + node.name, undefined, app.start);
+			wait.deliveryId = upload.id;
+		}
+		const gate = this.get(upload).balance ? this.gateway(s, upload, host, upload.id) : undefined;
+		if (app && node && facts.started !== undefined) {
+			const text = node.name + (inline ? ' building inline · ' : ' handling ') + label;
 			const work = s.mark(app.start, host, 'work', upload.key, text, undefined, app.end);
 			if (inline) work.localWorkKind = 'ffmpeg';
 			work.deliveryId = upload.id;
-			if (app.input) Object.assign(work, { from: 0 }, app.input);
+			work.request = request;
+			work.order = request?.order;
+			if (app.input) Object.assign(work, { from: gate ?? 0 }, app.input);
 		}
 		// Acknowledgements animate their own return paths. Only the sampled
 		// final customer receipt belongs on the inspection timeline.
 		const acknowledge = (hop: Crossing, from: number, to: number, receipt?: Mark) => {
 			const reply =
 				receipt ?? background.mark(hop.arrived, to, 'reply', upload.key, label + ' · Acknowledged');
-			Object.assign(reply, hop, { from, deliveryId: upload.id });
+			// A gateway between the app and dock adds another measured
+			// crossing. Never land the crew's receipt at the gateway.
+			Object.assign(reply, { departed: hop.departed, arrived: reply.at, from, deliveryId: upload.id });
 			if (!receipt) reply.completesService = true;
 		};
-		if (app?.reply) acknowledge(app.reply, host, 0, sample);
+		if (app?.reply && upload.ok) acknowledge(app.reply, gate ?? host, 0, sample);
 		if (inline) {
-			if (object?.reply) acknowledge(object.reply, 4, host);
+			if (object?.reply && object.reply.arrived <= s.duration) acknowledge(object.reply, 4, host);
 			if (object) recordWrite(s, upload, object, request, host);
 			return;
 		}
-		if (broker?.reply) acknowledge(broker.reply, 3, host);
-		const pickup = encoder?.start ?? (store && store.start - transcodeMs(store.sizeMB ?? 0));
-		const accepted = broker?.end ?? Math.min(upload.start + upload.ms, pickup ?? s.duration);
+		const { accepted, pickup } = facts;
+		if (accepted === undefined) return;
+		if (broker?.reply && broker.reply.arrived <= s.duration) acknowledge(broker.reply, 3, host);
 		const hold = s.mark(
 			accepted,
 			3,
@@ -142,9 +204,10 @@ export class ArchiveActivity {
 			upload.key,
 			'FFmpeg started ' + label + ' ' + Math.round(pickup - upload.start) + ' ms after submission.',
 			3,
-			encoder?.end ?? store?.start,
+			store?.start,
 		);
 		work.deliveryId = upload.id;
+		work.workerSlot = facts.slot;
 		// A free encoder claims the delivery directly. No earlier transit
 		// exists, even if a waiting job is picked up at the same instant.
 		work.departed = pickup;
@@ -154,33 +217,50 @@ export class ArchiveActivity {
 		if (object) recordWrite(s, upload, object, request);
 	}
 
-	// The worker allocates a new trace id on pickup, before the store trace
-	// can be observed. Match open worker stays in dispatch order to the
-	// earliest outstanding admission of that key on this single FIFO.
-	close(outstanding: Iterable<Trace>) {
-		const jobs = Array.from(outstanding).sort(
-			(a, b) => (this.get(a).broker?.end ?? a.start) - (this.get(b).broker?.end ?? b.start),
-		);
-		let encoding = 0,
-			storing = 0;
-		if (this.traffic && this.encoder) {
-			const { stays, now } = this.traffic;
-			for (const stay of stays) {
-				if (stay.node !== this.encoder || this.finished.has(stay.id) || stay.lost || stay.rejected) continue;
-				const t = jobs.find((t) => t.key === stay.key && !this.get(t).encoder);
-				if (!t) continue;
-				const activity = this.get(t);
-				activity.encoder = interval(this.traffic, stay);
-				if (stay.end > now) encoding++;
-				else {
-					storing++;
-					activity.object = interval(
-						this.traffic,
-						stays.findLast((s) => s.id === stay.id && s.node !== this.encoder),
-					);
-				}
+	// Freeze open requests at the same cutoff as the factory. A booked end
+	// belongs to the machine's reservation, not to the list of completions.
+	close(cutoff: number) {
+		const jobs: Build[] = [];
+		let encoding = 0, storing = 0;
+		const seen = (at?: number) => at !== undefined && at <= cutoff ? at : undefined;
+		for (const build of this.builds.values()) {
+			const { trace, store, facts } = build;
+			if (trace.finishedAt === undefined) this.observe(trace);
+			if (store && store.finishedAt === undefined) this.observe(store);
+			const app = this.get(trace).app;
+			const node = trace.steps.find(s => s.kind === 'app');
+			if (node) facts.app = this.appPad(trace);
+			facts.arrived = app?.arrive ?? (node?.rejected ? trace.finishedAt : undefined);
+			if (app && app.start < app.end) {
+				facts.started = seen(app.start);
+				if (!app.lost) facts.processed = seen(app.end);
+			}
+			facts.accepted = trace.enqueuedAt;
+			facts.encoded = facts.queued ? seen(store?.start) : facts.processed;
+			const object = this.get(store ?? trace).object;
+			if (object) {
+				facts.writing = seen(object.start);
+				if (!object.lost) facts.saved = seen(object.end);
+			}
+			if (trace.ok) facts.receipt = trace.finishedAt;
+			else facts.failed = trace.finishedAt;
+			if (store?.ok) facts.confirmed = store.finishedAt;
+			if (store && !store.ok) facts.failed ??= store.finishedAt;
+			const pending = facts.accepted !== undefined && store?.finishedAt === undefined;
+			if (trace.finishedAt === undefined || pending) facts.closed = cutoff;
+			// A reservation can begin after close. Only an admitted write
+			// already in service has a measurable amount of work left.
+			if (facts.closed !== undefined && object && !object.lost && facts.writing !== undefined &&
+				object.end > cutoff && Number.isFinite(object.end))
+				facts.writeRemainingMs = object.end - cutoff;
+			if (trace.ok && pending) {
+				jobs.push(build);
+				if (facts.pickup === undefined) continue;
+				if (facts.encoded === undefined) encoding++;
+				else storing++;
 			}
 		}
+		jobs.sort((a, b) => a.facts.accepted! - b.facts.accepted!);
 		return { jobs, encoding, storing, queued: jobs.length - encoding - storing };
 	}
 }

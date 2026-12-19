@@ -7,7 +7,8 @@ import type { Line } from './types';
 const pin = socket<Route>();
 const base = (id: string) => path.cards.filter((c) => c.id === id);
 const lease = (target: number) => ({ metric: 'budget' as const, target, max: true });
-const hostPads = [1, 3, 4];
+// Three Node.js platforms behind the load balancer (pad 4).
+const hostPads = [1, 3, 5];
 const hosts = base('app-outages');
 const platformTools = [
 	...hostPads.map((pad) => {
@@ -15,7 +16,7 @@ const platformTools = [
 			pad,
 			'api',
 			'Clone workers',
-			'Fit one clone worker per CPU. A host loses all its workers together. The router alternates live hosts. Each CPU costs 2 credits.',
+			'Fit one clone worker per CPU. A platform loses all its workers together. The load balancer alternates live platforms. Each CPU costs 2 credits.',
 			['Empty', 0],
 			['1 CPU', 1],
 			['2 CPUs', 2],
@@ -32,17 +33,15 @@ const outages = hosts.map((card, i) =>
 		showQuery: true,
 		brief: i
 			? 'Now 12 crews arrive 10 ms apart. Clone every kit in 100 ms through each outage. Share PostgreSQL across hosts. Spend 28 credits at most, 2 per CPU and 3 per disk lane.'
-			: 'A, B and C go offline in turn. Serve five kits in 95 ms each in every run. A worker needs 30 ms before PostgreSQL. Spend 7 credits, 2 per CPU and 3 per disk lane.',
+			: 'Each Node.js platform goes offline in turn. Serve five kits in 95 ms each in every run. A worker needs 30 ms before PostgreSQL. Spend 7 credits, 2 per CPU and 3 per disk lane.',
 		lesson: i
 			? 'Surviving workers still share PostgreSQL. Compare the slowest wave with the disk wait. An idle CPU cannot shorten a queue on the disk.'
-			: 'A second worker on A disappears with A. A worker on another host can reach the same kits during maintenance.',
+			: 'A second worker on the first platform disappears with it. A worker on another platform can reach the same kits during maintenance.',
 		load: { ...card.load, hostPads },
-		pads: [
-			card.pads[0],
-			{ name: 'Node.js A', kind: 'app' },
-			...card.pads.slice(2),
-			{ name: 'Node.js C', kind: 'app' },
-		],
+		limit: i ? 100 : 95,
+		pads: [...card.pads, { name: 'Node.js 3', kind: 'app', equipment: 'nodejs' as const }],
+		links: [...(card.links ?? []), [4, 5]],
+		aisles: [[0], [4], [1, 3], [5, 2]],
 		sockets: platformTools,
 		start: i ? [1, 1, 0, 0] : [1, 0, 0, 0],
 		check: [...card.check, lease(i ? 28 : 7)],
@@ -130,7 +129,7 @@ const mixed = packPath({
 		'Four crews each request a copy, then send a replacement in the same burst. At 48 ms all four request the new kit. Return eight copies and four save receipts within 150 ms each. Keep the 23-credit grant.',
 	lesson:
 		'The old copies came back while the dock was still sending replacements. A rack absorbed the burst, but only more workers could clear the next four requests in time.',
-	start: [1, 1, 1, 2],
+	start: [1, 0, 1, 2],
 	load: {
 		...ports[2].load,
 		requests: [
@@ -154,12 +153,13 @@ const rush = midnight.map((card, i) =>
 		title: i ? 'A replacement at dawn' : 'Twenty different kits',
 		brief: i
 			? 'Two crowds ask for the same kit. The second needs the new nozzle. Serve every order in 85 ms, at most three origin reads and 14 credits. CPU 2, lane 3, Redis 2.'
-			: 'Clone twenty different kits in 190 ms each. Keep at most ten connections and spend 20 credits. CPU 2, lane 3, Redis 2.',
+			: 'Clone twenty different kits in 210 ms each. Keep at most ten connections and spend 20 credits. CPU 2, lane 3, Redis 2.',
 		lesson: i
 			? 'Keeping the first clone avoided a read but kept the old fins too. Eviction on save made space for the new nozzle.'
 			: 'A cache cannot reuse twenty distinct addresses. Watch the disk and pool waits for the same pallet after changing the connection limit.',
 		showQuery: true,
 		sockets: rushTools,
+		startWithCache: i !== 0,
 		start: [2, ...card.start],
 		check: [...card.check, lease(i ? 14 : 20)],
 	}),

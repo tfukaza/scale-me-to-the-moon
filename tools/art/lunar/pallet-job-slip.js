@@ -12,8 +12,6 @@ const ink = {
 	Completed: 0x176346,
 	Failed: 0xa0282b,
 };
-const axis = new T.Vector3(0, 1, 0);
-const yaw = Math.PI / 4;
 
 // The front lies on a plane just clear of the stock. Recess the two
 // pin holes in the print and leave the bottom clear for the spring jaw.
@@ -85,13 +83,11 @@ function imprint(m, state) {
 }
 
 function reader(m) {
-	// Long edges are parallel to the receiving deck. The pivoted head
-	// faces the viewer, just like the two index spindles at the desk.
+	// Lock the jaws parallel to the deck. The print follows the same axis.
 	m.block(0, 0, 0, 19, 19, 2.4, iron);
 	m.post(0, 0, 2.4, 10, 1.3, pewter);
 	m.post(0, 0, 3.7, 8.5, 1, dark);
-	const pivot = m.block(0, 0, 4.7, 24, 6.4, 2.6, iron);
-	pivot.rotation.y = yaw;
+	m.block(0, 0, 4.7, 24, 6.4, 2.6, iron);
 }
 
 export function jobFrame(state, reverse, paperOnly = false) {
@@ -99,11 +95,10 @@ export function jobFrame(state, reverse, paperOnly = false) {
 		(m, next, move, scene) => {
 			const base = next();
 			if (!paperOnly) reader(m);
-			const front = next();
 			if (state !== 'Empty') {
-				m.block(0, -0.8, 6, 21.6, 1.6, 27.8, dark);
-				m.box(0, 0.4, 6, 20, 0.8, 26.8, lamp(0xf3ead5));
-				for (const s of [-1, 1]) m.block(s * 7, 0.95, 29, 2, 0.25, 2, iron);
+				m.block(0, -0.8, 6, 21.6, 1.6, 24.8, dark);
+				m.box(0, 0.4, 6, 20, 0.8, 23.8, lamp(0xf3ead5));
+				for (const s of [-1, 1]) m.block(s * 7, 0.95, 27.7, 1.8, 0.25, 1.5, iron);
 				imprint(m, state);
 			}
 			// The metal jaw overlaps the foot of the paper in depth.
@@ -122,10 +117,6 @@ export function jobFrame(state, reverse, paperOnly = false) {
 			}
 			for (let n = base; n < scene.children.length; n++) {
 				const mesh = scene.children[n];
-				if (n >= front) {
-					mesh.position.applyAxisAngle(axis, yaw);
-					mesh.rotateOnWorldAxis(axis, yaw);
-				}
 				mesh.renderOrder = reverse ? scene.children.length - n : n;
 			}
 		},

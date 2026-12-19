@@ -709,11 +709,12 @@
 	button,
 	select,
 	input {
-		background: var(--lunar-inset);
+		background-color: var(--lunar-inset);
 		border: 1px solid var(--lunar-edge);
 		padding: 7px;
 		color: var(--lunar-light);
 	}
+	select { padding-inline-end: var(--ui-select-arrow); }
 	input,
 	select {
 		width: 110px;

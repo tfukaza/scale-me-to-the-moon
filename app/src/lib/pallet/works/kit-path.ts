@@ -1,30 +1,15 @@
 import { attachment } from './local-bay';
-import { inspectOrder, piece, requestSlip, type Inspection } from '../../game/resources/order';
+import { compareKitEditions, inspectOrder, piece, requestSlip, type Inspection } from '../../game/resources/order';
 import type { Supply } from '../../game/resources/packing-slip';
 import type { PacketLine, Route, Demand } from '../../game/resources/packet-line';
-import { buffer, path, measurePath, type PathCard, type PathSettings, type StampTool } from './path';
+import { buffer, path, measurePath, type PathCard, type PathSettings } from './path';
 import { socket, type Port } from './fitting';
-import type { Line } from './types';
+import { names as partNames } from './packages';
+import type { Application, Line } from './types';
 
 const pin = socket<Route>();
 const mount = socket<PathSettings>();
-const incoming = pin(
-	1,
-	'echoLoaded',
-	'Loaded pallet',
-	'The crew brings parts. An echo returns them immediately. A save leaves a new kit on the shelf and sends a receipt.',
-	['Echo', true],
-	['Store', false],
-);
-const outgoing = pin(
-	1,
-	'echoEmpty',
-	'Empty pallet',
-	'The tag asks for a kit. Clone leaves the original in storage and fills the tray.',
-	['Echo', true],
-	['Clone', false],
-);
-const families = ['Nose cone', 'Fins', 'Nozzle', 'Capsule'];
+const families = partNames.slice(0, 4);
 const waitLabel = (n: number) => (n < 0.01 ? '<0.01' : Math.round(n * 100) / 100) + ' ms';
 function sorter(field: 'writeToB' | 'readToB', title: string): Port<Route> {
 	const short = ['Cone', ...families.slice(1)];
@@ -41,35 +26,8 @@ function sorter(field: 'writeToB' | 'readToB', title: string): Port<Route> {
 		return [label, i];
 	});
 	return {
-		...pin(1, field, title, 'The Filter marks these stamps for B. A receives the rest.', ...choices),
+		...pin(1, field, title, 'The Call sends the selected stamps to B. A receives the rest.', ...choices),
 		symbols: families.map((name, part) => ({ name, part, reach: 2 })),
-	};
-}
-
-function routingModule(side: 'leftTool' | 'rightTool'): Port<PathSettings> {
-	// Position 1 preserves both older fixed-purpose bays. The tool order
-	// drives the visible inventory and the typed operations together.
-	const tools: StampTool[] =
-		side === 'leftTool' ? ['empty', 'filter', 'router'] : ['empty', 'router', 'filter'];
-	const names = { empty: 'Empty', filter: 'Filter', router: 'Router' };
-	const sprites = { empty: 0, filter: 1, router: 2 };
-	const port = mount(
-		1,
-		side,
-		side === 'leftTool' ? 'CPU 1' : 'CPU 2',
-		'Fit either module here. The Filter marks stamps for B. The Router sends marked trays to B.',
-		...tools.map((tool): [string, StampTool] => [names[tool], tool]),
-	);
-	return {
-		...port,
-		module: {
-			input: 'stamp-cpu',
-			tools,
-			outputs: [2, 3],
-			parts: port.options,
-			sprites: tools.map((tool) => sprites[tool]),
-		},
-		legacyPin: 1,
 	};
 }
 
@@ -90,61 +48,85 @@ function unpack(bits: number, key: number, revision: number, via: Supply = 'prim
 	for (let i = 0; i < 6; i++) if (bits & (1 << i)) parts.push(piece(i, key + 1, revision, via));
 	return parts;
 }
+/** NGINX in front of the Node.js platforms. It alternates requests
+ * between the live hosts wired to it, and replies return through it. */
+export const balancerPad = { kind: 'app', name: 'Load balancer', equipment: 'nginx' } as const;
 export interface KitCard extends PathCard {
 	showQuery?: boolean;
 }
 function shelfName(origin: number, load: KitCard['load'], split: boolean) {
-	if (origin === 1) return load.double === undefined ? 'SQLite' : 'SQLite A';
-	if (origin === load.double) return 'SQLite B';
+	if (origin === 1) return load.double === undefined ? 'SQLite' : 'SQLite 1';
+	if (origin === load.double) return 'SQLite 2';
 	if (origin === load.edge) return 'Cache';
 	if (split) return origin === 2 ? 'Owner A' : 'Owner B';
 	return origin === load.secondary ? 'Replica' : 'PostgreSQL';
 }
-function inspect(trial: PacketLine, card: KitCard) {
+function inspect(trial: PacketLine, card: Application<KitCard>) {
 	const complete = new Set<Demand>();
+	const callers = new Map(card.load.requests.map((d, i) => [d, card.callers?.[i]]));
 	const saves = new Map<number, { origin: number; name: string; host: string; order: Inspection }>();
 	const split = card.load.secondary !== undefined && !card.fixed.copy && card.load.lag === undefined;
 	const edge = card.load.edge !== undefined;
 	function request(d: Demand) {
-		const tag = split && d.parcel ? ' · ' + families[d.parcel.stamp] + ' stamp' : '';
+		const tag = (split || card.roof?.options?.stamps) && d.parcel ? ' · ' + families[d.parcel.stamp] + ' stamp' : '';
 		const kind = d.ticket !== undefined ? ' · saved' : edge && !d.put ? ' · fixed' : '';
-		const address = edge ? trial.address(d) + kind : String(d.key + 1) + tag + (d.editor ? ' · Rae' : '');
+		const address = edge ? trial.address(d) + kind : String(d.key + 1) + tag;
 		const cargo = d.put ? unpack(d.parcel?.load ?? 0, d.key, d.put) : [];
-		const slip = requestSlip(d.at, d.put ? 'Update' : 'Read', 'Package', address, cargo);
+		const slip = { ...requestSlip(d.at, d.put ? 'Update' : 'Read', 'Package', address, cargo), recipient: callers.get(d)?.name };
 		const input = trial.sends.get(d);
 		if (input) input.request = slip;
 		return slip;
 	}
+	// The dispatch carries just the client's payload. At inspection a
+	// paired receipt owes two copies, while a promised refusal owes none.
+	function expected(d: Demand, revision = d.put ?? d.expect ?? 1) {
+		const caller = callers.get(d);
+		if (caller?.refusal) return [];
+		const bits = manifest(d.key, revision);
+		const parts = unpack(bits, d.key, revision);
+		if (caller?.replicated) parts.push(...unpack(bits, d.key, revision, 'secondary'));
+		return parts;
+	}
+	for (const [d, mark] of trial.refusals) {
+		mark.request = request(d);
+		const caller = callers.get(d);
+		const wanted = caller ? expected(d) : [];
+		Object.assign(mark, inspectOrder(wanted, [], mark.at, d.at + (caller?.withinMs ?? card.limit)));
+		if (caller && !caller.refusal)
+			mark.diagnosis = { pad: mark.from ?? mark.pad, summary: 'Kit ' + (d.key + 1) + ' · save refused' };
+	}
 	for (const [d, mark] of trial.blocked) {
 		mark.request = request(d);
-		if (mark.routeFault?.kind === 'unwired') {
-			const input = d.put ? 'loaded' : 'empty';
-			const output = card.sockets.findIndex((s) => s.pad === mark.pad && s.module?.input === input);
-			if (output >= 0) mark.routeFault.output = output;
-		}
-		if (mark.routeFault?.kind === 'reply') {
-			const output = card.sockets.findIndex((s) => s.pad === mark.pad && s.module?.input === 'return');
-			if (output >= 0) {
-				mark.routeFault.output = output;
-				mark.diagnosis = { pad: mark.pad, summary: 'Reply blocked at Node.js' };
-			}
-		}
-		const revision = d.put ?? d.expect ?? 1;
-		if (trial.declined.has(d)) {
-			mark.stage = 'Refused';
-			Object.assign(mark, inspectOrder([], []));
-		} else Object.assign(mark, inspectOrder(unpack(manifest(d.key, revision), d.key, revision), []));
+		if (mark.routeFault?.kind === 'reply') mark.diagnosis = { pad: mark.pad, summary: 'Reply blocked at Node.js' };
+		const missing = inspectOrder(expected(d), []);
+		if (callers.get(d)?.refusal) missing.slip = { ...missing.slip, complete: false };
+		Object.assign(mark, missing);
 	}
-	for (const { demand: d, at, via, origin, row, mark, echoed } of trial.received) {
+	for (const { demand: d, at, via, origin, row, mark, echoed, host: server } of trial.received) {
 		mark.request = request(d);
 		const elapsed = at - d.at;
 		mark.roundTripMs = elapsed;
 		const revision = d.put ?? d.expect ?? row?.version ?? 1;
-		const wanted = unpack(manifest(d.key, revision), d.key, revision);
+		const caller = callers.get(d);
+		const wanted = expected(d, revision);
 		// A returned parcel is no proof of a save. A write receipt identifies
 		// the parts actually committed, and a read returns a fresh clone.
 		const actual = !echoed && row ? unpack(row.contents, row.key, row.version, via) : [];
-		const result = inspectOrder(wanted, actual, elapsed, card.limit);
+		const limit = caller?.withinMs ?? card.limit;
+		// A second copy is an entitlement, never a hint on the packet.
+		if (caller?.replicated && !caller.refusal) {
+			const remote = trial.appliedAtReply.get(d);
+			if (remote) actual.push(...unpack(remote.contents, remote.key, remote.version, 'secondary'));
+			else mark.diagnosis = { pad: origin, summary: 'Kit ' + (d.key + 1) + ' · receipt before the second copy' };
+		}
+		// Compare the same absolute times as the visit and its grade.
+		const result = inspectOrder(wanted, actual, at, d.at + limit);
+		// An empty or echoed response is not the promised refusal either.
+		if (caller?.refusal) {
+			result.slip = { ...result.slip, complete: false };
+			mark.diagnosis = { pad: origin, summary: 'Kit ' + (d.key + 1) +
+				(row && !echoed ? ' · saved instead of refused' : ' · no refusal') };
+		}
 		Object.assign(mark, result);
 		const shelf = shelfName(origin, card.load, split);
 		const action = echoed
@@ -160,17 +142,13 @@ function inspect(trial: PacketLine, card: KitCard) {
 				: !d.put && d.expect === undefined
 					? ' · either edition'
 					: '';
-		const host =
-			card.load.hostPads && mark.from !== undefined
-				? 'Host ' + String.fromCharCode(65 + card.load.hostPads.indexOf(mark.from)) + ' · '
-				: card.load.double === undefined
-					? ''
-					: mark.from === card.load.double
-						? 'Host B · '
-						: 'Host A · ';
+		const host = card.load.hostPads || card.load.double !== undefined ? card.pads[server].name + ' · ' : '';
 		const address = edge ? ' · ' + trial.address(d) : '';
+		const kitName = 'Kit ' + (d.key + 1);
+		const subject = edge ? (d.put ? 'Save' : 'Read') + address : (d.editor ? 'Read after save · ' : '') + host + kitName;
+		let contents = action + need;
 		if (d.put && !echoed && row) {
-			if (result.slip.complete && mark.op === 'reply') mark.stage = 'Save receipt';
+			if ((result.slip.complete || caller?.refusal) && mark.op === 'reply') mark.stage = 'Save receipt';
 			saves.set(d.key, { origin, name: shelf + ' v' + row.version + address, host, order: result.order });
 		}
 		const stamp = split && d.parcel ? families[d.parcel.stamp] + ' stamp · ' : '';
@@ -183,25 +161,19 @@ function inspect(trial: PacketLine, card: KitCard) {
 			};
 		// The Filter may already be stamping another tray when this read returns.
 		if (echoed) {
-			const input = d.put ? 'loaded' : 'empty';
-			const output = card.sockets.findIndex((s) => s.pad === origin && s.module?.input === input);
-			if (output >= 0) {
-				mark.routeFault = { kind: 'echo', pad: origin, output };
-				mark.diagnosis = { pad: origin, summary: d.put ? 'Echo · no save receipt' : 'Echo · returned empty' };
-			}
+			mark.diagnosis = { pad: origin, summary: d.put ? 'No save receipt' : 'Empty reply' };
 		} else if (
 			split &&
 			save &&
 			d.parcel &&
 			!result.slip.complete &&
-			save.origin !== origin &&
-			mark.from !== undefined
+			save.origin !== origin
 		) {
 			const owner = shelfName(save.origin, card.load, split);
-			mark.routeFault = { kind: 'owner', pad: mark.from, destination: origin };
+			mark.routeFault = { kind: 'owner', pad: server, destination: origin };
 			mark.routeStamp = d.parcel.stamp;
 			mark.diagnosis = {
-				pad: mark.from,
+				pad: server,
 				summary: families[d.parcel.stamp] + ' · Saved at ' + owner + ' → Read at ' + shelf,
 			};
 		} else if (
@@ -213,27 +185,34 @@ function inspect(trial: PacketLine, card: KitCard) {
 		) {
 			// The shelf may already have changed by the time this clone arrives.
 			const source = via === 'cache' ? 'Cached' : shelf;
-			const label = d.editor ? 'Rae' : via === 'primary' ? trial.address(d) : 'Kit ' + (d.key + 1) + address;
-			mark.diagnosis = {
-				pad: origin,
-				summary: label + ' · ' + source + ' v' + row.version + ' · need v' + d.expect,
-			};
+			const label = edge || d.editor ? subject : kitName;
+			const kit = edge && d.parcel && compareKitEditions(result.order, d.parcel.stamp);
+			let difference = source + ' v' + row.version + ' · need v' + d.expect;
+			if (kit && kit.received.part === row.kitPart) {
+				mark.order = kit.order;
+				mark.stale = kit.stale;
+				const got = partNames[kit.received.part].toLowerCase();
+				const requested = partNames[kit.requested.part].toLowerCase();
+				difference = `${source} ${got} v${kit.received.revision} · need ${requested} v${kit.requested.revision}`;
+				contents = difference;
+			}
+			mark.diagnosis = { pad: origin, summary: label + ' · ' + difference };
 		}
 		const prior = save && (split || !result.slip.complete) ? 'Saved at ' + save.name + ' → ' : '';
 		const query = trial.queries.get(d);
 		if (
-			!split && query && !d.put && !mark.diagnosis && mark.from !== undefined &&
-			result.slip.complete && result.slip.late
+			!split && query && !d.put && !mark.diagnosis &&
+			result.slip.complete && result.slip.lateByMs !== undefined
 		) {
 			// Follow this request's longest queue only when it covers the miss
 			// on its own. Keep smaller waits visible on the same ticket.
 			const waits = [
-				{ place: 'App', pad: mark.from, ms: query.appWait },
-				{ place: 'Pool', pad: mark.from, ms: query.poolWait },
+				{ place: 'App', pad: server, ms: query.appWait },
+				{ place: 'Pool', pad: server, ms: query.poolWait },
 				{ place: 'Disk', pad: origin, ms: query.diskWait },
 			].filter((w) => w.ms > 0).sort((a, b) => b.ms - a.ms);
 			const [longest, second] = waits;
-			const late = elapsed - card.limit;
+			const late = result.slip.lateByMs;
 			if (longest && longest.ms >= late && (!second || waitLabel(longest.ms) !== waitLabel(second.ms))) {
 				const detail = waits.map((w, i) => w.place + (i ? ' ' : ' wait ') + waitLabel(w.ms)).join(' + ');
 				mark.diagnosis = {
@@ -251,38 +230,36 @@ function inspect(trial: PacketLine, card: KitCard) {
 		) {
 			mark.diagnosis = {
 				pad: card.load.edge,
-				summary: trial.address(d) + ' · Cache bypassed',
+				summary: subject + (result.slip.complete && !result.slip.late ? ' · Correct' : '') + ' · Origin read bypassed cache',
 			};
 		}
 		let miss = '';
-		if (probe && !save) {
+		// On a revisit, compare the requested edition to the shelf at read
+		// time. The last save may have been for a different edition.
+		if (probe && (!save || card.revisit)) {
 			const stock = probe.stock.flatMap((row) => unpack(row.contents, row.key, row.version, 'cache'));
 			const items = probe.stock.map((row) => row.code).join(' → ');
 			const removed = probe.removed;
 			if (removed) {
 				miss = ' · ' + removed.reason + ' at ' + removed.at + ' ms';
 				if (card.load.edge !== undefined && !mark.diagnosis) {
-					mark.diagnosis = { pad: card.load.edge, summary: 'Kit ' + (d.key + 1) + miss + ' · origin read' };
+					mark.diagnosis = { pad: card.load.edge, summary: subject + miss + (query ? ' · origin read' : '') };
 				}
 			}
 			mark.input = {
 				label: 'Cache at read',
-				text: probe.at + ' ms · ' + (items ? 'Next out first · ' + items : 'Nothing live') + miss,
+				text: probe.at + ' ms' + (removed ? address + miss : '') +
+					(items ? ' · Next out first · ' + items : ' · Nothing live'),
 				order: inspectOrder(stock, stock).order,
 				empty: 'Empty shelf',
 			};
 		}
 		mark.text =
-			(d.editor ? 'Rae · ' : !d.put && d.expect === undefined ? 'Visitor · ' : '') +
-			host +
-			'Kit ' +
-			(d.key + 1) +
-			address +
+			subject +
 			' · ' +
 			stamp +
 			prior +
-			action +
-			need +
+			contents +
 			miss +
 			' · ' +
 			Math.round(elapsed * 100) / 100 +
@@ -293,7 +270,7 @@ function inspect(trial: PacketLine, card: KitCard) {
 			const remote = trial.appliedAtReply.get(d);
 			const stock = remote ? unpack(remote.contents, remote.key, remote.version, 'secondary') : [];
 			mark.input = {
-				label: 'Replica at ACK',
+				label: 'Replica at receipt',
 				text: remote ? 'Applied v' + remote.version + ' before the receipt' : 'This change was still missing',
 				order: inspectOrder(stock, stock).order,
 				empty: 'No remote copy of this update yet',
@@ -301,7 +278,11 @@ function inspect(trial: PacketLine, card: KitCard) {
 			mark.text += remote ? ' · both sites' : ' · local only';
 		}
 		if (result.slip.complete) complete.add(d);
-		else mark.op = 'drop';
+		else if (caller?.replicated && row) mark.stage = 'Incomplete';
+		// A stale copy reached the crew. Keep the actual delivery on the
+		// cable and show the failed inspection at the receiving dock.
+		else if (!d.put && actual.length) mark.op = 'reply';
+		else if (mark.stage !== 'Save receipt') mark.op = 'drop';
 	}
 	return complete;
 }
@@ -340,7 +321,7 @@ const extra = new Map<KitCard, KitCard>();
 function chapter(
 	id: string,
 	goals: Brief[],
-	shape?: (base: PathCard) => Pick<PathCard, 'sockets'> & Partial<Pick<PathCard, 'pads' | 'start' | 'moduleMs'>>,
+	shape?: (base: PathCard) => Pick<PathCard, 'sockets'> & Partial<Pick<PathCard, 'pads' | 'start' | 'openReturn'>>,
 ) {
 	const original = path.cards.filter((c) => c.id === id);
 	const group = goals.map(({ requests: schedule, ...goal }, i): KitCard => {
@@ -362,20 +343,18 @@ chapter(
 			title: 'The new nozzle',
 			promise: 'Save once · Return 2 copies · 80 ms each',
 			brief:
-				'Rae brings a nozzle to replace the fins. Wire the dock, Node.js and PostgreSQL. Return a save receipt and two copies of the new kit within 80 ms each.',
+				'A nozzle replaces the fins. Wire the dock, Node.js and PostgreSQL. Fit a Reply after the Call. Return a save receipt and two copies of the new kit within 80 ms each.',
 			lesson:
-				'A loaded tray changed the row. Two empty trays came back with clones. The save and the trip back to Rae are separate operations.',
+				'A loaded tray changed the row. Two empty trays came back with clones. Saving the kit and returning the receipt are separate operations.',
 		},
 	],
 	(base) => ({
 		sockets: [
 			base.sockets[0],
 			{ ...base.sockets[1], title: 'DB link' },
-			{ ...incoming, module: { input: 'loaded', sprites: [0, 1], parts: incoming.options } },
-			{ ...outgoing, module: { input: 'empty', sprites: [0, 2], parts: outgoing.options } },
-			{ ...base.sockets[2], module: { input: 'return', sprites: [3, 4], parts: base.sockets[2].options } },
 		],
-		start: [0, 0, 0, 0, 1],
+		openReturn: true,
+		start: [0, 0],
 	}),
 );
 const counterLease = { metric: 'budget', max: true, target: 14 } as const;
@@ -444,17 +423,21 @@ extra.set(overnight, {
 	...overnight,
 	title: 'The second host',
 	brief:
-		'Both hosts start with fins. A saves a nozzle. What will B send back? Run, then compare Last save and Delivery. Each trip has 70 ms. No lease cap.',
+		'Both Node.js platforms start with fins. A rolling deploy restarts Node.js 2 until 60 ms, so the first platform takes the save. Then Node.js restarts at 70 ms, so the load balancer sends the pickup to Node.js 2. What will it send back? Run, then compare Last save and Delivery. Each trip has 70 ms. No lease cap.',
 	lesson:
-		'A saved the nozzle in PostgreSQL. B could read the same row. Two local files that started alike had no way to share the edit.',
+		'The first platform saved the nozzle in PostgreSQL. The second could read the same row. Two local files that started alike had no way to share the edit.',
 	pads: [
 		overnight.pads[0],
-		{ kind: 'app', name: 'Node.js A' },
+		{ kind: 'app', name: 'Node.js', equipment: 'nodejs' as const },
 		overnight.pads[2],
-		{ kind: 'app', name: 'Node.js B', settingsFrom: 1 },
+		{ kind: 'app', name: 'Node.js 2', equipment: 'nodejs' as const, settingsFrom: 1 },
+		balancerPad,
 	],
-	fixed: { ...overnight.fixed, apps: 2 },
-	load: { ...overnight.load, double: 3 },
+	links: [[0, 4], [4, 1], [4, 3]],
+	fixed: { ...overnight.fixed, apps: 2, balanced: true, balancedFirst: true },
+	// A rolling deploy: Node.js 2 restarts during the save, then Node.js
+	// restarts after the save returns, before the pickup.
+	load: { ...overnight.load, double: 3, balancer: 4, outages: [{ host: 1, start: 0, end: 60 }, { host: 0, start: 70, end: 400 }] },
 	start: [1, 1],
 	check: [{ metric: 'good', target: 2 }],
 });
@@ -481,17 +464,17 @@ const [, edition] = chapter(
 			start: [0, 0, 1],
 			requests: samples,
 			brief:
-				'Rae saves a nozzle while six visitors ask for samples. They accept either kit. Serve every tray within 64 ms.',
+				'Save a nozzle while six visitors ask for samples. They accept either kit. Serve every tray within 64 ms.',
 			lesson:
-				'The replica served fins while the primary saved the nozzle. The last visitor got the new kit. Which would Rae see with her save receipt?',
+				'The replica served fins while the primary saved the nozzle. The last visitor got the new kit. Which version would a tray with a save receipt get?',
 		},
 		{
-			title: 'Rae checks her work',
+			title: 'Read after save',
 			requests: [...samples, { at: 101, key: 0, editor: true, expect: 2 }].sort((a, b) => a.at - b.at),
 			brief:
-				'Rae brings her save receipt at 101 ms. She needs the nozzle on that first read. Visitors still accept either kit. Keep every trip within 64 ms.',
+				'A tray with a save receipt arrives at 101 ms. It needs the nozzle on its first read. Visitors still accept either kit. Keep every trip within 64 ms.',
 			lesson:
-				'Rae’s receipt sent her to the primary while the replica still held fins. Step forward to see the last visitor receive a nozzle from the replica.',
+				'The receipt routed the read to the primary while the replica still held fins. Step forward to see the last visitor receive a nozzle from the replica.',
 		},
 	],
 	(base) => ({ sockets: [base.sockets[0], base.sockets[1], withReceipt] }),
@@ -502,12 +485,12 @@ extra.set(edition, packPath({
 	...edition,
 	title: 'Two at the gate',
 	promise: '8 kits · 64 ms each · 7 cr',
-	brief: 'Two pallets arrive together, twice. Rae needs her new nozzle. Visitors accept either kit. The replica is provided. Budget 3 for disk, 2 per 1× floor and 1 per waiting place. A 2× CPU doubles the floor price.',
+	brief: 'Two pallets arrive together, twice. The tray with a receipt needs the new nozzle. Visitors accept either kit. The replica is provided. Budget 3 for disk, 2 per 1× floor and 1 per waiting place. A 2× CPU doubles the floor price.',
 	lesson: 'A replica can split the reads only after Node.js accepts them. A waiting rack or a second floor admitted the pair. The save receipt still needed the primary.',
 	sockets: [
 		...edition.sockets,
 		{ ...mount(1, 'api', 'Floors', 'One request per floor. Copies share the same host.',
-			['1 floor', 1], ['2 floors', 2]), coreSizes: [1, 2], stackOnly: true, dial: true },
+			['1 floor', 1], ['2 floors', 2]), coreSizes: [1, 2], dial: true },
 		buffer,
 		{ ...mount(1, 'cpuSpeed', 'CPU speed', 'Faster processing per request. Disk and fiber time stay the same.',
 			['1× CPU', 1], ['2× CPU', 2]), cpuSpeed: true, dial: true },
@@ -557,13 +540,12 @@ chapter(
 			title: 'Two owners',
 			promise: '12 kits · 72 ms each',
 			brief:
-				'Eight saves, then four reads. Owner A takes every tray by default. A Filter marks stamps for B and a Router sends them there. Each trip has 72 ms.',
+				'Eight saves, then four reads. Owner A takes every tray by default. Give some stamps to B. The Call uses separate ownership rules for saves and reads. Each trip has 72 ms.',
 			lesson:
 				'Splitting ownership let both disks write in parallel. A lookup needed the same stamp rule as the write. Replication alone would leave one writer.',
 		},
 	],
 	(base) => ({
-		moduleMs: { forward: 2.5, filter: 2.5, router: 2.5 },
 		pads: base.pads.map((pad, i) => (i === 2 ? { ...pad, name: 'PostgreSQL A' } : pad)),
 		sockets: [
 			{
@@ -574,23 +556,8 @@ chapter(
 			},
 			sorter('writeToB', 'Loaded → B'),
 			sorter('readToB', 'Empty → B'),
-			routingModule('leftTool'),
-			routingModule('rightTool'),
-			{
-				...mount(
-					1,
-					'ownerLead',
-					'Local lead',
-					'Feed the Filter result into the Router.',
-					['Disconnected', 'open'],
-					['CPU 1 → 2', 'right'],
-					['CPU 2 → 1', 'left'],
-				),
-				patch: { from: 3, to: 4, reversible: true },
-				legacyPin: 1,
-			},
 		],
-		start: [0, 0, 0, 1, 0, 0],
+		start: [0, 0, 0],
 	}),
 );
 const [, revisit] = chapter('blog', [

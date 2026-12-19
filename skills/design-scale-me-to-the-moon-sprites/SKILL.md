@@ -5,7 +5,36 @@ description: Design, model, animate, bake, optimize and review Scale Me to the M
 
 # Scale Me to the Moon sprite direction
 
+## Top priority — shared entity identity
+
+Use the [same platform tiles](http://localhost:5173/gallery#deck-tile) and [fiber modem](http://localhost:5173/gallery#works-fiber) in every level. Draw the deck with `factory/deck-sprites.ts`, the public connection with `pallet/works/modem.ts` and its loading bed with `pallet/works/uplink.ts`. Reuse the [Node.js platform](http://localhost:5173/gallery#works-platform) and its modular sockets wherever the player programs a service. Size the camera for the arm and its two strands. Keep internal benches without public traffic internal.
+
+**Check the [Entity gallery](http://localhost:5173/gallery) and `app/src/lib/gallery/index.ts` before adding or changing any entity or sprite.** Inspect its variants, poses, source and existing use. Reuse the original. Register missing equipment alongside the change and verify the gallery and both live views. See `docs/game/entity-gallery.md`.
+
+Read the first directive in `AGENTS.md` on one entity, one visual identity and one simulation. Identify the physical entity before drawing it. Find the existing model and reuse its atlas, pose lookup, footprint, mount, ports, occlusion and depth on every floor. Extend that source when a state is missing. Never substitute artwork because a level, caption, viewport or cluster size changed. Compare a single unit and a crowded row in the actual game on desktop and phone. Keep the Node.js programming deck accessible as service copies multiply.
+
+Use the shared cable pulse painter for transmitted data. Keep parts and pallets on machines and belts. Trace the actual payload along the physical jacket with measured timing, including cutoffs and simultaneous departures. An address-only query carries no answer. The returning light and the delivered part must agree even if the copy is stale.
+
+
 Work from the game repository root. Read `AGENTS.md` and `tools/art/lunar/README.md`. Identify the requested surface. The Lunar Industrial study lives at `/preview/factory-art`, with full models at `/preview/factory-art/clockwork`. Check the actual consumers before changing release art. Keep an art study in the preview unless the request includes migration.
+
+## One set of sprites
+
+Use the desktop sprite set on every phone and tablet. Keep the same atlas, frame, pose, pivot, cable anchors and depth ordering for the same state. Never select a shorter machine, alternate moon or icon by viewport or device density. Zoom the world together on the shared physical pixel grid. At the one-pixel minimum reframe or reflow. Check the same pose and hit targets after resizing and rotating at fractional device density.
+
+## Grid scale and Node.js modules
+
+Keep the orthographic workshop axes. Align objects to the grid and orient their geometry along those axes, including pallets and parts. Rotate the whole model in world space to follow the route. Avoid camera-facing hardware. A pallet, packet box or part occupies half a tile along each axis. Its native contact diamond is 24×14 pixels at the current projection. Height may extend above it.
+
+A standard Node.js module fills one tile. An edge Call or SQL module fills a row of three tiles. Mount adjacent modules edge to edge. Model the belt, roller bed, actuator, controls and casing as a complete machine with its own mechanical action. Bake the stationary base and each independently moving part as separate sprites at the same pivot and orientation. Derive their visible pixels from the assembled 3D machine, including surfaces revealed during motion. Use a small visibility patch where two parts occlude one another. Never paste generic machinery onto a finished module. Keep the travelling payload separate.
+
+Sample all active requests at the same replay time. One Call can lower a new ticket while another rises on the middle table. Each belt and the Filter gate can move on its own. Use measured admission and release to decide which ticket owns each part. Check simultaneous movements against the complete model and scrub backward across pickup and release. Check a handoff in both directions, including the instant when the load is centered on the seam. See `tools/art/lunar/module-grid.js` and `grid-cargo.js`.
+
+## Show the shared rules in motion
+
+Follow “Every puzzle uses the same rules” in `AGENTS.md`. Drive every gameplay pose and handoff from the shared simulation’s measured events, state and clock. A waiting job stays queued until a worker takes it. A pending Pod occupies no host slot until the scheduler places it. Never use a scenario ID, goal number or expected solution to stage a pickup, outage, success or failure.
+
+If a visual needs an unrecorded transition, expose it once in the shared engine and render that evidence across all workloads. Check the same transition on another board or with unrelated inputs. Keep illustrative motion confined to clearly separate art previews.
 
 ## Start with the machine's job
 
@@ -14,6 +43,14 @@ Use RabbitMQ as the visual benchmark. Inspect its idle, intake and dispatch pose
 - Build compact industrial clockwork with restrained Art Deco geometry. Use the technology's identity to shape working parts where relevant. RabbitMQ has pneumatic ears and an interchangeable conveyor. PostgreSQL's elephant moves a record with its trunk. Node.js runs a carousel around a hexagonal spindle. Celery's C frame holds a stamp. SQLite's feather is the working pen. Leave generic infrastructure free of invented logos.
 - Choose a distinct, slightly muted enamel color related to the technology. Use cooler iron, pewter, nickel, ceramic, paper and timber for functional contrast. Reserve brighter colors for activity, tape and small status cues. Avoid uniform yellow, decorative brass rings, oversized controls, comical overhangs and glowing mechanical eyes.
 - Model original 3D geometry and materials in the offline Three.js workshop. Spend detail on the source, including moving internals. Texture maps can be procedural or generated when useful. Preserve forms, lighting and relief through reduction. Keep Three.js out of the game's runtime.
+
+### Give each building its real job
+
+Sketch two paths before modeling. Follow a request to the machine that answers it and back. Separately follow instructions that configure or schedule that machine. Give the two paths different contacts, hardware actions and timing. A Kubernetes controller can issue a Pod placement on an empty floor. During steady traffic the ready Pods can keep answering with the controller still. Never draw a customer packet passing through a scheduler, registry, DNS server or metrics collector just because it helped set up or observe the route. A DNS query, for instance, has its own trip and answer.
+
+Use a fixed crossing time for each logical link. A longer drawing covers more pixels between the same two timestamps. Sample the recorded departure and arrival. Stop interrupted packets at the fraction actually travelled.
+
+At game zoom, hide the inspector and follow the cables in both directions. Check a scale-up with no payload, a busy fleet with no placements and a failure where one path still works. Verify the observed actors against the shared trace. Fix a false stop in the route or replay before polishing the sprite.
 
 ### Make the packet path part of every building
 
@@ -47,7 +84,7 @@ Every layer shares one pixel size **and origin**, including scenery, stars, moon
 
 - Draw the actual input and output paths for each configuration. A source pickup, a choice between destinations, a broadcast and a merge have different motions. Clone can accept a tray and read saved stock while emitting only one result. Use independently registered fittings for changing selectors, feed jaws and contacts. Animate each from its own recorded event.
 - For vertical scaling, repeat the complete configuration and local connections. The player edits the top floor. Cap unused lower sockets, give each floor its own measured activity and dim the whole stack on a host outage. Test that the roof and braces clear a second simultaneous load on the floor below.
-- **Keep Node.js recognizable across campaigns.** Put CPUs on the shared Node.js deck, including preset workers. Give each active slot its own working chamber. Use `platform.ts` for mount positions, `platform-floor.ts` for the shared painter and `platform-art.ts` for the registered sprites. Compare the editable chain with the fixed bank in `core-floor.ts`. Reuse the same spindle, beds, inlet, outlet and tier spacing. When a new verb needs hardware, add a chamber to this family and check it beside the existing tools.
+- **Keep Node.js recognizable across campaigns.** Use the same modular deck open and closed. Compose additional rows or columns from the existing deck and sockets when the player resizes it. Share the registered castings from `pallet/works/grid-floor.ts` across the fixed service lane, editable hosts and Pod template. Use `game/resources/node-program.ts` for layouts and `module-grid.ts` for real contacts. A fixed handler in `service-grid.ts` shows its measured service span. Keep capacity and scheduling separate from the roof footprint.
 
 ## Ground contact and depth
 
@@ -55,14 +92,16 @@ Every layer shares one pixel size **and origin**, including scenery, stars, moon
 - **Let the upper storey cast shade.** Follow the actual underside of the upper deck across each column. Darken the machinery just under the overhang, gradually admitting light toward the exposed lower lip. Leave the editable roof fully lit. Preserve color differences between jobs. The Node.js example in `pallet/works/tier-shadow.ts` uses a cool tint between 37% and 5% opacity over one storey. The visible beds are around 20% darker than their partners above.
 - **Mask the receiver.** Compose the lower layer in a reusable native buffer. Apply the falloff with `source-atop` so open air, background tiles, fiber and neighboring buildings remain clear. Cache the mask by atlas or geometry. Avoid per-frame pixel reads, CSS shadows, full-screen gradients and blurred rectangles. A compact repeated rail can use one pre-shaded sheet, as in `factory/floor-conveyor.ts`. Preserve gate signals, queue contents and counters.
 - **Keep steel opaque when power fails.** Dim the assembled machine once. Reducing the opacity of each layer separately lets the rear cable show through solid metal and darkens the joints twice. In `pallet/works/processor.ts`, the crank and tray finish drawing over the rack before the tint is applied. Draw that result at full opacity and restore the caller’s settings. Compare Three platforms at 5,999 and 6,001 ms with a cable behind the stack. Check that the silhouette still hides the cable and the open gaps still show it. Repeat at maximum height with the crank extended.
-- **Check what the light teaches.** Compare the same area of a single, stacked, offline and active machine on desktop and phone. Follow a pallet at 1× on the lower floor. Inspect a gap between supports for dark halos, and check that the exposed edge is brighter than the recess. Recheck after a tier is removed. `tools/art/lunar/verify-cores.mjs` compares matching beds and the front rim on the live canvas.
+- **Check what the light teaches.** Compare the same area of a single, stacked, offline and active machine on desktop and phone. Follow a pallet at 1× on the lower floor. Inspect a gap between supports for dark halos, and check that the exposed edge is brighter than the recess. Recheck after a tier is removed. Compare matching beds and the front rim on the live canvas.
 
 ## Fit and registration
 
-- Keep a named attachment point for each socket, hinge and load handoff relative to its parent. Check which surface covers each overlap and which object receives a click through an opening. Record difficult cases in the [workshop world-space plan](../../docs/game/workshop-world-space.md) so they become repeatable depth tests.
+- Register foundations and moving parts through `WorkshopCamera`. Attach each part with `atOffset(parent, u, v, z)`. Use tiles for the deck axes and native art pixels for height. Supply `camera.sprites` with a stable ID, position, footprint and optional pivot. Its back-to-front order and snapped anchors should drive both paint and hit targets. Split interlocking surfaces into independent pieces or masks.
+
+- Keep a named attachment point for each socket, hinge and load handoff relative to its parent. Check which surface covers each overlap and which object receives a click through an opening. Record difficult cases in the [workshop world-space plan](../../docs/game/workshop-world-space.md) so another artist can reproduce the overlap.
 
 - Draw selection, hover, focus, removal and valid placement marks on the same native canvas as the machine. Use the floor's 24 by 14 projection and the mount or foundation origin. Draw the rear corners behind the housing and keep the front corners visible. On a stack, mark the editable roof or the exact observed worker. Use transparent hit targets. Reserve rectangular outlines for screen controls and pop-ups. Inspect a joint, an independent bay, an offline machine and a moved foundation at fractional desktop scale.
-- Use the role of the equipment to choose the foundation. Node.js and Celery are 4×4 platforms (192×112 native pixels). A dedicated Blender or FFmpeg task has a 2×2 base (96×56). Share the working head and native poses between the task and its mounted version. A combined encoder and archive needs room for both racks. Source the deck, jacks, ghost, label clearance, hit targets and corner marks from the same registered size in `workshop-deck.ts`. Confirm the physical wall and jack line up in a moved build as well as at home.
+- Use the role of the equipment to choose the foundation. Node.js starts at 4×4 (192×112 native pixels). Register its live footprint from the grid dimensions. Celery uses a 4×4 platform. A dedicated Blender or FFmpeg task has a 2×2 base (96×56). Share the working head and native poses between the task and its mounted version. A combined encoder and archive needs room for both racks. Source the deck, jacks, ghost, label clearance, hit targets and corner marks from the same registered size in `workshop-deck.ts`. Confirm the physical wall and jack line up in a moved build as well as at home.
 - Show CPU speed in the working stroke. Extra floors copy the whole installed tool set and accept parallel work on one host. Keep each lower tool visible under graduated shade. Leave the roof clear for edits and frame the maximum stack before starting play.
 - Size other foundations to the mechanism and its reserved floor space. Use a rectangular or stepped footprint when it makes the flow clearer. Leave clearance for lifts, queue rails, sockets and optional modules. Avoid a second apron and decorative orange dots. Model cable jackets, connectors and glass cores. Route a narrow traveling highlight through the projected core to a real socket.
 - Reuse the orthographic camera, lighting, materials and helpers in `tools/art/lunar/`. Helpers generally take (x, z, elevation) with Y up. One tile spans about 34 model units and projects to a 24×14 art-pixel step. The current 160×160 cells use origin (80, 110). Read `rise`, projected mount offsets and paths from the generated manifest. Change anchors at their 3D source in `infrastructure.js`.
@@ -73,14 +112,14 @@ Every layer shares one pixel size **and origin**, including scenery, stars, moon
 
 - Register each physical item in `app/src/lib/pallet/cargo-index.ts`. Review it at native size in `/preview/cargo`. Use the same sheet, painter, registration and runtime color masks for the game and the register. One silhouette per actual shape. A separate native size is appropriate for a genuinely smaller carrier that must fit another aperture.
 - A machine pose contains its hardware. Keep every moving item, including a waiting or ejected load, on its own layer between the housing and its lip. The machine supplies the mount and any occlusion mask. An empty idle machine must contain no printed cargo. Use an actual item on a temporary copy for clearance checks. Keep payload identity and revision through a wait, copy, handoff or rejection. A completed transformation can attach an independent marking to the same item.
-- Give every physical item the soft black edge from `tools/art/lunar/cargo-outline.mjs` before trimming the native sprite. Leave two art pixels of room. Use the item mask when its mount is visible. Preserve holes, separate key colors and the contact point. Do not tint the edge, count it as solid stock in clearance tests, apply it twice to a label, or blur the world canvas. Check both rim strengths in `node tools/art/lunar/verify-cargo.mjs` and inspect at one display pixel per art pixel. Include fully raised and folded or lowered positions.
+- Give every physical item the soft black edge from `tools/art/lunar/cargo-outline.mjs` before trimming the native sprite. Leave two art pixels of room. Use the item mask when its mount is visible. Preserve holes, separate key colors and the contact point. Do not tint the edge, count it as solid stock in clearance tests, apply it twice to a label, or blur the world canvas. Check both rim strengths on the floor and inspect at one display pixel per art pixel. Include fully raised and folded or lowered positions.
 - A corridor or group of connectors can carry up to six fibers per grid pitch. Keep the full single-fiber jacket on every lane, including bends and splits. Pack parallel runs on shared supports with a dark seam between the jackets. Use the same sprite sheet and programmatic tint on a single cable and in a bundle. Check the middle and both outer fibers at one and six strands in `/preview/fibers` and on a populated floor. Verify crossings at the installed lane positions, including a rear pulse under both edges of a wide bank. Keep the signal, break ends and impact at the same local depth as their own strand. A passive switch organizes leads without adding a simulated hop.
 
 ## Split a sprite where an object passes through it
 
 Trace the nearest visible surface at the inlet, work position, shared seam and outlet. If the load must cover the bed while passing behind a jaw or rim, bake separate registered sprites. Give the pieces the same camera, origin, crop, lighting and pose. Keep hidden geometry as a depth mask where it should occlude another layer. Split a moving arm again, or bake a pose-specific mask, if it crosses the load's plane during the stroke.
 
-For adjacent Node.js tools, paint both rear shells and beds, then the actual parcels in depth order, then the near lips and moving heads. Let adjoining housings touch or overlap at the seam. Continue a recessed graphite bed, transverse steel rollers and a thin nickel lift rim through the joint. Keep the roller spacing and rail width visually consistent across machines. Check that no strip of deck shows through a working pair. Preserve separate inlets for parallel workers. The outlet and the next inlet own one shared position. Draw the crossing parcel once. Keep the path inside each tool so its sockets meet by placement. Use fiber between buildings. See `tools/art/lunar/pallet-cutaway.js` and `app/src/lib/pallet/works/platform-floor.ts`.
+For adjacent Node.js tools, paint both rear shells and beds, then the actual parcels in depth order, then the near lips and moving heads. Let adjoining housings touch or overlap at the seam. Continue a recessed graphite bed, transverse steel rollers and a thin nickel lift rim through the joint. Keep the roller spacing and rail width visually consistent across machines. Check that no strip of deck shows through a working pair. Preserve separate inlets for parallel workers. The outlet and the next inlet own one shared position. Draw the crossing parcel once. Keep the path inside each tool so its sockets meet by placement. Use fiber between buildings. See `app/src/lib/pallet/works/grid-floor.ts` and `app/src/lib/pallet/works/grid-motion.ts`.
 
 Check two different failures separately.
 
@@ -98,7 +137,7 @@ Repeat with a second launch, a waiter already at the outlet and a rapid burst. K
 3. Repeat with overlapping work and a backlog. Freeze as the bottom tray moves out. The waiting tray above it must stay visible, then settle by the departing tray's thickness. Check the same load immediately before and after service begins. A tray already waiting on the surface should slide in from that spot. Test an idle neighbor, a busy neighbor and both floors of a stack.
 4. Scrub backward through each boundary and return to the same timestamp. Compare the machine crop pixel for pixel. Check 1× again after a pause and after resizing, including a phone at fractional device density. Reduced motion should hold one readable pose per occupied chamber.
 
-For Node.js run `node tools/art/lunar/bake-platform.mjs --verify` to sweep the cargo silhouette through the baked poses and `node tools/art/lunar/verify-mounts.mjs` to check physical pixels at the joint in the game. From `app`, run `npx vitest run src/lib/pallet/works/__tests__/chamber-lift.test.ts` to check arrival, depth order, exit and pickup during replay.
+For Node.js run `node tools/art/lunar/bake-platform.mjs --verify` to sweep the cargo silhouette through the baked poses. Run `npm test` from `app/` to check projection and ordering. Watch arrival, occlusion, exit and pickup on the actual deck and check physical pixels at the joint after resizing.
 
 ## Animate on a common 30 fps timeline
 
@@ -106,9 +145,9 @@ Use `app/src/lib/ui/animation-rate.json` for the game and recorder rate. Sample 
 
 For a free-running mechanism, use whole frame holds. A 24-pose lift runs for 800 ms. Its six body poses each span four lift poses. Ordinary six-pose work and idle loops use three and twelve frames per pose respectively. See `factory/machine-cycle.ts` and `factory/floor-motion.ts`. A stroke tied to an actual job follows the measured start and end. Preserve a wait at the correct pickup pose. At reduced motion, keep the signal and suppress the travel.
 
-Count visible changes in a cropped working chamber as well as browser paints. A six-pose stroke stretched over a second can hold each picture for five frames. Sample projected travel from measured service progress and move the tooling and cargo together. At a socket, crop the lowered portion against the lip. For a press that feeds another stroke, preserve the seated intermediate through the handoff. Run `node tools/art/lunar/verify-assembly.mjs` to catch frozen poses, including after resume.
+Count visible changes in a cropped working chamber as well as browser paints. A six-pose stroke stretched over a second can hold each picture for five frames. Sample projected travel from measured service progress and move the tooling and cargo together. At a socket, crop the lowered portion against the lip. For a press that feeds another stroke, preserve the seated intermediate through the handoff. Watch for frozen poses, including after resume.
 
-Check `node tools/art/lunar/verify-animation.mjs` at 1× with the game running. It compares actual floor draws, the packet view and the playhead on desktop and phone, then checks pause and resume. Capture new examples with the shared recorder rate. Check that the video advances one frame per sample across cuts.
+At 1× compare actual floor draws, the packet view and the playhead on desktop and phone. Check pause and resume. Capture new examples with the shared recorder rate. Check that the video advances one frame per sample across cuts.
 
 ## Give every building three readable states
 
@@ -170,7 +209,7 @@ Start with the load and the point that stops it. Let a loaded lift gather speed,
 
 ## Review before delivery
 
-1. From `tools/art/lunar` use `npm ci` and `npx playwright install chromium --only-shell` if needed. Run `npm run bake` after source changes and `npm run verify` to check exported assets. From `app` run relevant Vitest tests, `npm run check` and the production build for integration changes.
+1. From `tools/art/lunar` use `npm ci` and `npx playwright install chromium --only-shell` if needed. Run `npm run bake` after source changes and `npm run verify` to check exported assets. From `app` run `npm test`, `npm run check` and the production build for integration changes.
 2. Exercise each configuration through idle, repeated work, overload escalation and recovery. Change load mid-transfer. Check joins, extreme sizes, simultaneous actions and each payload path, including an urgent crate between two routine crates when a worker becomes free. Verify pause, replay and reduced motion.
 3. Compare a high-resolution still with Raw, Flat and Dither on the board. With labels off at normal and far zoom, distinguish all three states even with effects hidden. Restore effects and overload several neighbors together. Check that plumes originate at the right openings, clear on recovery and leave machines, packets and connections readable.
 4. Capture desktop and phone screenshots in motion, after resize and at fractional DPR. Inspect a physical-pixel crop across a seam. Edges on each axis should share one residue modulo the physical art-pixel width. Check for jitter, holes, clipping, mismatched pixels, overlapping neighbors and color leaking outside masks.

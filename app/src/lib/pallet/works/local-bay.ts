@@ -7,9 +7,9 @@ export interface LocalBay extends NonNullable<Socket['local']> {
 }
 
 export function attachment<T extends Socket>(
-	socket: T, host: number, machine: LocalBay['machine'], value: 0 | 1 = 1,
+	socket: T, host: number, machine: LocalBay['machine'], value: 0 | 1 = 1, handoff?: LocalBay['handoff'],
 ): T {
-	return { ...socket, local: { host, machine, value } };
+	return { ...socket, local: { host, machine, value, handoff } };
 }
 
 // A second host runs the same code but owns a different file and CPU.

@@ -1,6 +1,7 @@
 // Render actual campaign replays on the shared art grid. Seek the existing
 // playhead for a deterministic camera cut. No synthetic machine events.
 import { chromium } from 'playwright';
+import { recordingLayouts } from './recording-layouts.mjs';
 import { site } from './campaign-site.mjs';
 import { fps } from './capture-rate.mjs';
 import { spawn } from 'node:child_process';
@@ -15,10 +16,9 @@ try {
 	await page.goto(site + '/campaign', {
 		waitUntil: 'networkidle',
 	});
-	const cuts = await page.evaluate(async () => {
+	const cuts = await page.evaluate(async (layouts) => {
 		const dir = '/src/lib/pallet/works/';
-		const { campaign } = await import(dir + 'course.ts');
-		const { builds } = await import(dir + '__tests__/course-fixture.ts');
+		const { workshopBoards } = await import(dir + 'workshop-boards.ts');
 		const { Playback } = await import(dir + 'playback.ts');
 		const { board } = await import('/src/lib/pallet/scene.ts');
 		const { printFloor, worksArt } = await import(dir + 'floor.ts');
@@ -74,8 +74,8 @@ try {
 				'Two nozzle turns, one tank turn. Both presses share the queue.',
 			],
 		].map(([key, start, end, title, note]) => {
-			const shift = campaign.find((s) => s.key === 'kits/' + key);
-			const play = new Playback(shift, builds[key]);
+			const shift = workshopBoards.find((s) => s.key === 'kits/' + key);
+			const play = new Playback(shift, layouts[key]);
 			if (!play.passed) throw Error(key);
 			const field = document.createElement('canvas');
 			const coords =
@@ -120,7 +120,7 @@ try {
 			return screen.toDataURL().split(',')[1];
 		};
 		return frames.length;
-	});
+	}, recordingLayouts);
 	const encoder = spawn(
 		'ffmpeg',
 		[

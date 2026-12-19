@@ -28,8 +28,13 @@ function register(art: string, count: number) {
 		const motionUrl = dir + 'motion/' + model + '.png';
 		const readUrl =
 			name === 'postgresql' || name === 'sqlite' ? dir + 'motion/' + name + '-read' + suffix + '.png' : motionUrl;
-		const lift = name === 'celery' || name === 'nodejs' ? name : undefined;
-		return { art, model, lift, tier: index + 1, url: dir + model + '.png', motionUrl, readUrl, rise: index * pitch };
+		const platform = name === 'nodejs';
+		const lift = name === 'celery' ? name : undefined;
+		const vault = name === 'postgresql' || name === 'postgresql-replica'
+			? { replica: name === 'postgresql-replica', tier: index + 1 } : undefined;
+		// The vault's elephant reaches 128 px above the floor. Upgrades
+		// occupy side sockets and leave the roof and cable mounts fixed.
+		return { art, model, lift, vault, platform, tier: index + 1, url: dir + model + '.png', motionUrl, readUrl, rise: vault ? 42 : platform ? 0 : index * pitch };
 	});
 }
 

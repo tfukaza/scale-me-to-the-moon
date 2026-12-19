@@ -6,7 +6,7 @@ A playtest agent entered through Play campaign → Chapters → Senior → The l
 
 ## Try the two designs
 
-Open [The launch archive](http://localhost:5173/campaign?chapter=video-site&goal=1). Run the starter, raise Site A by one step, then Undo. Place Node.js B on a different foundation. Its dark housing stays unleased until you connect it to Crews. Both hosts can build a package locally. Each CPU changes only its own service time.
+Open [The launch archive](http://localhost:5173/campaign?chapter=video-site&goal=1). Run the starter, raise Site A by one step, then Undo. Place Node.js 2 on a different foundation. Its dark housing stays unleased until you connect it to Crews. Both hosts can build a package locally. Each CPU changes only its own service time.
 
 | Design | Blueprint p95 | Package p95 | Builds ready | Per hour | Result |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -27,4 +27,4 @@ In [Two power cuts](http://localhost:5173/campaign?chapter=video-site&goal=5), p
 
 ## Reproduce
 
-Run `node tools/art/lunar/verify-local.mjs sites` with the game server running. The browser suite also cuts power, demolishes the spare, undoes each edit, reloads and checks 1× pause and resume. The [service comparison](../../app/src/lib/pallet/works/__tests__/video-hosts.test.ts) checks seeds 7143 and 4919, including both launch loads, renamed labels, absent B and a B-only interruption. The [save test](../../app/src/lib/pallet/works/__tests__/progress.test.ts) restores the original six positions and all ten decisions before assigning the new foundation.
+In the browser, cut power, demolish the spare, undo each edit and reload. Check pause and resume at 1×. The service comparison checked seeds 7143 and 4919, including both launch loads, renamed labels, absent B and a B-only interruption. The save test restored the original six positions and all ten decisions before assigning the new foundation.

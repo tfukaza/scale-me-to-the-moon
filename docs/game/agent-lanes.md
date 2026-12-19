@@ -29,4 +29,4 @@ Buying the specialist leaves the slot idle until the queue sends it work. On Mon
 
 ## Verification
 
-The comparison used isolated campaign saves seeded from the reference builds. I changed the settings through the game, checked Targets, undid the fourth slot and reloaded the passing Monday build. At 1× pause held the replay still and resume advanced it. Returning to 130 ms produced a pixel-identical crop. The pickup lamps stayed clear of cable jacks at 1360×810 and after resizing to 950×700 at DPR 1.25. [Replay tests](../../app/src/lib/pallet/works/__tests__/staff-ai-lanes.test.ts) cover all 12 pool and routing combinations, including rewind and retries.
+The comparison used isolated campaign saves seeded from the reference builds. I changed the settings through the game, checked Targets, undid the fourth slot and reloaded the passing Monday build. At 1× pause held the replay still and resume advanced it. Returning to 130 ms produced a pixel-identical crop. The pickup lamps stayed clear of cable jacks at 1360×810 and after resizing to 950×700 at DPR 1.25. Replay tests cover all 12 pool and routing combinations, including rewind and retries.

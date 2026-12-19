@@ -1,6 +1,5 @@
 import type { SearchProgram } from '../../campaign/ai-workload';
-import { deckTiles } from './placement';
-import { toolAt, type Platform } from './platform';
+import { lookupRoof, type ServiceLane } from './service-lanes';
 import type { Mark, Socket } from './types';
 
 export interface AccessLayout {
@@ -10,19 +9,22 @@ export interface AccessLayout {
 	readonly chain?: 'filter' | 'clone';
 }
 
-/** The front inlet is served only by its adjoining tool. Separate bays
- * handle the saved and generated paths independently. */
-export function accessLayout(host: Platform, pins: readonly number[]): AccessLayout {
-	const [left, right, front] = deckTiles(host, pins).map((bay) =>
-		bay ? toolAt(bay, pins[bay.index]) : 'empty',
-	);
-	const rear = left === 'empty' ? right : left;
-	const chain = front !== 'empty' && (rear === 'filter' || rear === 'clone') ? rear : undefined;
+/** A link passes the result to a second processor. On separate paths a
+ * saved answer can return directly, before the access check. */
+export function accessLayout(sockets: readonly Socket[], pins: readonly number[]) {
+	const cpus = sockets.flatMap((s, i) => s.accessTools ? [s.accessTools[pins[i]]] : []);
+	const link = pins[sockets.findIndex(s => s.accessLink)];
+	const lanes: [ServiceLane, ServiceLane] = [
+		{ tool: cpus[0], output: link === 1 ? 'peer' : 'reply' },
+		{ tool: cpus[1], output: link === 2 ? 'peer' : 'reply' },
+	];
+	const roof = lookupRoof(lanes, 'cache');
+	const chain = roof.chain;
 	return {
-		filter: left === 'filter' || right === 'filter' || front === 'filter',
-		clone: left === 'clone' || right === 'clone' || front === 'clone',
+		filter: cpus.includes('filter'),
+		clone: cpus.includes('clone'),
 		checkHits: chain === 'filter',
-		chain,
+		chain, roof,
 	};
 }
 
@@ -63,7 +65,7 @@ export function accessProgram(layout: AccessLayout, costs: AccessCosts): SearchP
  * malformed and partial saves untouched for the normal validation path. */
 export function restoreAccess(sockets: readonly Socket[], saved: readonly number[]) {
 	const policy = sockets.findIndex((s) => s.accessPolicy);
-	const left = sockets.findIndex((s) => s.module?.input === 'access-cpu');
+	const left = sockets.findIndex((s) => s.accessTools);
 	if (policy < 0 || left < 0 || ![0, 1, 2].includes(saved[policy]) || ![0, 1].includes(saved[left]))
 		return saved;
 	const pins = [...saved];

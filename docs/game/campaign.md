@@ -1,5 +1,9 @@
 # Campaign workshops and scenarios
 
+For the current **Play campaign** path, see [One architecture per scenario](campaign-architecture.md). Its 20 scenarios share a physical installation within each story.
+
+## Earlier desk workshops
+
 **Play Tutorial** starts Your first web server. **Scenarios** includes New Grad, Junior, Senior and Staff. The [curriculum](curriculum.md) maps first introductions and later applications. See the [New Grad playthrough](campaign-playtest-report.md#new-grad-progression-review).
 
 Most scenarios carry the board forward. Order fulfillment, On call and Lost acknowledgement supply separate boards for their goals. Continue resumes unfinished work. Restart opens the first goal with fresh progress and preserves earlier scores.
@@ -25,23 +29,26 @@ Choose a difficulty tab in **Scenarios**. The standalone boards are temporarily 
 
 **Size the request path** delivers the same sixteen requests at different times, then qualifies a design under a 17-credit lease. **Shared render farm** keeps the same finals and previews and moves the artists’ review rush: after the finals (lend toward the short jobs), then during them (reserve capacity, because a busy node cannot lend).
 
-### Authoring
+## Authoring
 
-Add an experiment in `app/src/lib/campaign/catalog.ts`. The recipe supplies the stable goal ID, tier, controls, default settings, duration, timed actions, and measurable targets. The ID is also the progress key. Put the goal in its scenario and give it a starter installation. Add any new controls to the shared scenario profile. The simulation profile in `app/src/lib/campaign/installed-profiles.ts` binds those settings and the connected equipment to the model that runs the workload.
+Follow [Every puzzle uses the same rules](../../AGENTS.md#every-puzzle-uses-the-same-rules) for new content, revisions, balance work and mechanic fixes. Start at the [playable Campaign](../../app/src/lib/pallet/works/course.ts). A [scenario](campaign-architecture.md) gives the player one installation. Each goal changes the question asked of it.
 
-For a worked example, follow **Handle the newsletter rush**. Its definition in `workload-variants.ts` selects **Read surge** for grading. Its board binding reads the connected publishing store, layout, and index choice. The demand profiles in `blog-workloads.ts` control when reads and publishes arrive. The lesson measures installed examples against that same contract.
+1. Name the decision the player faces. List the existing operations, the input that changes and the measured promise. Try changing the workload or constraint before adding a mechanic.
+2. Declare the equipment, records, arrivals, incidents and targets in the profile. Use [bindBoard](../../app/src/lib/pallet/works/catalog.ts) to pass the operational profile, installed pins and seed to the application. Keep identity and story in the authoring layer.
+3. Compose [shared operations](simulation-engine.md#three-responsibilities-for-every-scenario). Add a missing rule once to the shared implementation and demonstrate a second use with unrelated data. Never introduce a goal-specific execution path, scoring exception or simulated result in the UI.
+4. Run `npm test` from `app/` for the shared frameworks. Play through the installation, carry the previous build forward and compare a plausible failure and a win on the same demand. Trace the customer consequence to the actual work. Keep example designs in playtest notes. Accept any build that meets the promises.
 
-When a goal needs a new mechanic, implement a model (`PlayableModel` in `app/src/lib/game/model-run.ts`) that owns its engine, state, commands, and measurements. For example, a new delayed write can wait in a `BrokerQueue` for a `WorkerSlots` slot and schedule its completion on the `Engine`, as the blog trial's database does. The storage component applies the write and records its acknowledgement. Register that model in a profile with typed inputs and clock settings, then use its metrics for targets. Explain the decision with a matched lesson and anchor its next action to a visible control, machine, or connection.
+For example, the first goal can ask a workshop to save a fin schematic. The next shift needs the latest revision immediately after a save. Schedule a read of the same key against the existing storage and replication rules. Grade the revision actually returned and the time it took. If the original build already works, it earns the win.
+
+### Earlier desk integration
+
+The earlier desk uses `app/src/lib/campaign/catalog.ts` for recipes and `installed-profiles.ts` for bindings. The same shared-engine rule applies. Interactive measurement and headless scoring use the same clock and operations. For example, the newsletter rush uses a demand profile for reads and publishes and resolves the connected store, layout and index from the installed board.
 
 Grade the customer promises directly. For a scheduling exercise, show each workload’s deadline result. For a capacity exercise, show service and spend together. List secondary effects in `observations` to compare them alongside the current and previous measurements. Increase `gradingVersion` when an older pass would certify a design that falls short of a revised promise. Use `measurementVersion` when the original pass is still valid and the new readout needs metrics absent from older attempts.
 
 A recipe can also reference a typed incident brief containing its own component graph. The graph supports named inputs and outputs, previous-tick feedback, seeded demand, incident timing and customer promises. **Photo wire** combines the public ingress and private storage graphs. A new device belongs in the simulation layer. Its metrics and commands can then be used in multiple recipes.
 
-A finite experiment hands its model each timed action before anything else at that moment, then asks the model to play the next interval on its own engine. Interactive measurement and headless scoring advance the same run. Open worlds supply their saved clock to the engine and retain their existing state formats.
-
-Run `npm test` in `app` after changing a recipe. Curriculum tests require a unique URL, a failing starter configuration and a passing design for each scenario. Supply a reference design in the test for large multi-control exercises.
-
-### Reviewing tutorials and workshops
+## Reviewing tutorials and workshops
 
 Assume a CS student or backend engineer who is new to the game. Explain the game's controls at the point of use. Spend the lesson on a decision that distinguishes two plausible designs. Follow the first publish through its acknowledgement and readback, then compare the work a query or data layout adds. A missing cable belongs in the wiring cue or failure diagnosis.
 
@@ -55,7 +62,7 @@ Assume a CS student or backend engineer who is new to the game. Explain the game
 
 Record scope and exclusions, the first unclear or trivial step, the matched measurements, and the reason for each design decision in the [campaign playtest report](campaign-playtest-report.md).
 
-### Redundancy boards
+## Redundancy boards
 
 Junior’s **App outages** chapter opens with **Lose an app server**. A read travels from the fiber through a load balancer and an app to storage, then returns along the installed cables. The first experiment compares one larger app with two separately connected apps. The final goal tests every eligible app outage under 120 reads per second and a $60/hour lease. The evidence names the first missed reader and shows the worst fault case first.
 

@@ -80,7 +80,7 @@ export class CacheStation implements Station {
 			const { fill, cable } = message;
 			this.keep(cache, fill.dataset, fill.key, fill.record, at, k);
 			const ack = k.path.transport.transfer(cable, at, message.deadline ?? Infinity, true);
-			if (ack !== null) k.schedule(ack, { kind: 'fillAck', cable, fill });
+			if (ack !== null) k.schedule(ack.due, { kind: 'fillAck', cable, fill, dropped: ack.dropped, droppedPacket: ack.packet });
 			return true;
 		}
 		if (message.kind !== 'evict' || !k.online(cache.id, at)) return false;

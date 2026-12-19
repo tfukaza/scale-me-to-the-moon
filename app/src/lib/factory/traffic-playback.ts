@@ -4,6 +4,8 @@ import type { QueueLine } from '../game/resources/broker';
 import { pitchMs, signalMs } from './lunar-transit';
 import { track } from './lunar-atlas.json';
 import { floorAspectRatio } from './isometric';
+import { animationFrameMs } from '../ui/animation-frames';
+import type { FabricPass } from './fabric-floor';
 
 /**
  * Plays back the simulation's traffic record on the shared playhead.
@@ -11,16 +13,22 @@ import { floorAspectRatio } from './isometric';
  * Stretch short crossings to a visible minimum and thin very busy cables
  * into a glow. These presentation choices leave simulation time untouched.
  */
-export interface PlaybackRoute {
-	readonly id: string;
+export interface CablePath {
 	readonly pts: readonly { readonly x: number; readonly y: number }[];
 	readonly length: number;
+	readonly panelPasses?: readonly FabricPass[];
+}
+export interface PlaybackRoute extends CablePath {
+	readonly id: string;
 	readonly down: boolean;
+	/** The WAN is a separate measured leg. A remote service leg lights its
+	 * receiving site's lead in the direction of the current transfer. */
+	readonly tails?: { outbound: CablePath; returning: CablePath };
 }
 export interface PlaybackNode {
 	readonly id: string;
 	readonly line?: QueueLine;
-	readonly sprite?: { readonly lift?: string };
+	readonly sprite?: { readonly lift?: string; readonly platform?: boolean };
 	readonly x: number;
 	readonly y: number;
 }
@@ -55,6 +63,7 @@ export interface SlotRow {
 }
 export type SlotState = 'empty' | 'service' | 'waiting' | 'serving';
 export type DotStyle = 'request' | 'reply' | 'waiting' | 'rejected' | 'background';
+export type FlashStyle = DotStyle | 'address';
 export interface StreakStyle {
 	readonly reply: boolean;
 	readonly lost: boolean;
@@ -63,10 +72,16 @@ export interface StreakStyle {
 	readonly alpha: number;
 }
 export interface TrafficPainter {
+	/** Dispatch or completed return at the caller's end of a physical lead. */
+	contact?(caller: string, reply: boolean): void;
 	/** Carries cargo on the equipment itself and follows the raised optical core. */
 	mounted?: boolean;
 	/** A short stretch of the glass core, including any bend the flash straddles. */
-	flash?(points: readonly { x: number; y: number }[], count: number, style: DotStyle): void;
+	flash?(points: readonly { x: number; y: number }[], count: number, style: FlashStyle, reply: boolean, path: CablePath): void;
+	/** A measured crossing can complete between display frames. Light its receiving contact. */
+	arrived?(path: CablePath, style: FlashStyle, reply: boolean): void;
+	/** A registered panel reached during the actual measured flight interval. */
+	passed?(panel: FabricPass): void;
 	pulse?(route: PlaybackRoute, progress: number, style: DotStyle): void;
 	/** A busy cable's glow through the first `count` points of `points`. The array is reused: copy to keep. */
 	streak(points: readonly { x: number; y: number }[], count: number, style: StreakStyle): void;
@@ -137,13 +152,15 @@ export class TrafficPlayback {
 		this.track(now, f.realNow ?? performance.now());
 		this.landing.clear();
 		if (!f.still) {
-			this.paintLegs(view, now, f.scale, painter, f.pulseDuration);
+			this.paintLegs(view, now, previous, f.scale, painter, f.pulseDuration);
 			if (!f.integrated && painter.flash) {
 				for (const node of f.nodes) {
 					const line = node.line;
 					if (!line?.intake) continue;
 					const route = this.open(line.intake.cable);
 					if (!route) continue;
+					if (line.lastAdmission > previous && line.lastAdmission <= now)
+						painter.contact?.(line.intake.from, false);
 					// Admissions have no timed leg. Flash the installed inlet in
 					// step with the elevator, without adding a packet to traffic.
 					for (let i = 0; i < Math.min(line.admissions, track.length); i++) {
@@ -199,30 +216,50 @@ export class TrafficPlayback {
 	}
 
 	/** The legs of the floor and of every floor mounted on it. */
-	private paintLegs(view: TrafficView, now: number, scale: number, painter: TrafficPainter, duration?: number) {
+	private paintLegs(view: TrafficView, now: number, previous: number, scale: number, painter: TrafficPainter, duration?: number) {
 		const stretch = duration ?? minCrossMs * this.rate, window = glowWindowMs * (this.rate || 1);
+		const measured = duration === 0;
 		this.freshness.clear();
 		this.crossed.clear();
 		this.crossedBack.clear();
 		this.flying.clear();
 		this.flyingBack.clear();
-		this.countLegs(view.legs, now, stretch, window);
-		if (view.mounted) for (const mounted of view.mounted) this.countLegs(mounted.legs, now, stretch, window);
+		this.countLegs(view.legs, now, stretch, window, previous, painter, measured);
+		if (view.mounted) for (const mounted of view.mounted) this.countLegs(mounted.legs, now, stretch, window, previous, painter, measured);
 		// The glow goes down first so the travelling dots sit on top of it.
-		if (!painter.pulse) {
+		if (!painter.pulse && !measured) {
 			this.glow(this.crossed, false, scale, painter);
 			this.glow(this.crossedBack, true, scale, painter);
 		}
-		this.drawLegs(view.legs, now, stretch, scale, painter);
-		if (view.mounted) for (const mounted of view.mounted) this.drawLegs(mounted.legs, now, stretch, scale, painter);
+		this.drawLegs(view.legs, now, stretch, scale, painter, measured);
+		if (view.mounted) for (const mounted of view.mounted) this.drawLegs(mounted.legs, now, stretch, scale, painter, measured);
 	}
 
 	/** Counts, per cable and direction, the legs in flight and those that crossed lately. */
-	private countLegs(legs: readonly TrafficLeg[], now: number, stretch: number, window: number) {
+	private countLegs(legs: readonly TrafficLeg[], now: number, stretch: number, window: number,
+		previous: number, painter: TrafficPainter, measured: boolean) {
 		const crossed = this.crossed, back = this.crossedBack, flying = this.flying, flyingBack = this.flyingBack;
+		const contactSince = Math.max(previous, now - 2 * animationFrameMs * Math.max(1, this.rate));
 		for (const leg of legs) {
-			if (leg.t0 > now || !this.open(leg.cable)) continue;
+			if (leg.t0 > now) continue;
+			const route = this.open(leg.cable);
+			if (!route) continue;
+			if (painter.contact) {
+				const at = leg.reply ? leg.t1 : leg.t0;
+				if (at > previous && at <= now && !(leg.reply && leg.lost)) painter.contact(leg.from, leg.reply);
+			}
 			if (now < leg.t0 + Math.max(leg.t1 - leg.t0, stretch)) bump(leg.reply ? flyingBack : flying, leg.cable);
+			if (measured) {
+				if (leg.t1 > contactSince && !leg.lost) {
+					const path = (leg.reply ? route.tails?.returning : route.tails?.outbound) ?? route;
+					if (leg.t1 <= now) painter.arrived?.(path, signalStyle(leg, true), leg.reply);
+					if (painter.passed && path.panelPasses) for (const panel of path.panelPasses) {
+						const reached = leg.t0 + (leg.t1 - leg.t0) * (leg.reply ? 1 - panel.fraction : panel.fraction);
+						if (reached > contactSince && reached <= now) painter.passed(panel);
+					}
+				}
+				continue;
+			}
 			if (leg.t1 > now - window) {
 				bump(leg.reply ? back : crossed, leg.cable);
 				const strength = Math.min(1, (1 - (now - leg.t1) / window) * 1.4);
@@ -231,7 +268,7 @@ export class TrafficPlayback {
 		}
 	}
 
-	private drawLegs(legs: readonly TrafficLeg[], now: number, stretch: number, scale: number, painter: TrafficPainter) {
+	private drawLegs(legs: readonly TrafficLeg[], now: number, stretch: number, scale: number, painter: TrafficPainter, measured: boolean) {
 		const flying = this.flying, flyingBack = this.flyingBack;
 		for (const leg of legs) {
 			if (leg.t0 > now) continue;
@@ -245,22 +282,23 @@ export class TrafficPlayback {
 			const share = (now - leg.t0) / shown;
 			const progress = leg.reply ? 1 - share : share;
 			const style = leg.lost ? 'rejected' : leg.kind === 'background' ? 'background' : leg.reply ? 'reply' : 'request';
+			const flight = (leg.reply ? route.tails?.returning : route.tails?.outbound) ?? route;
 			if (painter.pulse) painter.pulse(route, progress, style);
-			else if (painter.flash) this.flash(route, progress, leg.reply, style, painter);
+			else if (painter.flash) this.flash(flight, progress, leg.reply, signalStyle(leg, measured), painter);
 			else {
-				const at = route.length * progress;
-				if (!this.trace(route, at, at, lane(scale, leg.reply))) continue;
+				const at = flight.length * progress;
+				if (!this.trace(flight, at, at, lane(scale, leg.reply))) continue;
 				painter.dot(this.points[0].x, this.points[0].y, style);
 			}
 			if (shown > crossing) this.landing.set(leg.id, leg.t0 + shown);
 		}
 	}
 
-	private flash(route: PlaybackRoute, progress: number, reply: boolean, style: DotStyle, painter: TrafficPainter) {
+	private flash(route: CablePath, progress: number, reply: boolean, style: FlashStyle, painter: TrafficPainter) {
 		const core = painter.mounted ? raisedCable(route.pts) : route;
 		const at = core.length * progress;
 		const count = this.trace(core, Math.max(0, at - (reply ? 0 : 16)), Math.min(core.length, at + (reply ? 16 : 0)), 0);
-		if (count > 1) painter.flash?.(this.points, count, style);
+		if (count > 1) painter.flash?.(this.points, count, style, reply, route);
 	}
 
 	/** The cable's route when traffic can be drawn on it. */
@@ -275,7 +313,8 @@ export class TrafficPlayback {
 			const perSecond = count * 1000 / glowWindowMs;
 			const alpha = (0.23 + (glowAlpha - 0.23) * Math.min(1, perSecond / glowFull)) * (this.freshness.get(cable) ?? 0);
 			if (alpha < 0.02) continue;
-			const route = this.routes.get(cable)!;
+			const connection = this.routes.get(cable)!;
+			const route = (reply ? connection.tails?.returning : connection.tails?.outbound) ?? connection;
 			if (painter.flash) {
 				const pts = painter.mounted ? raisedCable(route.pts).pts : route.pts;
 				painter.streak(pts, pts.length, { reply, lost: false, kind: 'read', alpha });
@@ -339,7 +378,7 @@ export class TrafficPlayback {
 			const working = o.serving || (o.waiting || o.rejected ? 0 : Math.min(1, o.passed));
 			// A lift or carousel already carries the first parcel. Keep every
 			// other occupied slot and every rejected packet visible.
-			const serving = node.sprite?.lift ? Math.max(0, working - 1) : working;
+			const serving = node.sprite?.lift || node.sprite?.platform ? Math.max(0, working - 1) : working;
 			const total = serving + o.waiting + o.rejected;
 			const shown = Math.min(total, dotsPerMachine);
 			const left = node.x - ((shown - 1) * step) / 2, y = node.y + 34;
@@ -414,6 +453,13 @@ export class TrafficPlayback {
 		}
 		return o;
 	}
+}
+
+function signalStyle(leg: TrafficLeg, measured: boolean): FlashStyle {
+	if (leg.lost) return 'rejected';
+	if (leg.kind === 'background') return 'background';
+	if (leg.reply) return 'reply';
+	return measured && leg.kind === 'read' ? 'address' : 'request';
 }
 
 function bump(counts: Map<string, number>, key: string) {

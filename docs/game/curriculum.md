@@ -2,7 +2,15 @@
 
 See the [system design coverage audit](system-design-coverage.md) for gaps and proposed additions.
 
-Use the live order in [chapters.ts](../../app/src/lib/campaign/chapters.ts) plus Your first web server, which the New Grad desk adds at the front. Hidden scenarios cannot be prerequisites. A difficulty contains scenarios, each scenario has goals, and each goal has measurable targets.
+Use the [rocket Campaign map](campaign-architecture.md) and [course registry](../../app/src/lib/pallet/works/course.ts) for the playable progression. Each scenario owns one installation across four to six goals. Check the previous build against every new requirement. Keep the customer’s order visible from the initial request to the final consequence.
+
+The first Campaign opens [Rae’s Node.js roof](node-platforms.md#programming-the-roof). Follow a save and two pickups before introducing the second counter. Keep the installed program for the shared-storage, disk-capacity and connection-limit follow-ups. The Tutorial still teaches guided construction independently.
+
+In [The blueprint depot](node-platforms.md#one-package-per-row), use one table for five shifts. A short list can be wrong, a correct list can arrive late, and an index can hold up the next save. Let players see which happened by following a returned row.
+
+The first 36 goals teach the belt program. In the later installations put the decision at the equipment that owns it. Slide a hash boundary between disks. Fit Pod stamps against host slots. Patch a route to a queue, watch the worker take the ticket, and compare a signed reply across both legs of a WAN cable. A camera change should keep the same instant on the clock. The [conversion record](roof-conversion.md) links the playtests.
+
+The earlier desk inventory below uses [chapters.ts](../../app/src/lib/campaign/chapters.ts) plus Your first web server. Treat its boards as source material. A hidden scenario cannot be a prerequisite.
 
 ## How much freedom to give
 
@@ -88,6 +96,10 @@ Worker recovery and the introductory bid race remain internal fixtures. Old link
 
 Senior integrates estimates, traffic shifts, failures and cost on one growing board. [Make a video site](senior-capstones.md) is the current six-goal example. Stay online remains hidden. Aim for independent end-to-end designs from requirements and a near-empty board at Staff.
 
+[The spare nozzle](scripts/nozzle-reservations.md) combines a local stock transaction, durable worker handoff, and idempotent refunds at a separate settlement service. Its four shifts follow the same paid reservations through a write abort, a restart, and seeded loss in both directions.
+
+Follow [Scaling and uptime](scaling.md) from a single late request to a regional bottleneck and a 64-host launch. Keep early equipment small enough to follow one order. Make later promises depend on what happens across a sustained wave, including recovery.
+
 ### Regional infrastructure campaigns
 
 [Regional clusters](regional-clusters.md) follow the earlier wired scenarios within each tier. Each goal supplies an editable design. The same customer demand plays again after every change.
@@ -116,19 +128,22 @@ Senior integrates estimates, traffic shifts, failures and cost on one growing bo
 
 ## Authoring checks
 
+Use [the same rules for every puzzle](../../AGENTS.md#every-puzzle-uses-the-same-rules). Name the existing operations each follow-up combines and the pressure that changes. Increase difficulty through interacting constraints. If a missing rule is essential, implement it in the shared engine and demonstrate its use under unrelated demand.
+
 Read each goal in play order, including the first failed result, its coaching, the next prompt and the closing recap. Give each explanation one home. A worked example should apply the concept, the board cue should point to the next action, and the recap should draw out a consequence. Keep essential targets and direct-entry context. Move optional background to Review lesson when it would otherwise repeat an earlier step.
 
-Keep the difficulty consistent across the menu, routes, installed mission and available equipment. Give each wired scenario one Build menu and one set of inspector controls for all its goals. A setting may depend on the selected machine, its connections or another setting. Keep earlier choices visible and editable when the workload changes. A goal can still supply a separate starter board and its own targets. Use the shared engine and scenario profiles. Test the actual editor, a passing alternative, a failed attempt and a restart. Check both seeds in the campaign golden tests. See [the playtest checklist](campaign.md#reviewing-tutorials-and-workshops).
+Keep the difficulty consistent across the menu, routes, installed mission and available equipment. Give each wired scenario one Build menu and one set of inspector controls for all its goals. A setting may depend on the selected machine, its connections or another setting. Keep earlier choices visible and editable when the workload changes. Carry the installation forward and declare each goal’s promises. A cold start can use a prepared position. Test the actual editor, a passing alternative, a failed attempt and a restart. Compare outcomes under matched seeds and record them in playtest notes. See [the playtest checklist](campaign.md#reviewing-tutorials-and-workshops).
 
 ## Staff AI interviews
 
-Choose any Campaign independently. Public fiber and Node.js are wired for the first goal. Each goal carries the design forward. A direct visit with no saved board supplies the previous reference design. The optional experiment varies one setting on a prepared board. Players discover the rest by inspecting individual requests and comparing outcomes. The platform has four goals with 12 to 15 runs over 18 simulated seconds. The other interviews use twelve cases in twelve seconds. All model behavior and rates are fictional.
+Choose any Campaign independently. Public fiber and Node.js are wired for the first goal. Each goal carries the design forward. A direct visit with no saved board supplies the previous reference design. The optional experiment varies one setting on a prepared board. Players discover the rest by inspecting individual requests and comparing outcomes. The platform has four goals with 12 to 15 runs over 18 simulated seconds. The knowledge assistant and inference platform use twelve cases in twelve seconds. The returns desk carries four proposals through six seconds per goal. All model behavior and rates are fictional.
 
 | Campaign | Opening decision | Follow-up | Evidence |
 | --- | --- | --- | --- |
 | Build an AI agent platform | Route support and review work within a shared token and lease budget | Expose a status API, protect support during a surge and resume after two worker failures | POST latency, GET volume, completion visibility, retries, lost runs and repeated checks |
 | Enterprise knowledge assistant | Combine indexed retrieval with cached answers | Recheck access and policy versions | Token use, stale citations, latency and exposure |
-| LLM inference platform | Balance batch delay and worker capacity | Absorb longer prompts with one GPU unavailable | Chat first token, completed summaries, utilization and lease |
+| LLM inference platform | Balance batch delay and worker capacity | Absorb longer summaries with one slot unavailable | Chat first token, completed summaries, utilization and lease |
+| [The returns desk](scripts/returns-desk.md) | Protect edited proposals during human review and keep workers available | Recover a lost payment reply, retrieve a current policy and coordinate two specialist agents | Receipts, unauthorized and duplicate payments, citation versions, retrieval tokens and specialist timings |
 
 After Continue, practice aloud before opening the reference design. On a miss, use Explain result to open the optional review. The self-review covers API contracts, sizing, evaluation and alternatives. The measured score only covers simulated outcomes. See the [scenario scripts](scripts/) for sources.
 

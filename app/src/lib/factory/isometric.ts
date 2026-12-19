@@ -2,14 +2,18 @@ import { computeSimplePath, type Point } from '$lib/game/polyline';
 import { cableClearance, pointInside, routeAround, segmentCrosses, type Footprint } from './cable-router';
 
 import { tileCenter, tileSize, machineRadius, footprintRadius, extensionLength, type Board, type Machine, type RimPort, type deckBounds } from './topology';
+import { fiberPitchLimit } from '../pallet/works/cable-key';
+import { planFibers } from '../pallet/works/fiber-bundles';
+import { socketRise } from './floor-cable';
+import { deckTile } from './deck-grid';
 
 // Each floor tile advances exactly 24 by 14 native pixels on either axis.
-const horizontal = 24 / tileSize;
-const vertical = 14 / tileSize;
+const horizontal = deckTile.x / tileSize;
+const vertical = deckTile.y / tileSize;
 export const floorAspectRatio = vertical / horizontal;
 export const rimSides = ['right', 'bottom', 'left', 'top'] as const;
-export function rimPoint(center: Point, radius: number, port: RimPort): Point {
-	const t = Math.max(-radius, Math.min(radius, port.offset));
+export function rimPoint(center: Point, radius: number, port: RimPort, wallHalfLength = radius): Point {
+	const t = Math.max(-wallHalfLength, Math.min(wallHalfLength, port.offset));
 	switch (port.side) {
 		case 'right': return { x: center.x + radius, y: center.y + t };
 		case 'left': return { x: center.x - radius, y: center.y + t };
@@ -18,21 +22,24 @@ export function rimPoint(center: Point, radius: number, port: RimPort): Point {
 	}
 }
 
-export function pickRim(center: Point, radius: number, pointer: Point, side?: RimPort['side']): RimPort {
+export function pickRim(center: Point, radius: number, pointer: Point, side?: RimPort['side'], halfHeight = radius): RimPort {
 	const dx = pointer.x - center.x, dy = pointer.y - center.y;
-	side ??= Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'right' : 'left') : (dy >= 0 ? 'bottom' : 'top');
+	side ??= Math.abs(dx) / radius >= Math.abs(dy) / halfHeight ? (dx >= 0 ? 'right' : 'left') : (dy >= 0 ? 'bottom' : 'top');
 	const t = side === 'right' || side === 'left' ? dy : dx;
 	const step = tileSize / 4;
-	return { side, offset: Math.max(step - radius, Math.min(radius - step, Math.round(t / step) * step)) };
+	const reach = side === 'right' || side === 'left' ? halfHeight : radius;
+	return { side, offset: Math.max(step - reach, Math.min(reach - step, Math.round(t / step) * step)) };
 }
 
 // Local projected edge for both the pixel stroke and its pointer target.
-export function rimEdge(radius: number, side: RimPort['side']) {
+export function rimEdge(radius: number, side: RimPort['side'], halfHeight = radius) {
+	const verticalWall = side === 'right' || side === 'left';
+	const depth = verticalWall ? radius : halfHeight, reach = verticalWall ? halfHeight : radius;
 	const end = (offset: number) => {
-		const p = rimPoint({ x: 0, y: 0 }, radius, { side, offset });
+		const p = rimPoint({ x: 0, y: 0 }, depth, { side, offset }, reach);
 		return { x: (p.x - p.y) * horizontal, y: (p.x + p.y) * vertical };
 	};
-	return [end(-radius), end(radius)] as const;
+	return [end(-reach), end(reach)] as const;
 }
 const origin = { x: 314, y: 92 };
 const cableSpacing = 14;
@@ -75,23 +82,18 @@ export function boardPoint(client: Point, bounds: Point, scale: number): Point {
 	return unproject({ x: (client.x - bounds.x) / scale, y: (client.y - bounds.y) / scale });
 }
 
-export function clampPlacement(p: Point, bounds: ReturnType<typeof deckBounds>): Point {
+export function clampPlacement(p: Point, bounds: ReturnType<typeof deckBounds>, margin = machineRadius): Point {
 	// Clamp tile indices, so positions at the rim stay on whole cells too.
-	const margin = machineRadius;
 	return {
-		x: Math.max(bounds.x + margin, Math.min(tileCenter(bounds.x + bounds.width - margin, bounds.x), tileCenter(p.x, bounds.x))),
-		y: Math.max(bounds.y + margin, Math.min(tileCenter(bounds.y + bounds.height - margin, bounds.y), tileCenter(p.y, bounds.y))),
+		x: Math.max(bounds.x + margin, Math.min(tileCenter(bounds.x + bounds.width - margin, bounds.x, margin), tileCenter(p.x, bounds.x, margin))),
+		y: Math.max(bounds.y + margin, Math.min(tileCenter(bounds.y + bounds.height - margin, bounds.y, margin), tileCenter(p.y, bounds.y, margin))),
 	};
 }
 
-export function deckPlacement(p: Point, bounds: ReturnType<typeof deckBounds>): Point | null {
+export function deckPlacement(p: Point, bounds: ReturnType<typeof deckBounds>, margin = machineRadius): Point | null {
 	if (p.x < 0 || p.x > bounds.width + extensionLength || p.y < bounds.y || p.y > bounds.y + bounds.height) return null;
-	if (p.x <= bounds.width) return clampPlacement(p, bounds);
-	return clampPlacement({ ...p, x: Math.max(p.x, bounds.width + tileSize) }, { ...bounds, width: bounds.width + extensionLength });
-}
-
-function cableSide(a: Point, b: Point) {
-	return (a.x === b.x ? b.y >= a.y : b.x > a.x) ? 1 : -1;
+	if (p.x <= bounds.width) return clampPlacement(p, bounds, margin);
+	return clampPlacement({ ...p, x: Math.max(p.x, bounds.width + tileSize) }, { ...bounds, width: bounds.width + extensionLength }, margin);
 }
 
 // The socket is flush with the vertical wall. Its height is applied only
@@ -113,11 +115,7 @@ export function footprintOf(node: CableNode): Footprint {
 function exitPoint(node: CableNode, port: RimPort, extra = cableClearance) {
 	const radius = socketRadius(node, port.side) + extra;
 	// An offset on the long wall can be larger than the depth of the pad.
-	if (!node.span) return rimPoint(node, radius, port);
-	const { side, offset } = port;
-	return side === 'left' || side === 'right'
-		? { x: node.x + (side === 'left' ? -radius : radius), y: node.y + offset }
-		: { x: node.x + offset, y: node.y + (side === 'top' ? -radius : radius) };
+	return rimPoint(node, radius, port, socketRadius(node, port.side === 'left' || port.side === 'right' ? 'bottom' : 'right'));
 }
 
 // The compact fiber head has one jack, facing the deck.
@@ -210,10 +208,13 @@ export function cablePorts(links: Board['links'], nodes: ReadonlyMap<string, Cab
 	return ports;
 }
 
-type CableSegment = { lane: number; start: number; end: number; id: string };
+type CableSegment = { lane: number; start: number; end: number; id: string; width: number };
 type Tracks = Map<number, CableSegment[]>;
+export type CableWalls = readonly [source: RimPort['side'], destination: RimPort['side']];
 
-export function cablePaths(links: Board['links'], nodes: ReadonlyMap<string, CableNode>, deck: ReturnType<typeof deckBounds>) {
+export function cablePaths(links: Board['links'], nodes: ReadonlyMap<string, CableNode>, deck: ReturnType<typeof deckBounds>,
+	wide?: ReadonlySet<string>, walls?: Map<string, CableWalls>,
+) {
 	const ports = cablePorts(links, nodes, deck);
 	const footprints = new Map(Array.from(nodes.values(), node => [node.id, footprintOf(node)] as const));
 	const boxes = [...footprints.values()];
@@ -221,39 +222,44 @@ export function cablePaths(links: Board['links'], nodes: ReadonlyMap<string, Cab
 	const rows: Tracks = new Map();
 	const columns: Tracks = new Map();
 
-	// Perpendicular crossings are fine. Keep parallel strokes on separate tracks.
-	function checkSegment(a: Point, b: Point, id: string, reserve = false) {
-		if (a.x === b.x && a.y === b.y) return true;
+	// Crossings are independent. Bundled floors can reuse the exact run up to
+	// its lane capacity and let the sprite planner space the physical jackets.
+	function laneCount(a: Point, b: Point, id: string, reserve = false) {
+		if (a.x === b.x && a.y === b.y) return 0;
 		const horizontal = a.y === b.y;
 		const tracks = horizontal ? rows : columns;
 		const lane = horizontal ? a.y : a.x;
 		const start = horizontal ? Math.min(a.x, b.x) : Math.min(a.y, b.y);
 		const end = horizontal ? Math.max(a.x, b.x) : Math.max(a.y, b.y);
 		const bucket = Math.floor(lane / cableSpacing);
+		const width = wide?.has(id) ? 2 : 1;
 		if (reserve) {
 			let segments = tracks.get(bucket);
 			if (!segments) tracks.set(bucket, segments = []);
-			segments.push({ lane, start, end, id });
-			return true;
+			segments.push({ lane, start, end, id, width });
+			return 0;
 		}
-		for (let i = bucket - 1; i <= bucket + 1; i++) {
-			if (tracks.get(i)?.some(segment => segment.id !== id &&
-				Math.abs(segment.lane - lane) < cableSpacing - 0.001 && segment.start < end && start < segment.end)) return false;
+		let shared = 0;
+		for (let i = bucket - 1; i <= bucket + 1; i++) for (const segment of tracks.get(i) ?? []) {
+			if (segment.id === id || segment.start >= end || start >= segment.end) continue;
+			const distance = Math.abs(segment.lane - lane);
+			if (distance >= cableSpacing - 0.001) continue;
+			shared += segment.width;
+			if (distance > 0.001 || shared + width > fiberPitchLimit) return Infinity;
 		}
-		return true;
+		return shared;
 	}
 	const wires = links.flatMap(([from, to]) => {
 		const a = nodes.get(from), b = nodes.get(to);
 		if (!a || !b) return [];
 		const id = from + '>' + to;
-		const sign = cableSide(a, b);
 		const source = ports.get(id + ':out')!;
 		const destination = ports.get(id + ':in')!;
 		const start = exitPoint(a, source, 0);
 		const end = exitPoint(b, destination, 0);
-		checkSegment(start, exitPoint(a, source, leadLength), id, true);
-		checkSegment(end, exitPoint(b, destination, leadLength), id, true);
-		return [{ a, b, start, end, sign, id, source, destination }];
+		laneCount(start, exitPoint(a, source, leadLength), id, true);
+		laneCount(end, exitPoint(b, destination, leadLength), id, true);
+		return [{ a, b, start, end, id, source, destination }];
 	});
 
 	// Does the run pass under a machine? Each end may only touch its own machine on the way out.
@@ -273,65 +279,35 @@ export function cablePaths(links: Board['links'], nodes: ReadonlyMap<string, Cab
 		return false;
 	}
 
-	function route({ a, b, start, end, sign, id, source, destination }: (typeof wires)[number]) {
+	function route({ a, b, start, end, id, source, destination }: (typeof wires)[number]) {
 		const preferred = computeSimplePath(start, source.side, end, destination.side);
 		const from = footprints.get(a.id)!, to = footprints.get(b.id)!;
-		const separate = (points: Point[]) => points.every((point, i) => i === 0 || checkSegment(points[i - 1], point, id));
+		const separate = (points: Point[]) => points.every((point, i) => i === 0 || Number.isFinite(laneCount(points[i - 1], point, id)));
 		const clear = (points: Point[]) => separate(points) && !buried(points, from, to);
 		const around = () => {
 			const exit = exitPoint(a, source), entry = exitPoint(b, destination);
 			const detour = routeAround(exit, source.side, entry, destination.side, boxes, {
 				bounds: area, originX: deck.x, originY: deck.y, pitch: tileSize / 2,
-				congested: (m, n) => !checkSegment(m, n, id),
+				congested: (m, n) => {
+					const count = laneCount(m, n, id);
+					return count === 0 ? 0.5 : count === Infinity ? 40 : 0;
+				},
 			});
 			return detour ? tidy([start, ...detour, end]) : preferred;
 		};
 		if (clear(preferred)) return preferred;
-		if (source.side !== (sign > 0 ? 'right' : 'left') || destination.side !== (sign > 0 ? 'left' : 'right'))
-			return buried(preferred, from, to) ? around() : preferred;
-
-		const midX = (start.x + end.x) / 2;
-		const midY = (start.y + end.y) / 2;
-		const gap = sign * (end.x - start.x);
-		const reach = (gap - cableSpacing) / 2;
-		const lead = Math.min(leadLength, Math.max(8, reach));
-		for (let step = cableSpacing; start.y !== end.y && step <= gap / 2 - lead; step += cableSpacing) {
-			for (const x of [midX - step, midX + step]) {
-				const bend = [start, { x, y: start.y }, { x, y: end.y }, end];
-				if (clear(bend)) return bend;
-			}
-		}
-
-		// A second bend lets straight cables and short runs use a different row as well.
-		function bendColumn(port: Point, direction: number, y: number) {
-			const limit = reach >= lead ? reach : Infinity;
-			for (let run = lead; run <= limit; run += cableSpacing) {
-				const x = port.x + direction * run;
-				if (x < deck.x || x > deck.x + deck.width) break;
-				const corner = { x, y: port.y };
-				if (!checkSegment(port, corner, id)) break;
-				if (checkSegment(corner, { x, y }, id)) return x;
-			}
-		}
-		for (let step = 0; step <= deck.height; step += cableSpacing) {
-			for (const y of (step === 0 ? [midY] : [midY - step, midY + step])) {
-				if (y < deck.y || y > deck.y + deck.height ||
-					Math.abs(y - start.y) < cableSpacing || Math.abs(y - end.y) < cableSpacing) continue;
-				const a = bendColumn(start, sign, y);
-				const b = bendColumn(end, -sign, y);
-				if (a === undefined || b === undefined || Math.abs(a - b) < cableSpacing) continue;
-				const bend = [start, { x: a, y: start.y }, { x: a, y }, { x: b, y }, { x: b, y: end.y }, end];
-				if (checkSegment({ x: a, y }, { x: b, y }, id) && !buried(bend, from, to)) return bend;
-			}
-		}
-		return buried(preferred, from, to) ? around() : preferred;
+		return around();
 	}
 
-	const paths = new Map<string, Point[]>();
+	const routes: Point[][] = [];
+	const ids: string[] = [];
 	for (const wire of wires) {
+		walls?.set(wire.id, [wire.source.side, wire.destination.side]);
 		const points = route(wire);
-		for (let i = 1; i < points.length; i++) checkSegment(points[i - 1], points[i], wire.id, true);
-		paths.set(wire.id, points.map(project));
+		for (let i = 1; i < points.length; i++) laneCount(points[i - 1], points[i], wire.id, true);
+		routes.push(points.map(project));
+		ids.push(wire.id);
 	}
-	return paths;
+	const { paths } = planFibers(routes, ids, undefined, ids.map(id => wide?.has(id) ? 2 : 1));
+	return new Map(paths.map((path, i) => [ids[i], Array.isArray(path) ? path : path.mounts.map(p => ({ x: p.x, y: p.y + socketRise }))]));
 }

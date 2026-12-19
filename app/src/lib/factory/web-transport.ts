@@ -4,14 +4,15 @@ import type { RequestLinks } from './request-links';
 import type { Machine } from './topology';
 import { recordReply, type Trace } from './workload';
 import type { Packet, Traffic } from '../game/traffic';
+import type { LinkLosses } from '../game/engine/link-loss';
 
 /**
  * What a level says about its cables where they differ from a cable between two machines in one building, which
  * takes 4 ms out and 2 ms back and carries each message as one unit of its bandwidth.
  */
 export interface CableProfile {
-	/** How long one crossing takes at least, in ms, on a level that places machines or customers far apart. */
-	distance?(wire: InstalledHop, packet: Packet | undefined, reply: boolean): number | undefined;
+	/** Fixed ms per logical crossing. Neither deck coordinates nor cable length affect transit. */
+	latencyMs?(wire: InstalledHop, packet: Packet | undefined, reply: boolean): number | undefined;
 	/** How much of the cable's bandwidth a message takes, in the units the bandwidth is given in per second. */
 	size?(wire: InstalledHop, packet: Packet | undefined, reply: boolean): number | undefined;
 	/**
@@ -26,11 +27,11 @@ export interface CableProfile {
  * is written to the shared traffic record as one leg of its packet. */
 export class WebTransport {
 	constructor(private readonly graph: Connections, private readonly links: RequestLinks,
-		private readonly traffic?: Traffic, private readonly cables?: CableProfile) {}
+		private readonly traffic?: Traffic, private readonly cables?: CableProfile, private readonly loss?: LinkLosses) {}
 
 	transfer(wire: InstalledHop, at: number, deadline: number, reply = false, packet?: Packet) {
 		const cables = this.cables;
-		const minimum = cables?.distance?.(wire, packet, reply) ?? (reply ? 2 : 4);
+		const minimum = cables?.latencyMs?.(wire, packet, reply) ?? (reply ? 2 : 4);
 		if (at + minimum > deadline || !this.graph.installed(wire)) return null;
 		const slot = this.links.reserve(wire.from, wire.to, at, deadline, reply, cables?.size?.(wire, packet, reply) ?? 1);
 		const buffered = !reply && !!packet && !!cables?.sendBuffer?.(wire);
@@ -47,12 +48,11 @@ export class WebTransport {
 				arrives = Math.max(arrives, end);
 			}
 		}
-		if (!this.traffic) return arrives;
-		if (buffered) {
-			this.traffic.stay(packet, wire.from, at, slot.start, slot.end);
-			this.traffic.leg(packet, wire.from, wire.to, slot.start, arrives);
-		} else this.traffic.leg(packet ?? this.traffic.background(), wire.from, wire.to, at, arrives, reply);
-		return arrives;
+		const dropped = this.loss?.drops(reply ? wire.to : wire.from, reply ? wire.from : wire.to) ?? false;
+		const carried = packet ?? this.traffic?.background();
+		if (buffered) this.traffic?.stay(packet, wire.from, at, slot.start, slot.end);
+		if (carried) this.traffic?.leg(carried, wire.from, wire.to, buffered ? slot.start : at, arrives, reply);
+		return { due: arrives, dropped, packet: carried?.id };
 	}
 
 	forward(trace: Trace, from: Machine, to: Machine, at: number, deadline: number) {

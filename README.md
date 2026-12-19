@@ -6,11 +6,19 @@ A real-time strategy game where you build, scale, and defend backend infrastruct
 
 [Simulation architecture and scenario inventory](docs/game/simulation-engine.md)
 
+[Database gameplay specification](docs/game/blueprint-library.md) · [Try the pipe tutorial preview](http://localhost:5173/preview/blueprint-library) · [Try Disassemble](http://localhost:5173/preview/blueprint-library/disassemble) · [Try the Join experiment](http://localhost:5173/preview/blueprint-library/endpoints)
+
+[Client agents and satisfaction](docs/game/user-system.md) · [Inspect the launch rush](http://localhost:5173/campaign?chapter=kit-service&goal=4) · [Follow a job](http://localhost:5173/preview/blueprint-library/clients) · [Compare newsletters](http://localhost:5173/preview/blueprint-library/newsletter)
+
 ## Play Scale Me to the Moon
 
 Choose **Play Tutorial** to practice on the [rocket workshop floor](http://localhost:5173/tutorial). Follow the highlighted control, try a run and trace an empty reply back to its source. Pick any of 20 lessons, including [Local or dedicated](http://localhost:5173/tutorial?lesson=kits/render-farm/2/extra). Practice saves separately from the campaign.
 
-Choose **Play campaign** for the [v0.3 rocket workshop](docs/game/flight-workshop.md). Fit modules on Node.js, connect machines with fiber and follow real orders through 56 chapters and 116 goals. The campaign remembers your builds on this device.
+[**Sky prints · Staff**](http://localhost:5173/campaign?chapter=sky-prints&goal=1) follows Rae’s fin drawing from the fiber entrance to PostgreSQL. Wire a server, add a print service, track down stale fins, survive a power cut and fit a launch rush into the rental budget. [Watch the seven-goal playthrough](docs/game/recordings/sky-prints.mp4) or [read the design and measured results](docs/game/scripts/sky-prints.md).
+
+Choose **Play campaign** for [20 long-running scenarios and 95 goals](docs/game/campaign-architecture.md). Start with [Rae’s kit service](http://localhost:5173/campaign?chapter=kit-service). Save a nozzle, collect it from another host and keep the same service working as launch traffic arrives. **Next goal** brings your installation forward. **Scenarios** lets you revisit each design. The browser saves progress on this device.
+
+Try [Assembly shift](http://localhost:5173/campaign?chapter=assembly-shift) to divide ten host slots among workers or [Launch control](http://localhost:5173/campaign?chapter=launch-control) to keep a blueprint service available through power cuts and surges. [Recovery line](http://localhost:5173/campaign?chapter=recovery-line) follows one missing rescue kit from an empty pickup back to a refused save. Earlier [practice boards](http://localhost:5173/campaign?chapter=first-server) retain their separate saves. See the [workshop controls](docs/game/flight-workshop.md).
 
 Try [Eclipse relay](http://localhost:5173/workshops/eclipse-relay), a desktop stress lab with two live cuts and a separate save. [How the 64-building challenge works](docs/game/eclipse-relay.md) · [Cargo register](http://localhost:5173/preview/cargo) · [Fiber bundles](http://localhost:5173/preview/fibers)
 

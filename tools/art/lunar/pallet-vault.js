@@ -188,34 +188,36 @@ function pose(n, slot) {
 }
 export const vaultTransfer = { from: pose(0, 0).record, to: copy };
 
-// The front hoist and the waiting stack share a rail. At the far end
-// the tray passes straight into the carriage. The side press can also
-// draw it down through the recessed opening below these rollers.
-export const apronCenter = projectPoint(receiving[0], receiving[1] + 46, receiving[2]);
-export function apronFrame(reverse = false) {
-	return releaseFrame(
-		({ block, shaft, post }, first, move, scene) => {
-			const start = first();
-			const x = receiving[0];
-			block(x, 68, 0, 34, 52, 3, iron);
-			block(x, 68, 3, 32, 51, 1, recess);
-			for (const side of [-1, 1]) {
-				block(x + side * 16, 68, 3, 3, 52, 4, cobalt);
-				block(x + side * 16, 68, 7, 2, 52, 1, rim);
-				for (const z of [51, 91]) post(x + side * 16, z, 8, 1.4, 1, nickel);
-			}
-			for (let i = -3; i <= 3; i++) shaft(x + 4 * i, 68, 6.3, 1.6, 48, i % 2 ? pewter : iron);
-			block(x, 94, 2.5, 31, 2, 4, blue);
-			block(x, 94, 6.5, 18, 2, 1.2, nickel);
-			if (reverse)
-				for (let j = start; j < first(); j++) scene.children[j].renderOrder = first() - j;
-		},
-		width + 48,
-		depth,
-		ox + 24,
-		oy,
-		scale,
-	).data;
+// Three shutters in the left jamb show pressure behind the wall. A
+// partial stroke exposes the leading brass edge before the amber glass.
+// The signal and the fork have different jobs and independent pivots.
+export const queueRegisterMount = [-41, 7, 40];
+export function queueRegister({ block, box, shaft }, step) {
+	const [x] = queueRegisterMount;
+	block(x, 40, 7, 15, 10, 31, iron);
+	block(x, 45.5, 8, 14, 2, 29, cobalt);
+	block(x, 47, 10, 12, 1.5, 24, recess);
+	for (const h of [7, 36]) {
+		block(x, 42, h, 16, 12, 2, rim);
+		for (const d of [-5, 5]) shaft(x + d, 48.4, h + 1, 1, 1, nickel);
+	}
+	for (let row = 0; row < 3; row++) {
+		const base = 11 + 8 * row;
+		const open = Math.min(3, Math.max(0, step - 3 * row));
+		box(x, 48, base, 10, 1, 6, open ? lamp(0xffab35) : dark);
+		if (open < 3) {
+			block(x, 49, base + 2 * open, 10, 0.8, 6 - 2 * open, blue);
+			block(x, 49.7, base + 2 * open, 10, 0.8, 1.2, open ? highlight : shoe);
+		} else box(x, 49, base + 4, 10, 0.8, 2, lamp(0xffedb1));
+	}
+}
+
+export function registerFrame(step, reverse = false) {
+	return releaseFrame((m, first, _move, scene) => {
+		const start = first();
+		queueRegister(m, step);
+		if (reverse) for (let j = start; j < first(); j++) scene.children[j].renderOrder = first() - j;
+	}, width, depth, ox, oy, scale).data;
 }
 
 function carriage(m, { table, extend, pick, up }) {
@@ -531,4 +533,12 @@ function magazine(write, step, reverse, opening) {
 		oy,
 		scale,
 	);
+}
+
+// The query reader is bolted to the stock PostgreSQL casting. Include
+// the parked hoist and front posts in the depth pass for its mechanisms.
+export function tableHousing(m) {
+	housing(m, bearing);
+	carriage(m, pose(0, 0));
+	face(m, false);
 }

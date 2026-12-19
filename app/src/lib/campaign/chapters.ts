@@ -1,3 +1,4 @@
+import { returnsTitle, returnsBrief, returnsActs } from './returns-acts';
 import { scenarioTitle } from './series';
 import { platformTitle,platformBrief,platformActs,legacyPlatform } from './platform-acts';
 import { stories } from './ai-stories';
@@ -157,6 +158,7 @@ export const chapters: readonly CatalogScenario[] = [
 
  chapter('Staff','agent-platform',platformTitle,platformBrief,platformActs.map(a=>a[0])),
  ...stories.map(([id,title,brief]) => chapter('Staff',id,title,brief,[id+'-launch',id+'-incident'])),
+ chapter('Staff','returns-desk',returnsTitle,returnsBrief,returnsActs.map(a=>a.id)),
  senior('video-site', 'Make a video site',
 		'Copper Pot Cooking School wants its recipe videos open to everyone. Design the site from a blank floor, then keep it standing as creators upload, a video goes viral, view counts pile up and a zone goes dark.',
 		['video-first-design', 'video-uploads', 'video-viral', 'video-views', 'video-zone-failure', 'video-debrief']),

@@ -15,6 +15,7 @@ import { Slip, type Fixture } from './fleet-model';
 import { CalendarJournal } from './schedule-trace';
 import { inspectOrder, piece, requestSlip } from '../../game/resources/order';
 import { pack } from './fleet-orders';
+import type { Application } from './types';
 
 type Controls = Policy & { workers: number };
 type Reading = 'service' | 'delivered' | 'cost' | 'longest';
@@ -85,10 +86,10 @@ const buy = pin(
 );
 const batch = deck(
 	['client', 'Intake'],
-	['app', 'Node.js'],
-	['worker', 'Rentals'],
-	['store', 'Billing'],
-	['worker', 'Celery'],
+	['app', 'Node.js', 'nodejs'],
+	['worker', 'Rentals', 'node-cloud'],
+	['store', 'Billing', 'terminal'],
+	['worker', 'Celery', 'celery'],
 );
 
 function calendar(
@@ -110,10 +111,10 @@ function calendar(
 }
 const hardware = deck(
 	['client', 'Studio'],
-	['app', 'Render farm'],
-	['worker', 'Rentals'],
-	['store', 'Billing'],
-	['replica', 'Depot'],
+	['app', 'Render farm', 'encoding-station'],
+	['worker', 'Rentals', 'node-cloud'],
+	['store', 'Billing', 'terminal'],
+	['replica', 'Depot', 'node-server'],
 );
 const purchase = [minimum, idle, buy, covered, term];
 
@@ -124,7 +125,7 @@ export const calendarCards: CalendarCard[] = [
 		'Doors on day four',
 		'Nova needs two hosts normally and six on days four and five. Each host has space for two app Pods. Rent enough for the opening without exhausting the weekly grant.',
 		'A warm host saves six hours. Check how many Pods were already serving when the rush began. A spare machine alone cannot answer a request.',
-		deck(['client', 'Tickets'], ['app', 'Node.js'], ['worker', 'Rentals'], ['store', 'Billing']),
+		deck(['client', 'Tickets'], ['app', 'Node.js', 'nodejs'], ['worker', 'Rentals', 'node-cloud'], ['store', 'Billing', 'terminal']),
 		[
 			capacity,
 			lead,
@@ -317,7 +318,7 @@ class LotLedger {
 	}
 }
 
-export function calendarRun(card: CalendarCard, pins: readonly number[], seed: number) {
+export function calendarRun(card: Application<CalendarCard>, pins: readonly number[], seed: number) {
 	const { season, demand } = card;
 	const { workers, ...policy } = fit<Controls>(
 		{ ...initialPolicy, start: season.peak, duration: season.length, workers: 50 },

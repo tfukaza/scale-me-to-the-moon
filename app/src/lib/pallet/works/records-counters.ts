@@ -4,7 +4,7 @@ import type { RecordCard } from './records';
 import type { Changes } from './records-events';
 import type { Access } from './records-access';
 
-const gate = pads(['client', 'Fans'], ['app', 'Node.js'], ['store', 'MySQL']);
+const gate = pads(['client', 'Fans'], ['app', 'Node.js', 'nodejs'], ['store', 'MySQL', 'mysql']);
 const checkpoint = socket(
 	2,
 	'commit',
@@ -17,7 +17,7 @@ const checks: Goal[] = [
 	['errors', 'Wrong receipts', 0, true],
 	['wrong', 'Wrong records', 0, true],
 ];
-const log = pads(['client', 'Publisher'], ['queue', 'Kafka'], ['worker', 'Indexer'], ['store', 'Search']);
+const log = pads(['client', 'Publisher'], ['queue', 'Kafka', 'kafka'], ['worker', 'Indexer'], ['store', 'Search']);
 export const recovery = [
 	socket(
 		2,
@@ -44,7 +44,7 @@ export const recovery = [
 		['If changed', true],
 	),
 ];
-const lots = pads(['client', 'Bidders'], ['app', 'Node.js'], ['store', 'Bid book'], ['cache', 'Redis']);
+const lots = pads(['client', 'Bidders'], ['app', 'Node.js', 'nodejs'], ['store', 'Bid book'], ['cache', 'Redis', 'redis']);
 export const bidding = [
 	socket(
 		1,
@@ -110,7 +110,7 @@ export const burst: Changes = {
 	],
 	final: Array.from({ length: 19 }, (_, key) => ({ key, owner: 1, value: 80 })),
 };
-const market = pads(['client', 'Visitors'], ['app', 'NGINX'], ['store', 'Listings']);
+const market = pads(['client', 'Visitors'], ['app', 'NGINX', 'nginx'], ['store', 'Listings']);
 const edit = socket(
 	2,
 	'edit',
@@ -151,7 +151,7 @@ const publicRequests: Access = {
 		{ at: 120, actor: 'Jo', account: 'guest', action: 'private', bypass: true, allow: false },
 	],
 };
-const services = pads(['client', 'Visitors'], ['app', 'NGINX'], ['app', 'Feed + sales'], ['app', 'Search']);
+const services = pads(['client', 'Visitors'], ['app', 'NGINX', 'nginx'], ['app', 'Feed + sales'], ['app', 'Search']);
 const paths = [
 	socket(
 		1,

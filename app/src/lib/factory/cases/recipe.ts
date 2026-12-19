@@ -34,6 +34,7 @@ export interface PromiseMeter {
 	maxBlackoutSeconds?: number;
 }
 export interface Recipe {
+	readonly linkLoss?: readonly import('../../game/engine/link-loss').LinkLoss[];
 	forecast?: { duration: number; onset: [number, number] };
 	traffic: { base: number; peak: number; surge: [number, number] };
 	/** Offsets from the seeded forecast onset, in simulated seconds. */
@@ -53,6 +54,7 @@ type Event =
 	| { readonly kind: 'offer' }
 	| { readonly kind: 'arrive' | 'leave' | 'done'; readonly part: number; readonly id: number }
 	| { readonly kind: 'lost'; readonly part: number; readonly id: number; readonly refused: boolean }
+	| { readonly kind: 'wire-loss'; readonly id: number }
 	| { readonly kind: 'wake'; readonly part: number; readonly token: number };
 const offer: Event = { kind: 'offer' };
 
@@ -146,6 +148,7 @@ export class ScenarioCircuit {
 	private live?: { at: number; stages: Record<string, Status> };
 	/** How many requests waited in each part when the forecast closed. */
 	private readonly left = new Map<string, number>();
+	private readonly lostWork = new Set<number>();
 
 	constructor(
 		private readonly recipe: Recipe,
@@ -163,7 +166,7 @@ export class ScenarioCircuit {
 			open: second => this.open(second),
 			close: second => this.close(second),
 			handle: (at, event) => this.handle(at, event),
-		}, seed, { durationMs: duration * 1000 + settlingMs });
+		}, seed, { durationMs: duration * 1000 + settlingMs, linkLoss: recipe.linkLoss });
 		this.install(design);
 	}
 
@@ -219,6 +222,7 @@ export class ScenarioCircuit {
 			const out = flow && part.id + '.' + flow[1];
 			const keys = new Map<string, string>();
 			const host: PartHost<string, string> = {
+				linkLoss: this.engine.linkLoss,
 				get now() { return engine.now; },
 				hopMs: messageHopMs,
 				read: name => {
@@ -394,6 +398,10 @@ export class ScenarioCircuit {
 			case 'arrive': return this.parts[event.part].behaviour.arrive?.(event.id, at);
 			case 'leave': return this.leave(this.parts[event.part], event.id, at);
 			case 'lost': return this.lose(this.parts[event.part], event.id, at, event.refused);
+			case 'wire-loss':
+				this.traffic.end(event.id, at, true);
+				this.places.delete(event.id);
+				return;
 			case 'done': return this.parts[event.part].behaviour.done?.(event.id, at);
 			case 'wake': return this.parts[event.part].behaviour.wake?.(at, event.token);
 		}
@@ -424,7 +432,8 @@ export class ScenarioCircuit {
 		place.path.push(from);
 		place.node = to.id;
 		place.at = at + messageHopMs;
-		this.engine.schedule(place.at, { kind: 'arrive', part: to.index, id });
+		this.engine.schedule(place.at, this.engine.linkLoss.drops(from, to.id)
+			? { kind: 'wire-loss', id } : { kind: 'arrive', part: to.index, id });
 	}
 
 	/** The request leaves `part`: on to the part that takes its requests, or back to whoever sent it. */
@@ -444,6 +453,10 @@ export class ScenarioCircuit {
 			traffic.countReply(from + '>' + to);
 			traffic.leg(packet(id), from, to, t, t + messageHopMs, true);
 			t += messageHopMs;
+			if (this.engine.linkLoss.drops(to, from)) {
+				this.engine.schedule(t, { kind: 'wire-loss', id });
+				return;
+			}
 			to = from;
 		}
 		traffic.end(id, t, false);
@@ -481,6 +494,11 @@ export class ScenarioCircuit {
 		owner.behaviour.taken?.(work.id, at);
 		traffic.count(owner.id + '>' + taker.id);
 		traffic.leg(packet(work.id), owner.id, taker.id, at, arrives);
+		if (this.engine.linkLoss.drops(owner.id, taker.id)) {
+			this.lostWork.add(work.id);
+			this.engine.schedule(arrives, { kind: 'wire-loss', id: work.id });
+			return arrives;
+		}
 		traffic.stay(packet(work.id), taker.id, arrives, arrives, end);
 		return end;
 	}
@@ -490,11 +508,13 @@ export class ScenarioCircuit {
 		const owner = this.owners.get(source);
 		if (!owner) throw Error(taker.id + ' finished work nobody holds');
 		owner.behaviour.held?.settle(work);
+		if (this.lostWork.delete(work.id)) return;
 		const traffic = this.engine.traffic, back = at + messageHopMs;
 		traffic.countReply(owner.id + '>' + taker.id);
 		traffic.leg(packet(work.id), owner.id, taker.id, at, back, true);
 		const place = this.places.get(work.id);
 		if (place) place.at = back;
-		this.engine.schedule(back, { kind: 'done', part: owner.index, id: work.id });
+		this.engine.schedule(back, this.engine.linkLoss.drops(taker.id, owner.id)
+			? { kind: 'wire-loss', id: work.id } : { kind: 'done', part: owner.index, id: work.id });
 	}
 }

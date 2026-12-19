@@ -18,7 +18,7 @@
 .campaign form,.campaign dl,.campaign ol { display:grid; gap:12px; }
 .campaign form { padding:14px; border:1px solid var(--lunar-rim); background:var(--lunar-panel); margin:12px 0; }
 .campaign label { display:grid; gap:5px; }
-.campaign select { color:#f4f0e6; background:var(--lunar-inset); padding:7px; border:1px solid var(--lunar-rim); font:inherit; }
+.campaign select { color:#f4f0e6; background-color:var(--lunar-inset); padding:7px; padding-inline-end:var(--ui-select-arrow); border:1px solid var(--lunar-rim); font:inherit; }
 .campaign small { color:var(--lunar-text); }
 .campaign button { justify-self:start; padding:8px 16px; }
 .campaign table { width:100%; border-collapse:collapse; }

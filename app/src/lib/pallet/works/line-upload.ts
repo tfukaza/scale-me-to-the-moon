@@ -1,4 +1,5 @@
 import { wired } from './fitting';
+import { uploadClientReadings } from '../../game/upload-readings';
 import { uploadService, type Job, type Poll, type PollVisit, type UploadFile } from '../../game/upload-service';
 import { jobStamp, type JobState } from './job-stamp';
 import { inspectOrder, requestSlip } from '../../game/resources/order';
@@ -12,10 +13,10 @@ const intake = {
 	id: 'upload-intake',
 	pads: bench(
 		['client', 'Artists'],
-		['app', 'Node.js'],
-		['queue', 'RabbitMQ'],
-		['worker', 'Celery'],
-		['store', 'PostgreSQL'],
+		['app', 'Node.js', 'nodejs'],
+		['queue', 'RabbitMQ', 'rabbitmq'],
+		['worker', 'Node.js worker', 'nodejs'],
+		['store', 'PostgreSQL', 'postgresql'],
 	),
 	sockets: [
 		fit(
@@ -33,7 +34,7 @@ const intake = {
 				3,
 				'update',
 				'Report to SQL',
-				'Celery can write Running and Done to the same row that Node.js reads.',
+				'The worker can write Running and Done to the same row that the API reads.',
 				['Off', false],
 				['On', true],
 			),
@@ -118,14 +119,15 @@ export const uploads: LineCard[] = [
 			duration: 10000,
 			due: 8000,
 			clients: 4,
-			files: [1250, 1750, 1250, 1500, 1250, 1750, 1250, 1250].map((work, i) =>
-				file(
+			files: [1250, 1750, 1250, 1500, 1250, 1750, 1250, 1250].map((work, i) => ({
+				clientId: 'panel', clientName: 'Judge',
+				...file(
 					['Ada', 'Bo', 'Inez', 'Luna', 'Kai', 'Zoe', 'Mika', 'Sol'][i],
 					4,
 					i < 6 ? i * 35 : 950 + (i - 6) * 60,
 					work,
 				),
-			),
+			})),
 		},
 		goals: [...ids(8, 8), seen(8)],
 	},
@@ -149,7 +151,7 @@ export const uploads: LineCard[] = [
 				file('Opening', 12, 0, 1250),
 				file('Trailer', 16, 250, 1250),
 				file('Retake', 16, 250, 1250, 6),
-			],
+			].map((file, i) => ({ ...file, clientName: 'Editor ' + (i + 1) })),
 		},
 		goals: [
 			...ids(3, 6),
@@ -387,15 +389,14 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 	// Keep every observer's actual intake visit, including those still in
 	// flight on the return at close. The journal samples only one observer.
 	const unsampled = new Map<PollVisit, { job: Job; sent: number }>();
+	const promises = { clients: batch.clients, deadline: batch.due, ackMs: 500, delayMs: 600 };
 	const service = uploadService({
 		files,
-		clients: batch.clients,
+		...promises,
 		duration: batch.duration,
-		deadline: batch.due,
 		seed,
+		linkLoss: batch.linkLoss,
 		hopMs: messageHopMs,
-		ackMs: 500,
-		delayMs: 600,
 		queryWork: 0.15,
 		maxWait: 100,
 		apiLimit,
@@ -432,6 +433,7 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 		}
 	}
 	service.advanceTo(batch.duration);
+	tape.clients = uploadClientReadings(service.jobs, promises);
 	showPeak(tape, batch, service.bodyPeak, chunk);
 	function statusPath(job: Job, poll: Poll, target = tape) {
 		if (!unsampled.delete(poll.api)) return;
@@ -488,7 +490,7 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 			tape.sample('ids', refused);
 		}
 		save(j.queued, 'Queued', 1);
-		mark(j.enqueued, 2, 'wait', 'Waiting for Celery', 1, j.startWork);
+		mark(j.enqueued, 2, 'wait', 'Waiting for a Node.js worker', 1, j.startWork);
 		const ack = mark(j.ack, 0, 'reply', 'ID ' + j.id + ' issued', 1);
 		if (ack && box) {
 			const elapsed = ack.at - (j.final ?? Infinity);
@@ -521,7 +523,12 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 				tape.sample('ids', missing);
 			}
 		}
-		mark(j.startWork, 3, 'work', 'Making preview', 2, j.ready);
+		const processing = mark(j.startWork, 3, 'work', 'Making preview', 2, j.ready);
+		const input = box?.payload[0];
+		if (processing && input) {
+			processing.kitPart = input.part;
+			processing.version = input.revision;
+		}
 		save(j.running, 'Running', 3);
 		const ready = mark(j.ready, 3, 'reply', j.done === undefined ? 'Preview ready locally' : 'Preview ready');
 		if (ready && box) {

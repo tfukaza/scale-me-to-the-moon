@@ -6,7 +6,7 @@ import { RowStore } from '../../game/resources/rows';
 import { messageHopMs as hop } from '../../game/traffic';
 import { fit, type Port } from './fitting';
 import { Trial, valueMs, type Goal } from './records-core';
-import type { Mark, OrderCard, Receipt } from './types';
+import type { Application, Mark, OrderCard, Receipt } from './types';
 import { names } from './packages';
 
 export interface Timers {
@@ -54,7 +54,7 @@ interface Parcel {
 
 /** Both sources use the same read path. Read the master at arrival, then
  * serialize that snapshot, even if the master changes in the meantime. */
-export function runRefresh(card: RefreshCard, pins: readonly number[], seed: number): Receipt {
+export function runRefresh(card: Application<RefreshCard>, pins: readonly number[], seed: number): Receipt {
 	const t = new Trial(seed);
 	const plan = fit<Timers>({ a: [], firstA: 0, everyA: 0, b: [], firstB: 0, everyB: 0 }, card.sockets, pins);
 	const port = new CacheService();

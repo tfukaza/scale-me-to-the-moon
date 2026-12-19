@@ -10,11 +10,9 @@ async function bakeLoom(page) {
 	const specs = [];
 	for (const down of [true, false]) {
 		const direction = down ? 'se' : 'ne';
-		specs.push({ key: direction, down, span: 24, dip: 0 });
-		for (const [span, dip] of [[24, 2], [48, 4], [72, 5], [96, 5]])
-			specs.push({ key: direction + span, down, span, dip });
+		specs.push({ key: direction, down, span: 24 });
 		for (let offset = -12; offset <= 12; offset++)
-			if (offset) specs.push({ key: direction + ':' + offset, down, offset, dip: 2 });
+			if (offset) specs.push({ key: direction + ':' + offset, down, offset });
 	}
 	for (const radius of [3, 6, 12])
 		for (const xSign of [-1, 1])
@@ -25,6 +23,8 @@ async function bakeLoom(page) {
 	for (const xSign of [-1, 1])
 		for (const zSign of [-1, 1])
 			specs.push({ key: [xSign, zSign, 8].join(','), radius: 8, xSign, zSign, flat: true });
+	for (const spec of specs.slice())
+		if (!spec.flat) specs.push({ ...spec, key: 'fabric-' + spec.key, fabric: true });
 	const tiles = [];
 	for (const spec of specs) {
 		const capture = async (mask) => {
@@ -78,7 +78,7 @@ async function bakeLoom(page) {
 	for (const { spec, image, tint, left, top, w, h, x, y } of tiles) {
 		PNG.bitblt(image, atlas, left, top, w, h, x, y);
 		PNG.bitblt(tint, atlas, left, top, w, h, x, y + half);
-		pieces[spec.key] = { x, y, w, h, ox: width / 2 - left, oy: height / 2 - top, dip: spec.dip ?? 0 };
+		pieces[spec.key] = { x, y, w, h, ox: width / 2 - left, oy: height / 2 - top };
 	}
 	console.log('Baked', tiles.length, 'cable pieces and enamel masks at', atlasWidth, 'x', 2 * half);
 	const sheet = '/ethernet-cable.png';
@@ -95,12 +95,12 @@ const scale = 16;
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 try {
 	const page = await artStudio(browser);
-	async function render(face, selected) {
+	async function render(face, selected, lit = false) {
 		const data = await page.evaluate(
-			async args => (await import('/jacks.js')).connector(args), { face, selected, origin, scale });
+			async args => (await import('/jacks.js')).connector(args), { face, selected, origin, scale, lit });
 		return raster(PNG.sync.read(Buffer.from(data, 'base64')), scale, 'ethernet ' + face);
 	}
-	const urls = {};
+	const urls = {}, contacts = {};
 	for (const [face, suffix] of Object.entries(files)) {
 		urls[face] = [];
 		for (const selected of [false, true]) {
@@ -110,11 +110,28 @@ try {
 			if (!image.data[center + 3]) throw new Error(filename + ' misses cable origin');
 			writeFileSync('../../../app/static' + filename, PNG.sync.write(image));
 			urls[face].push(filename);
+			if (selected) continue;
+			// Capture the actual glass, including the pilot on the keeper.
+			// Store native spans so the payload can supply its own tint.
+			const hot = await render(face, false, true);
+			const strips = contacts[face] = [];
+			for (let y = 0; y < image.height; y++) {
+				let start = -1;
+				for (let x = 0; x < image.width; x++) {
+					const i = (y * image.width + x) * 4;
+					const lit = image.data[i + 3] && hot.data[i] - image.data[i] > 36;
+					if (lit && start < 0) start = x;
+					if (lit || start < 0) continue;
+					strips.push(start - origin.x, y - origin.y, x - start);
+					start = -1;
+				}
+			}
+			if (!strips.length) throw new Error('Missing receiver glass ' + face);
 		}
 	}
 	const loom = await bakeLoom(page);
 	writeFileSync('../../../app/src/lib/factory/ethernet-loom.json',
-		JSON.stringify({ origin, urls, ...loom }, null, '\t') + '\n');
+		JSON.stringify({ origin, urls, contacts, ...loom }, null, '\t') + '\n');
 
 	const fiberScale = 8;
 	const data = await page.evaluate(async s => (await import('/jacks.js')).umbilical(s), fiberScale);

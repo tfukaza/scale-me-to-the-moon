@@ -420,12 +420,13 @@
 	button,
 	select {
 		font: inherit;
-		background: #242f40;
+		background-color: #242f40;
 		color: inherit;
 		border: 1px solid #586477;
 		padding: 7px 10px;
 		cursor: pointer;
 	}
+	select { padding-inline-end: var(--ui-select-arrow); }
 	button:hover,
 	button[aria-pressed='true'] {
 		background: #e6c08b;
@@ -463,6 +464,7 @@
 			font-size: 12px;
 			padding: 6px 4px;
 		}
+		select { padding-inline-end: var(--ui-select-arrow); }
 		.row {
 			gap: 4px;
 		}

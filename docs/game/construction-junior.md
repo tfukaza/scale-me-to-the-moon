@@ -13,7 +13,7 @@ The [25 blueprints](../../app/src/lib/construction/junior.ts) cover the live Jun
 
 ## Request, storage and delivery
 
-The numbers below describe the **original game** at baseline `ca675fc`. Unless noted, comparisons use the starter and reference installations for the same individual goal, seed 7143, in the [Junior golden outcomes](../../app/src/lib/campaign/__tests__/golden/junior.json). A reference is one possible design. The last column identifies what a port must still expose to retain the lesson.
+The numbers below describe the **original game** at baseline `ca675fc`. Unless noted, comparisons use the starter and reference installations for the same individual goal, seed 7143, in the Junior golden outcomes. A reference is one possible design. The last column identifies what a port must still expose to retain the lesson.
 
 | Scenario and input | Failure and competing construction | Evidence and transfer check |
 |---|---|---|
@@ -28,7 +28,7 @@ The numbers below describe the **original game** at baseline `ca675fc`. Unless n
 | Midnight Drop · product pages | The wide rush needs database throughput. Twelve hot deals change the value of caching. Capacity alone can leave old prices visible. | Wide timely reads rose from 1.52% to 98.51%. On the hot set stale public replies fell from 211 to zero. Separate invalidation cost from hit rate. |
 | Activity history · timestamped account events | Partition by user, order newest first, then restrict growing partitions by month. Read across the boundary for a complete page. | Ordered access examined 10 events instead of 90. Monthly grouping cut the largest partition from 365 to 30 events and raised partitions visited from one to two. Verify actual IDs across the boundary. |
 | People you may know · friendship edges | Index direct neighbors, expand a second hop and bound work at a popular organizer. A shallow search loses introductions. | Largest request cost fell from 298 to 30 ms on the popular graph. Change adjacency order to show who a cap could exclude. Avoid teaching that capping always preserves recall. |
-| The hash ring · 800 link records | One token minimizes moved keys here, while virtual tokens improve balance. Replay concurrent edits before verification. | Moved keys rose from 89 to 188 as spread fell from 141 to 53 records. Switching after snapshot alone loses one edit in the [live test](../../app/src/lib/campaign/__tests__/live-attempt.test.ts). Preserve the timed copy. |
+| The hash ring · 800 link records | One token minimizes moved keys here, while virtual tokens improve balance. Replay concurrent edits before verification. | Moved keys rose from 89 to 188 as spread fell from 141 to 53 records. Switching after snapshot alone loses one edit in the live test. Preserve the timed copy. |
 | Growing pains · live redirects | A good ownership map alone cannot move data. Wire a spare, copy, catch up, verify and switch before the broadcast. | The [recorded live run](campaign-playtest-report.md#tiny-orbit-playthrough) moved 216 records with 99.85% timely redirects and zero lost edits. The static golden “solved” board fails without commands. Replay the timed attempt to assess parity. |
 | The viral link · publisher index and hot code | Split a publisher’s index or increase throughput. One hot redirect still targets one owner. Cache the code while bounding stale results. | First peak queue fell from 115 to 4. The hot run reached 98.13% timely redirects with 4,705 cache hits. Keep a destination edit so freshness still matters. |
 | The marketplace · four request classes | Routing all traffic to one generic store can miss the query shape and split a checkout. Route by access pattern, preserve atomic checkout and select layouts independently. | Correct timely requests rose from 2.78% to 100% as lease rose from $12 to $32/hr. Inject the interrupted checkout and inspect both rows. Accept competing layouts within budget. |
@@ -37,7 +37,7 @@ The numbers below describe the **original game** at baseline `ca675fc`. Unless n
 
 ## Placement and capacity
 
-I reran the eight Junior [infrastructure fixtures](../../app/src/lib/campaign/__tests__/infrastructure.test.ts) against the original engine. Each pair keeps the demand and fault schedule fixed. The three infrastructure concepts that need visible state are **fit**, **readiness** and **failure domain**.
+I reran the eight Junior infrastructure fixtures against the original engine. Each pair keeps the demand and fault schedule fixed. The three infrastructure concepts that need visible state are **fit**, **readiness** and **failure domain**.
 
 | Scenario | Failure and competing construction | Evidence and transfer check |
 |---|---|---|
@@ -48,7 +48,7 @@ I reran the eight Junior [infrastructure fixtures](../../app/src/lib/campaign/__
 
 ## Calendar decisions
 
-I replayed the [season profiles](../../app/src/lib/campaign/seasons.ts) with starter policy and [reference changes](../../app/src/lib/game/__tests__/portfolio.test.ts) at seed 7143. Both service-line comparisons held Node.js → RabbitMQ → Celery → PostgreSQL fixed, with buffer 8 and the chapter’s worker share. Those bills include service charges. Earlier policy-only numbers omit them.
+I replayed the [season profiles](../../app/src/lib/campaign/seasons.ts) with starter policy and reference changes at seed 7143. Both service-line comparisons held Node.js → RabbitMQ → Celery → PostgreSQL fixed, with buffer 8 and the chapter’s worker share. Those bills include service charges. Earlier policy-only numbers omit them.
 
 | Scenario | Failure and competing construction | Evidence and transfer check |
 |---|---|---|

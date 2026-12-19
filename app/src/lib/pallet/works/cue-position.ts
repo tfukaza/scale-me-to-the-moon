@@ -11,9 +11,9 @@ export interface CuePosition {
 	pointer: number;
 }
 
-/** Keep the pointer on the control, even if the panel slides along a
- * viewport edge. Prefer a clear stretch of floor to another control. */
-export function cuePosition(target: Bounds, panel: Size, view: Size, avoid: Bounds[]): CuePosition {
+/** Clear the whole control group while pointing at its highlighted button.
+ * Prefer a clear stretch of floor to another control. */
+export function cuePosition(target: Bounds, panel: Size, view: Size, avoid: Bounds[], group: Bounds = target): CuePosition {
 	const { width, height } = panel;
 	const gap = 14;
 	const inset = 8;
@@ -27,10 +27,10 @@ export function cuePosition(target: Bounds, panel: Size, view: Size, avoid: Boun
 		for (const fraction of [0.5, 0.2, 0.8]) {
 			let left = cx - width * fraction;
 			let top = cy - height * fraction;
-			if (side === 'left') left = target.left - width - gap;
-			if (side === 'right') left = target.right + gap;
-			if (side === 'above') top = Math.min(view.height, target.top) - height - gap;
-			if (side === 'below') top = Math.max(0, target.bottom) + gap;
+			if (side === 'left') left = group.left - width - gap;
+			if (side === 'right') left = group.right + gap;
+			if (side === 'above') top = Math.min(view.height, group.top) - height - gap;
+			if (side === 'below') top = Math.max(0, group.bottom) + gap;
 			const x = clamp(left, inset, view.width - inset - width);
 			const y = clamp(top, inset, view.height - inset - height);
 			// Constrain along the edge only. Never clamp the panel across the target.

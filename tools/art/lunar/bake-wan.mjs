@@ -14,6 +14,10 @@ const frames = {};
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 try {
 	const page = await artStudio(browser);
+	Object.assign(frames, await page.evaluate(async () => {
+		const { isolationSteps, guideSamples, barPixels } = await import('/pallet-wan.js');
+		return { isolationSteps, guideSamples, barPixels };
+	}));
 	for (const state of ['open', 'ready', 'fault']) {
 		const row = frames[state] = {};
 		for (const layer of ['case', 'front']) {
@@ -23,6 +27,15 @@ try {
 			row[layer] = atlas.add(image);
 		}
 		assert.deepEqual([row.case[2], row.case[4], row.case[3] + row.case[5]], [144, -72, 42]);
+	}
+	frames.guides = [];
+	let previous;
+	for (let i = 0; i <= frames.isolationSteps; i++) {
+		const image = await stableFrame(page,
+			args => import('/pallet-wan.js').then(m => m.wanFrame(...args)), ['guide', i], 'WAN isolator ' + i);
+		assert(!previous?.equals(image.data), 'Isolator did not move');
+		previous = image.data;
+		frames.guides.push(atlas.add(image));
 	}
 } finally {
 	await browser.close();

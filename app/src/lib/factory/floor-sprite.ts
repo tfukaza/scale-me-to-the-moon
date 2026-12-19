@@ -1,22 +1,20 @@
 import type { Pose } from './floor-motion';
 import type { Exhaust } from './floor-exhaust';
-import { nodeOffsets } from './lunar-atlas.json';
 
 export const liftSheet = '/machines/lifts.png';
 
 // Cell addresses shared by canvas and GPU. The ground bracket stays
 // fixed across tiers while the moving carrier docks with the upper story.
 export function liftBed(pose: Pose) {
-	const { tier, lift } = pose.node.sprite;
-	if (lift === 'nodejs') return 48 + tier - 1;
+	const { tier } = pose.node.sprite;
 	return tier > 1 ? 52 + tier - 1 : -1;
 }
 export function liftHead(pose: Pose) {
-	return (pose.node.sprite.lift === 'nodejs' ? 0 : 24) + pose.strokeFrame;
+	return 24 + pose.strokeFrame;
 }
 export function liftOffset(pose: Pose) {
 	const sprite = pose.node.sprite;
-	return sprite.lift === 'nodejs' ? nodeOffsets[sprite.tier - 1] : -sprite.rise;
+	return -sprite.rise;
 }
 
 function liftPart(ctx: CanvasRenderingContext2D, image: HTMLImageElement, cell: number, x: number, y: number) {

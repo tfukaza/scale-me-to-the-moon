@@ -4,6 +4,8 @@ Desktop Campaign playthrough on December 16, 2026. These are agent observations.
 
 ## Mission relay
 
+**December 17 follow-up.** [Follow group 32](scripts/mission-relay.md#follow-a-cached-address) on the new dock clock. After the expiry correction the six-second starter gives 83.24% and zero seconds still gives 99.90%. The figures below describe the previous build.
+
 At 150 reads/s a single cut can make two different failures look identical. A client still using a bad address never reaches a working Pod. A client sent to the surviving region may find every Pod busy. The old result marked Crews for both.
 
 ![West is dark and the waiting pallets and 52 losses are at East](art/mission-pressure.png)

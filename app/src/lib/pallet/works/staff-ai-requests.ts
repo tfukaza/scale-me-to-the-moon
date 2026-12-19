@@ -5,6 +5,7 @@ import { live } from '../../game/resources/cache';
 import { inspectOrder, piece, requestSlip, type Piece } from '../../game/resources/order';
 import type { Orders, StationSettings } from './staff-ai';
 import { accessProgram, accessPath, type AccessLayout } from './access-layout';
+import type { StreamTicket } from './stream-trace';
 import { Dock } from './staff-ai-trace';
 import type { Fitted, Mark } from './types';
 
@@ -54,7 +55,7 @@ export function runOrders(
 	const writer = 2;
 	const fitted: Fitted[] = search
 		? [{}, {}, {}, { offline: !cache }, { offline: !s.log, retainedLog: true }, { offline: !s.index }]
-		: [{}, {}, {}, { tier: s.slots }, {}, { tier: s.spare, offline: !s.spare }];
+		: [{}, {}, {}, { tier: s.slots, installedSlots: s.slots }, {}, { tier: s.spare, installedSlots: s.spare, offline: !s.spare }];
 	const lease =
 		equipment.app.price +
 		(search
@@ -75,12 +76,13 @@ export function runOrders(
 		number,
 		{ revoked: boolean; denied: boolean; cached: boolean; revision: number; current: number }
 	>();
-	const jobs = new Map<number, { worker: number; first: number; end: number }>();
+	const blocked = new Map<number, Mark>();
+	const tickets = new Map<number, StreamTicket>();
 	const trace: WorkObserver = {
 		lost(worker) {
 			const pad = Number(worker);
 			const healthy = fitted[pad].tier! - 1;
-			fitted[pad] = { tier: healthy, offline: healthy === 0 };
+			fitted[pad] = { ...fitted[pad], tier: healthy, offline: healthy === 0 };
 			dock.mark({
 				pad,
 				at: 0,
@@ -97,7 +99,11 @@ export function runOrders(
 				: '#' + key + ' · ' + (stamp.part === 4 ? amount + ' tanks' : '1 cone');
 			const slip = requestSlip(at, 'Read', search ? 'Blueprint' : 'Package', label, [stamp]);
 			dock.offer(key, slip, label + ' requested');
-			if (!search)
+			if (!search) {
+				tickets.set(i, {
+					key, client: 0, request: slip, count: requests[i].output,
+					label: (requests[i].archive ? 'Report #' : 'Chat #') + key,
+				});
 				dock.mark({
 					at: at + 4,
 					from: 0,
@@ -107,6 +113,7 @@ export function runOrders(
 					until: at + 44,
 					text: 'Node.js · ' + label,
 				});
+			}
 		},
 		lookup(i, revoked, denied, cached, revision, current, _end, hit, timing) {
 			reads.set(i, { revoked, denied, cached, revision, current });
@@ -219,14 +226,27 @@ export function runOrders(
 				text: removed ? 'Discard old nozzle answer' : 'No saved answer to discard',
 			});
 		},
-		reserved(i, queue, worker, start, first, end, workerSlot) {
+		blocked(i, at, queue) {
+			const key = i + 1, request = dock.request(key);
+			const reason = queue ? 'No live GPU on this queue' : 'Neither filter takes this part';
+			const hit = dock.mark({
+				key, at, request, from: queue ? 1 : undefined, pad: queue ? Number(queue) : 1,
+				op: queue ? 'wait' : 'drop', until: queue ? duration : undefined,
+				text: request.address + ' · ' + reason,
+			});
+			tickets.get(i)!.queue = hit;
+			blocked.set(key, hit);
+			dock.sample('Correct outcomes', hit);
+		},
+		reserved(i, queue, worker, start, prefillEnd, end, workerSlot, stream) {
 			const key = i + 1,
 				request = dock.request(key),
 				arrive = request.at + 48;
 			const pad = Number(worker),
 				from = Number(queue);
-			jobs.set(i, { worker: pad, first, end });
-			dock.mark({
+			const ticket = tickets.get(i)!;
+			ticket.stream = stream;
+			const waiting = dock.mark({
 				at: arrive,
 				key,
 				from: 1,
@@ -236,12 +256,18 @@ export function runOrders(
 				urgent: !requests[i].archive,
 				text: request.address + ' · ' + (start - arrive) + ' ms in queue',
 			});
+			ticket.queue = waiting;
+			if (stream.lastReceived >= duration) {
+				waiting.diagnosis = { pad: from, summary: request.address + ' · last token at ' + stream.lastReceived + ' ms misses close' };
+				dock.sample('Correct outcomes', waiting);
+			}
 			if (start + 4 >= duration) return;
-			dock.mark({
+			ticket.service = dock.mark({
 				at: start + 4,
+				request,
 				workerSlot,
 				serviceEnd: end,
-				firstTokenAt: first,
+				decodeAt: prefillEnd,
 				key,
 				from,
 				pad,
@@ -257,25 +283,16 @@ export function runOrders(
 					end +
 					' ms',
 			});
-			if (first >= duration || requests[i].archive) return;
-			const mark = dock.mark({
-				at: first,
-				key,
-				pad,
-				op: 'work',
-				request,
-				order: request.order,
-				stage: 'Processing',
-				text:
-					'Chat #' +
-					key +
-					' · first token after ' +
-					(first - request.at) +
-					' ms · ' +
-					(end - first) +
-					' ms of decoding left',
+			if (stream.firstReceived >= duration) return;
+			const delay = stream.firstReceived - request.at;
+			const text = ticket.label + ' · first token after ' + delay + ' ms · ' +
+				(stream.lastReceived - stream.firstReceived) + ' ms left';
+			ticket.first = dock.mark({
+				at: stream.firstReceived, key, pad: ticket.client, op: 'reply',
+				from: pad, departed: stream.firstSent, stage: 'Processing',
+				text, diagnosis: { pad, summary: text },
 			});
-			dock.sample(firstToken, mark, first - request.at);
+			if (!requests[i].archive) dock.sample(firstToken, ticket.first, delay);
 		},
 		finish(i, end, stored) {
 			const key = i + 1,
@@ -338,7 +355,9 @@ export function runOrders(
 				if (!denied && revision !== current) dock.sample('Stale citations', m);
 				if (current > 1) dock.sample('Edited', m);
 			} else {
-				const { worker, first } = jobs.get(i)!;
+				const ticket = tickets.get(i)!;
+				const stream = ticket.stream!;
+				const worker = ticket.service!.pad, first = stream.firstReceived;
 				const { archive, output } = requests[i];
 				const shape = archive ? 4 : 0;
 				const actual = packs(piece(shape, key), output / units(shape));
@@ -359,6 +378,8 @@ export function runOrders(
 						elapsed +
 						' ms',
 				);
+				m.departed = stream.lastSent;
+				ticket.delivery = m;
 				if (!archive) dock.sample('Chat', m, first - request.at);
 			}
 		},
@@ -435,14 +456,15 @@ export function runOrders(
 	run.advanceTo(duration);
 	dock.pending((key) => {
 		const { stamp, amount } = orders[key - 1],
-			job = jobs.get(key - 1);
-		const reason = job
-			? 'GPU finish at ' + job.end + ' ms is past close'
-			: 'No matching line with a live GPU';
+			job = tickets.get(key - 1);
+		const failure = blocked.get(key);
+		const reason = job?.stream
+			? 'Last token at ' + job.stream.lastReceived + ' ms misses close'
+			: failure?.text ?? 'No matching line with a live GPU';
 		const m = dock.ship(
 			key,
 			duration,
-			job?.worker ?? 1,
+			job?.service?.pad ?? job?.queue?.pad ?? failure?.pad ?? 1,
 			packs(stamp, amount),
 			[],
 			'#' + key + ' · ' + reason,
@@ -471,5 +493,12 @@ export function runOrders(
 					' ms',
 	);
 	if (search) answerShelf(report.marks, observations);
+	else {
+		if (tickets.size) report.streams = [...tickets.values()];
+		const cost = report.checks.find(c => c.name === 'Lease ($/hr)');
+		if (cost) cost.bill = {
+			text: 'Node.js $' + equipment.app.price + ' · ' + slots.length + ' slots × $' + equipment.worker.price + '/hr',
+		};
+	}
 	return report;
 }

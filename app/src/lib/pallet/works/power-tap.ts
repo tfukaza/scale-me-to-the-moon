@@ -14,10 +14,10 @@ export function powerTap(camera: WorkshopCamera, base: Foundation, host: Fitted[
 	const zones = sockets[index]?.powerZones;
 	const next = zones ? (zones.indexOf(zone) + 1) % zones.length : -1;
 	const title = id + ' power · zone ' + zone + (zones ? ' · switch to zone ' + zones[next] : ' · fixed');
-	const front = camera.project(atOffset(base, 2, 0, 0));
+	const front = camera.pixel(atOffset(base, 2, 0, 0), { x: -2 * halfTile.x, y: -2 * halfTile.y - 20 });
 	return {
 		index, next, title, zone, width, height, clip,
-		x: Math.round(front.x) - 2 * halfTile.x, y: Math.round(front.y) - 2 * halfTile.y - 20,
+		x: front.x, y: front.y,
 	} as const;
 }
 export type PowerTap = NonNullable<ReturnType<typeof powerTap>>;

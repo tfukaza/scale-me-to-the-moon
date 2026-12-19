@@ -14,7 +14,7 @@ const frames = {};
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 try {
 	const page = await artStudio(browser);
-	for (const [kind, count] of Object.entries({ body: 1, beam: 11, front: 1, left: 6, right: 6 })) {
+	for (const [kind, count] of Object.entries({ body: 1, beam: 11, front: 1, left: 6, right: 6, lift: 2 })) {
 		const cells = frames[kind] = [];
 		for (let k = 0; k < count; k++) {
 			const image = await stableFrame(page, (args) => import('/pallet-mysql.js').then((m) => m.mysqlFrame(...args)),

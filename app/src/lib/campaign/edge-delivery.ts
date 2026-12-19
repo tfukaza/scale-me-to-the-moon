@@ -151,7 +151,7 @@ export class EdgeDelivery {
 			finish: (trace, at, ok) => this.finish(trace, at, ok),
 			sent: key => this.engine.traffic.count(key),
 			replied: link => this.engine.traffic.countReply(link.from + '>' + link.to),
-			cables: { distance: (link, packet) => {
+			cables: { latencyMs: (link, packet) => {
 				const delivery = packet && this.byPacket.get(packet.id);
 				if (!delivery) return undefined;
 				const region = scenario.regions[delivery.region];

@@ -57,10 +57,17 @@ export interface RequestClass {
 	readonly lane?: string;
 }
 /** How many requests of class `c` arrive in simulated second `sec`. Fractional rates accumulate across seconds. */
-export function classArrivals(c: RequestClass, sec: number) {
+export function classArrivals(c: Pick<RequestClass, 'from' | 'until' | 'perSecond' | 'rushes'>, sec: number) {
 	let count = windowArrivals(c.perSecond, c.from ?? 0, c.until, sec);
 	if (c.rushes) for (const rush of c.rushes) count += windowArrivals(rush.perSecond, rush.from, rush.until, sec);
 	return count;
+}
+
+/** Jitter each visitor within its own interval so the count and order stay stable. */
+export function arrivalOffsetMs(index: number, count: number, draw: number) {
+	const spacing = 1000 / count;
+	const jitter = Math.min(50, spacing * 0.45);
+	return (index + 0.5) * spacing + (2 * draw - 1) * jitter;
 }
 function windowArrivals(perSecond: number, from: number, until: number | undefined, sec: number) {
 	if (sec < from || (until !== undefined && sec >= until)) return 0;
@@ -78,6 +85,9 @@ export interface Trace {
 	waits?: boolean;
 	/** When the customer's request began, for work carried on after its reply, such as a transcode stored later. */
 	origin?: number;
+	/** Physical admission and final reply (or failure). ms is rounded for display. */
+	enqueuedAt?: number;
+	finishedAt?: number;
 	/** Views a batch carries from an event log to the store that counts them. */
 	batch?: number;
 	/** Small requests' worth of processing the request costs where it is served, when it is not one. */

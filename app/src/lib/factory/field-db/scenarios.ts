@@ -13,7 +13,7 @@ const bid = (at: number, auctionId: string, amount: number, bidder: string, expe
 	request(at, bidder + '-' + auctionId + '-' + at, 'Bid', { auctionId, amount, bidder }, expect, incident);
 export function auctionWave(rush: boolean, closing = rush): Wave {
 	const initial = [auctionRow('Luna')], arrivals = [
-		bid(600, 'Luna', 80, 'Ada', accepted, 'Two bids for Luna'),
+		{ ...bid(600, 'Luna', 80, 'Ada', accepted, 'Two bids for Luna'), announce: true },
 		bid(610, 'Luna', 70, 'Bo', declined, 'Two bids for Luna'),
 		bid(2400, 'Luna', 95, 'Cy', accepted, 'Final bid'),
 	];
@@ -22,7 +22,7 @@ export function auctionWave(rush: boolean, closing = rush): Wave {
 		for (let i = 0; i < 18; i++) {
 			const key = 'Lot ' + (i + 1);
 			initial.push(auctionRow(key));
-			arrivals.push(bid(3200 + i * 5, key, 75, 'Sol', accepted, 'Closing rush'));
+			arrivals.push({ ...bid(3200 + i * 5, key, 75, 'Sol', accepted, 'Closing rush'), announce: i === 0 });
 			final.push({ auctionId: key, highBid: 75, winner: 'Sol' });
 		}
 		for (let i = 0; i < 3; i++)
@@ -31,14 +31,26 @@ export function auctionWave(rush: boolean, closing = rush): Wave {
 			arrivals.push(bid(3250 + i * 10, 'Luna', 96 + i, 'Sol', declined, 'Overlapping lower bids'));
 		final[0] = { auctionId: 'Luna', highBid: 102, winner: 'Mira' };
 		if (closing) {
-			arrivals.push(bid(4980, 'Luna', 150, 'Bo', declined, 'In flight at closing'));
-			arrivals.push(bid(5030, 'Luna', 150, 'Bo', declined, 'After closing'));
+			const closed: Expected = { status: 'declined', reason: 'closed' };
+			arrivals.push({ ...bid(4980, 'Luna', 150, 'Bo', closed, 'In flight at closing'), traceDecision: true });
+			arrivals.push({ ...bid(5030, 'Luna', 150, 'Bo', closed, 'After closing'), traceDecision: true });
 		}
 	}
 	return { name: rush ? 'Going once' : 'Two bids', objective: rush ? 'Close on time through the bidding rush.' : 'Keep the highest bid and its bidder together.', initial, arrivals, final };
 }
+const opening = auctionWave(false);
 const auction: DatabaseScenario = {
 	id: 'auction-night', number: '08', name: 'Auction Night', client: 'Lunar Lots', storeName: 'Bid book',
+	roles: { Bid: 'Bidder' }, sampleMs: 50, progressVersion: 3,
+	bids: {
+		operation: 'Bid', bidder: 'bidder', amount: 'amount', winner: 'winner',
+		highBid: 'highBid', closesAt: 'closesAt', closing: ['closing', 'on'],
+	},
+	variants: {
+		race: {},
+		rush: { waves: [opening, auctionWave(true, false)], showStorageBudget: true },
+		closing: { showClosing: true, observeUntilMs: 6000 },
+	},
 	description: 'Keep the winning bid as rival bidders race the closing bell.', promise: 'The highest bid committed before the bell wins.',
 	fields: { auctionId: 'string', highBid: 'number', winner: 'string', closesAt: 'number' },
 	request: { auctionId: 'string', amount: 'number', bidder: 'string' }, idField: 'auctionId',
@@ -48,29 +60,30 @@ const auction: DatabaseScenario = {
 		when: [{ left: 'request.amount', op: '>', right: 'row.highBid' },
 			{ left: 'clock', op: '<', right: 'row.closesAt', when: ['closing','on'] }],
 		set: { highBid: 'request.amount', winner: 'request.bidder' } } },
-	waves: [auctionWave(false), auctionWave(true)],
+	waves: [opening, auctionWave(true)],
 };
 
 const seatRow = (seatId: string) => ({ seatId, holdId: '—', customer: '—', expiresAt: 0, sold: false });
 const seatRequest = (at: number, op: string, holdId: string, customer: string, expiresAt: number, expect: Expected, incident: string, seatId = 'A1') =>
 	request(at, op + '-' + holdId + '-' + at, op, { seatId, holdId, customer, expiresAt }, expect, incident);
 function seatWave(reassignment: boolean): Wave {
-	const arrivals = [seatRequest(600, 'Hold', 'H1', 'Ada', 1800, accepted, 'One seat, two buyers'),
+	const arrivals = [{ ...seatRequest(600, 'Hold', 'H1', 'Ada', 1800, accepted, 'One seat, two buyers'), announce: true },
 		seatRequest(610, 'Hold', 'H2', 'Bo', 2500, declined, 'One seat, two buyers')];
 	if (reassignment) arrivals.push(
-		seatRequest(2000, 'Hold', 'H3', 'Bo', 4500, accepted, 'Reassigned hold'),
+		{ ...seatRequest(2000, 'Hold', 'H3', 'Bo', 4500, accepted, 'Reassigned hold'), announce: true },
 		seatRequest(2700, 'Checkout', 'H1', 'Bo', 1800, declined, 'Reassigned hold'),
-		seatRequest(3200, 'Checkout', 'H3', 'Ada', 4500, declined, 'Hold ownership'),
+		{ ...seatRequest(3200, 'Checkout', 'H3', 'Ada', 4500, declined, 'Hold ownership'), announce: true },
 		seatRequest(3300, 'Checkout', 'H3', 'Bo', 4500, accepted, 'Reassigned hold'),
-		seatRequest(600, 'Hold', 'H4', 'Cy', 2040, accepted, 'Expiry boundary', 'B7'),
+		{ ...seatRequest(600, 'Hold', 'H4', 'Cy', 2040, accepted, 'Expiry boundary', 'B7'), announce: true },
 		seatRequest(2000, 'Checkout', 'H4', 'Cy', 2040, declined, 'Expiry boundary', 'B7'));
-	else arrivals.push(seatRequest(1400, 'Checkout', 'H1', 'Ada', 1800, accepted, 'Seat receipt'));
+	else arrivals.push({ ...seatRequest(1400, 'Checkout', 'H1', 'Ada', 1800, accepted, 'Seat receipt'), announce: true });
 	return { name: reassignment ? 'Abandoned checkout' : 'Doors open', objective: reassignment ? 'Honor only the current, unexpired hold.' : 'Give the last seat to exactly one buyer.',
 		initial: reassignment ? [seatRow('A1'), seatRow('B7')] : [seatRow('A1')], arrivals,
 		final: [{ seatId: 'A1', sold: true, customer: reassignment ? 'Bo' : 'Ada' }, ...(reassignment ? [{ seatId: 'B7', sold: false }] : [])] };
 }
 const seats: DatabaseScenario = {
 	id: 'last-seat', number: '09', name: 'Last Seat', client: 'Orbit Hall', storeName: 'Box office', engine: 'mysql',
+	roles: { Hold: 'Seat holder', Checkout: 'Ticket buyer' },
 	description: 'Release abandoned seats and honor the right checkout.', promise: 'One sale to the current holder.',
 	fields: { seatId: 'string', holdId: 'string', customer: 'string', expiresAt: 'number', sold: 'boolean' },
 	request: { seatId: 'string', holdId: 'string', customer: 'string', expiresAt: 'number' }, idField: 'seatId',
@@ -109,6 +122,7 @@ function checkoutWave(overlap: boolean): Wave {
 }
 const checkout: DatabaseScenario = {
 	id: 'checkout-retries', number: '10', name: 'Checkout Retries', client: 'Station Market', storeName: 'Purchase ledger', engine: 'mysql',
+	roles: { Charge: 'Shopper' },
 	description: 'Recover lost receipts without charging a customer twice.', promise: 'One charge and receipt per purchase.',
 	fields: { key: 'string', purchaseId: 'string', customerId: 'string', amount: 'number', receiptId: 'string' },
 	request: { purchaseId: 'string', customerId: 'string', attemptId: 'string', amount: 'number', receiptId: 'string' }, idField: 'key',
@@ -137,10 +151,11 @@ function chatWave(busy: boolean): Wave {
 		arrivals.push(p);
 	}
 	if (busy) {
+		const lastPage = arrivals.at(-1)!.id;
 		arrivals.push(request(1250, 'late', 'Post', { ...row(2001, 95), sequence: 2 }, accepted, 'Incoming messages'),
 			request(1350, 'live', 'Post', row(2002, 110), accepted, 'Incoming messages'));
 		const refresh = page(7200, 'refresh', ['m2002','m0006','m0005'], 'Refresh');
-		refresh.after = arrivals.filter(a => a.op === 'Page').at(-1)!.id;
+		refresh.after = lastPage;
 		refresh.refresh = true; arrivals.push(refresh);
 	}
 	return { name: busy ? 'Live channel' : 'Same millisecond', objective: busy ? 'Read the opening history in order while new messages arrive.' : 'Deliver both pages without skipping a message.',
@@ -148,6 +163,7 @@ function chatWave(busy: boolean): Wave {
 }
 const chat: DatabaseScenario = {
 	id: 'chat-catch-up', number: '11', name: 'Chat Catch-up', client: 'Moon Chat', storeName: 'Message archive',
+	roles: { Page: 'Chat reader', Post: 'Chat author' },
 	description: 'Page through a live channel using the records committed when reading began. Refresh to include later commits.', promise: 'Stable, complete chat history.',
 	fields: { messageId: 'string', channel: 'string', sentAt: 'number', sequence: 'number' },
 	request: { messageId: 'string', channel: 'string', sentAt: 'number', sequence: 'number', reader: 'string' }, idField: 'messageId',
@@ -160,4 +176,5 @@ const chat: DatabaseScenario = {
 	waves: [chatWave(false), chatWave(true)],
 };
 export const databaseScenarios = [auction, seats, checkout, chat];
-export const winKey = (id: string) => 'moon-campaign-v3:field:' + id + (id === auction.id ? '-won-v3' : '-won-v2');
+export const winKey = (id: string) =>
+	'moon-campaign-v3:field:' + id + '-won-v' + (databaseScenarios.find(d => d.id === id)?.progressVersion ?? 2);

@@ -3,10 +3,16 @@
 import { releaseFrame } from './models.js';
 import { finish } from './clockwork.js';
 import { dark, iron, nickel, pewter, lamp } from './mechanics.js';
+import { projectPoint } from './infrastructure.js';
 
 const enamel = 0x31556e, blue = 0x507d91, black = 0x101a24;
 const rail = 44;
 const tracks = [-16, 16];
+export const isolationSteps = 6;
+export const guideSamples = tracks.map(z => Array.from({ length: 33 }, (_, i) =>
+	projectPoint(z < 0 ? i - 16 : 16 - i, z, rail + 2.4)));
+export const barPixels = [-1, 1].map(side => Array.from({ length: 5 }, (_, i) =>
+	projectPoint(side * 36, side * 16 + (i - 2) * 4, 60.6)));
 
 function base(m) {
 	const width = 72 * Math.SQRT2;
@@ -52,24 +58,25 @@ function terminal(m, sign, mode) {
 	// Overload cut-out beacon and contactor on the outer cheek.
 	m.post(x, -30, 58.5, 4.1, 13, iron);
 	for (let i = 0; i < 3; i++) m.post(x, -30, 61 + 4 * i, 6, 1.7, nickel);
-	const lens = mode === 'fault' ? 0xff624d : mode === 'ready' ? 0x86efc9 : 0x364452;
-	m.drum(x, -30, 71.5, 3.8, 5, lamp(lens));
+	const lens = mode === 'fault' ? lamp(0xff624d) : mode === 'ready' ? 0x52796f : 0x364452;
+	m.drum(x, -30, 71.5, 3.8, 5, lens);
 	m.post(x, -30, 76.5, 4.3, 1.4, dark);
 	m.block(x, 37.5, 24, 12, 2, 26, dark);
 	for (let j = 0; j < 3; j++)
-		m.box(x, 39, 27 + 7 * j, 9, 1.3, 3, lamp(lens));
+		m.box(x, 39, 27 + 7 * j, 9, 1.3, 3, lens);
 }
 
-function guides(m, state) {
-	const open = state !== 'ready';
+function guides(m, gap) {
+	const tip = gap * 9;
 	for (const z of tracks) {
 		for (const sign of [-1, 1]) {
-			const tip = open ? 9 : 0;
 			const x = sign * (16.4 + tip) / 2;
 			m.shaft(x, z, rail, 5, 16.4 - tip, z < 0 ? 0x255447 : 0x304166, true);
-			if (open) {
-				m.ring(sign * tip, z, rail, 5, 1.2, pewter, 'x');
-				m.shaft(sign * (tip - 0.3), z, rail, 3.4, 0.9, state === 'fault' ? 0xe84d3a : black, true);
+			// The ceramic nose slides with the sleeve. The exposed copper
+			// end reads as a disconnected contact even when the lamp is dark.
+			m.ring(sign * (tip + 2.1), z, rail, 5.6, 1.05, 0xc6c9b4, 'x');
+			if (tip > 0) {
+				m.shaft(sign * (tip + 0.45), z, rail, 3.5, 0.92, 0xba8b68, true);
 			}
 		}
 	}
@@ -81,8 +88,8 @@ export function wanFrame(layer, state, reverse) {
 		if (layer === 'case') {
 			base(m);
 			terminal(m, -1, state);
-			guides(m, state);
-		} else terminal(m, 1, state);
+		} else if (layer === 'guide') guides(m, state / isolationSteps);
+		else terminal(m, 1, state);
 		for (let i = first; i < count(); i++) scene.children[i].renderOrder = reverse ? count() - i : i;
 	}, 160, 176, 80, 122, 6).data;
 }

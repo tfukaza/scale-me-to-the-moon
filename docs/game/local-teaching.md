@@ -27,4 +27,4 @@ If a player chooses a separate worker, the cue follows the tray, seat, foundatio
 
 ## Retest
 
-The [desktop journey](../../tools/art/lunar/verify-tutorial.mjs) followed the actual highlighted controls through all 20 lessons. It covered the cut before the first run in lesson 8, keyboard pickup on the physical seat, a failed 3× CPU, one late preview, a two-slot win and unchanged Campaign progress. At 1024 × 640 and DPR 1.25 I also cleared the three-floor alternative, paused and resumed at 1×, and reloaded after keyboard removal of Blender. The cue resumed at the missing worker. The original 19 lesson keys and their order are unchanged.
+The desktop journey followed the actual highlighted controls through all 20 lessons. It covered the cut before the first run in lesson 8, keyboard pickup on the physical seat, a failed 3× CPU, one late preview, a two-slot win and unchanged Campaign progress. At 1024 × 640 and DPR 1.25 I also cleared the three-floor alternative, paused and resumed at 1×, and reloaded after keyboard removal of Blender. The cue resumed at the missing worker. The original 19 lesson keys and their order are unchanged.

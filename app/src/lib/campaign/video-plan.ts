@@ -1,5 +1,7 @@
 import { egressHourly } from '../factory/class-stats';
+import { BatchJournal } from '../game/resources/batch-journal';
 import type { Trace } from '../factory/workload';
+import type { Factory } from '../factory/engine';
 import type { SiteOutage } from '../game/engine/faults';
 import { classPercentile as percentile, classRun, jobsSent } from './class-run';
 import type { Installation } from './equipment';
@@ -59,9 +61,22 @@ function scorecard(act: VideoAct, metrics: Readonly<Record<string, number>>) {
  * Runs one act of the video site on the installed floor. Every request is a real one on the shared factory engine,
  * so an upload transcoded on an app server holds the same processor the watch pages need.
  */
-export function videoPlan(act: VideoAct, board: Installation, seed: number, observe?: (trace: Trace) => void): SimulationPlan {
+export function videoPlan(
+	act: VideoAct, board: Installation, seed: number, observe?: (trace: Trace) => void, batches?: BatchJournal,
+	visits?: Pick<Factory, 'workloadStarted' | 'workloadPickup'>,
+): SimulationPlan {
 	const { sim, stats, rent, floor } = classRun({ id: act.id, title: act.title, objective: act.objective, client: 'Copper Pot',
-		keys: act.videos, budget: act.budget, classes: act.classes }, board, seed, drillOutages(act, board));
+		keys: act.videos, seconds: act.seconds, budget: act.budget, classes: act.classes }, board, seed, drillOutages(act, board));
+	// Include every installed log, even when only one has a visible replay.
+	const journals = new Map<string, BatchJournal>();
+	for (const n of board.nodes) if (n.tool === 'log') {
+		const connected = board.links.some(([from, to]) => from === n.id &&
+			board.nodes.some(target => target.id === to && (target.tool === 'report' || target.tool === 'db')));
+		journals.set(n.id, batches?.source === n.id ? batches : new BatchJournal(n.id, connected));
+	}
+	sim.batchJournals = journals;
+	sim.workloadStarted = visits?.workloadStarted;
+	sim.workloadPickup = visits?.workloadPickup;
 	// A replay may sample the same completed requests that feed the scorecard.
 	if (observe) {
 		const record = sim.workloadReplyObserved;
@@ -94,7 +109,7 @@ export function videoPlan(act: VideoAct, board: Installation, seed: number, obse
 			[m.uploadsProcessing]: Math.max(0, received - stats.ready - stats.lostAfterReceipt),
 			[m.readyP95]: stats.ready ? Math.round(stats.readyPercentile(95) / 100) / 10 : NaN,
 			[m.viewsCounted]: stats.viewsCounted,
-			[m.countDelay]: Math.round(stats.worstCountDelay() / 100) / 10,
+			[m.countDelay]: stats.worstCountDelay(Math.min(sim.now, duration), journals.values()) / 1000,
 			[m.failed]: Math.round(10 * stats.failedShare()) / 10,
 			[m.egress]: egress,
 			[m.lease]: rent,

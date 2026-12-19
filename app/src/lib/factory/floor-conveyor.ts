@@ -1,5 +1,5 @@
 import { corner, crate, rim, track, strokes } from './lunar-atlas.json';
-import { crates, gates, sorterPose, usesRim, type CrateMount, type CrateStamp, type MotionRate, type Stamp } from './lunar-transit';
+import { RailLoads, gates, sorterPose, usesRim, type CrateMount, type CrateStamp, type MotionRate, type RailStart, type Stamp } from './lunar-transit';
 import { crateSheets } from './lunar-crates';
 import type { QueueLine } from '../game/resources/broker';
 import { pixelCount } from './traffic-playback';
@@ -8,9 +8,10 @@ type Context = CanvasRenderingContext2D;
 export const sorterSheet = '/machines/sorter.png';
 
 /** An accepted batch and a simultaneous pickup drive opposite ears of the same chassis. */
-export function sorterCell(line: Pick<QueueLine, 'lastAdmission' | 'lastDispatch'>, now: number, still: boolean, motionRate: MotionRate = 1) {
+export function sorterCell(line: Pick<QueueLine, 'lastAdmission' | 'lastDispatch'>, now: number, still: boolean,
+	motionRate: MotionRate = 1, handoff = -Infinity) {
 	const { lastAdmission, lastDispatch } = line;
-	const phase = sorterPose(now, lastAdmission, lastDispatch, still, motionRate);
+	const phase = sorterPose(now, lastAdmission, lastDispatch, still, motionRate, handoff);
 	if (!phase) return -1;
 	const action = lastAdmission === lastDispatch ? 2 : lastAdmission > lastDispatch ? 0 : 1;
 	return action * strokes + phase - 1;
@@ -91,7 +92,8 @@ function stripPacket(packets: Awaited<ReturnType<typeof crateSheets>>, column: n
 	};
 }
 
-function paintRail(conveyor: CanvasImageSource, column: number, packet: CrateStamp) {
+export function paintRail(conveyor: CanvasImageSource, column: number, packet: CrateStamp) {
+	const loads = new RailLoads();
 	function railing(ctx: Context, x: number, y: number, front: boolean) {
 		ctx.drawImage(
 			conveyor,
@@ -121,11 +123,21 @@ function paintRail(conveyor: CanvasImageSource, column: number, packet: CrateSta
 	};
 	return {
 		railing,
-		unload(ctx: Context, line: QueueLine, x: number, y: number, now: number, still: boolean, motionRate: MotionRate = 1, mount?: CrateMount) {
+		unload(ctx: Context, line: QueueLine, x: number, y: number, now: number, still: boolean, motionRate: MotionRate = 1,
+			mount?: CrateMount, cargo = packet, handoff = -Infinity, starts?: ReadonlyMap<number, RailStart>) {
 			const raised = usesRim(line);
-			if (raised) gates(ctx, gate, line, x, y, now, still, motionRate);
-			crates(ctx, packet, line, x, y, now, still, motionRate, mount);
+			const pickup = raised && gates(ctx, gate, line, x, y, now, still, motionRate, handoff);
+			loads.draw(ctx, cargo, line, x, y, now, still, motionRate, mount, handoff, starts);
 			if (raised) railing(ctx, x, y, true);
+			// A full load hides the moving rollers. Illuminate the inset on
+			// the guard directly below each withdrawing pair until it resets.
+			if (pickup) {
+				ctx.fillStyle = pickup < 3 || pickup > 9 ? '#539b98' : '#9affdf';
+				for (let i = 0; i < line.departureCount; i++) {
+					const glass = rim.gate.lenses[track.length - 1 - line.departures[i].from];
+					for (const pixel of glass) ctx.fillRect(Math.round(x) + pixel[0], Math.round(y) + pixel[1], 1, 1);
+				}
+			}
 			if (line.depth > track.length) {
 				ctx.fillStyle = '#fff9df';
 				pixelCount(ctx, line.depth - track.length, x - 8, y + 29, 2);

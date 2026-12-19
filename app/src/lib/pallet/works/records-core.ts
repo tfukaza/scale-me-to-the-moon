@@ -1,4 +1,4 @@
-import { Engine } from '../../game/engine/engine';
+import { FiniteRun } from '../../game/engine/finite-run';
 import { CacheService } from '../../game/resources/cache';
 import { Reservations } from '../../game/resources/reservations';
 import type { Mark, Receipt } from './types';
@@ -125,29 +125,18 @@ export class Trial {
 	private readonly memory = new CacheService();
 	readonly marks: Mark[] = [];
 	readonly metrics = new Map<string, number>();
-	readonly engine: Engine<{ perform: () => void }>;
-	private horizon = 0;
+	private readonly run: FiniteRun;
 	private readonly samples = new Map<string, Mark>();
 
 	constructor(seed: number) {
-		this.engine = new Engine<{ perform: () => void }>(
-			{
-				open() {},
-				close() {},
-				handle(_, e) {
-					e.perform();
-				},
-			},
-			seed,
-		);
+		this.run = new FiniteRun(seed);
 	}
 
 	get now() {
-		return this.engine.now;
+		return this.run.engine.now;
 	}
 	at(at: number, perform: () => void, phase: 'delivery' | 'sample' = 'delivery') {
-		this.horizon = Math.max(this.horizon, at);
-		this.engine.schedule(at, { perform }, phase);
+		this.run.schedule(at, perform, phase);
 	}
 	/** Join the FIFO on arrival. Observe state at service start, after any
 	 * delivery (including a preceding commit) at that same instant. */
@@ -187,7 +176,7 @@ export class Trial {
 		until?: number,
 		version?: number,
 	) {
-		this.horizon = Math.max(this.horizon, at, until ?? 0);
+		this.run.include(Math.max(at, until ?? 0));
 		const mark: Mark = { at, pad, op, key, text, from, until, version };
 		this.marks.push(mark);
 		return mark;
@@ -205,10 +194,7 @@ export class Trial {
 		if (observed && (prior === undefined || n > prior)) this.samples.set(field, observed);
 	}
 	finish(goals: readonly Goal[], minimum: number): Receipt {
-		// Events can enqueue more events. Always include the final instant.
-		do {
-			this.engine.advanceTo(Math.max(minimum, this.horizon + 1));
-		} while (this.now <= this.horizon);
+		this.run.finish(minimum);
 		return {
 			duration: this.now,
 			marks: this.marks.sort((a, b) => a.at - b.at),

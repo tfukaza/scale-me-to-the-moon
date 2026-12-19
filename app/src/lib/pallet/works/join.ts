@@ -4,7 +4,7 @@ import { messageHopMs } from '../../game/traffic';
 import type { Joint, Mark } from '../../game/packet-mark';
 import { socket, fit, deck as bench, type Port } from './fitting';
 import { Trial } from './records-core';
-import type { Line, OrderCard, Receipt } from './types';
+import type { Application, Line, OrderCard, Receipt } from './types';
 type Pin = 'position' | 'stamp' | 'all';
 type Field = 'position' | 'stamp' | 'band';
 interface Settings {
@@ -44,7 +44,7 @@ const twin: JoinCard = {
 		'Fit one blue diamond and one gold circle engine. Tanks and nozzles arrive in different orders. Ship exactly the two matching pairs.',
 	lesson:
 		'An equality join compares a key from each input. Repeated keys can multiply the output. Arrival order cannot guarantee compatibility.',
-	pads: bench(['client', 'Launch dock'], ['app', 'Node.js'], ['store', 'Tanks'], ['store', 'Nozzles']),
+	pads: bench(['client', 'Launch dock'], ['app', 'Node.js', 'nodejs'], ['store', 'Tanks'], ['store', 'Nozzles']),
 	sockets: [jaw('left', 'Tank key'), jaw('right', 'Nozzle key')],
 	start: [0, 0],
 	left: [
@@ -120,7 +120,7 @@ function diagnose(l: Piece, r: Piece, plan: Settings, matched: boolean, wanted: 
 		field === 'position' ? 'positions differ' : field === 'stamp' ? 'connectors differ' : 'stripe counts differ';
 	return title + ' · Skipped · ' + reason;
 }
-function join(c: JoinCard, pins: readonly number[], seed: number): Receipt {
+function join(c: Application<JoinCard>, pins: readonly number[], seed: number): Receipt {
 	const plan = fit<Settings>({ left: 'position', right: 'position' }, c.sockets, pins);
 	const trial = new Trial(seed);
 	const compound = plan.fields && keyOf<Piece>(plan.fields);

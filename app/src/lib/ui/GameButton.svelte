@@ -5,4 +5,4 @@
 		HTMLButtonAttributes & { variant?: 'primary' | 'secondary' | 'quiet' } = $props();
 </script>
 
-<button {...attributes} {type} class={[variant, extra]}>{@render children?.()}</button>
+<button {...attributes} {type} class={['game-key', variant, variant === 'primary' && 'default', extra]}>{@render children?.()}</button>

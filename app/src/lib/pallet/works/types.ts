@@ -1,12 +1,23 @@
 import type { HostPhase } from '../../game/infrastructure/capacity';
 import type { Image } from '../../game/infrastructure/plan';
+import type { Grid, Trace } from '../../game/resources/module-grid';
 import type { Mark } from '../../game/packet-mark';
 import type { Schedule } from './schedule-trace';
 import type { DispatchPolicy } from '../../game/work-queue';
+import type { Glyph } from '../../factory/pixel-glyphs';
 export type { Mark };
 /** Each station owns physical sockets. A pin's value is its position, independent of translated labels. */
 export type Machine = 'client' | 'app' | 'queue' | 'worker' | 'store' | 'cache' | 'replica' | 'cron';
+// A pad's job and its installed equipment are independent of the localized name.
+// Generic pads use the standard machine for their job.
+export type Equipment = 'nodejs' | 'celery' | 'blender' | 'ffmpeg' | 'encoding-station'
+	| 'postgresql' | 'postgresql-replica' | 'mysql' | 's3' | 'kafka' | 'elasticsearch'
+	| 'kube-service' | 'node-server' | 'node-cloud' | 'nginx' | 'wan' | 'gpu' | 'terminal'
+	| 'otel' | 'nftables' | 'envoy' | 'redis' | 'rabbitmq' | 'api-host' | 'renderer-host' | 'pod-press';
 export interface Pad {
+	equipment?: Equipment;
+	/** A mount for a zonal disk has its own contact, separate from the Pod. */
+	volumeBay?: boolean;
 	/** A scheduling template and its row of Pod stamps share a platform. */
 	templateDeck?: boolean;
 	/** The platform targeted by this control. It can be out of free
@@ -20,14 +31,27 @@ export interface Pad {
 	routesFrom?: number;
 }
 export interface Socket {
+	/** A numbered arc on the router, or a control on a migration participant. */
+	ownerControl?: number | 'copy' | 'catch' | 'verify' | 'switch';
+	/** Fitted on the conveyor grid, never through the equipment inspector. */
+	programCell?: boolean;
+	ingredient?: { part: 'engine' | 'cone' | 'tank' | 'nozzle'; into: 'engine' | 'rocket' };
 	/** The control is bolted to either the host or the workload template. */
 	podControl?: 'hardware' | 'purchase' | 'toleration' | 'parallel';
 	/** Physical detents. The caption may be localized independently of these values. */
 	podGauge?: { axis: 'copies' | 'units' | 'minimum'; stops: readonly number[]; unitLabel?: string };
 	/** Physical power feeds, in pin order. Captions can be localized. */
 	powerZones?: readonly string[];
+	/** Capacity requested by each copy, independent of the replica count. */
+	templateUnits?: readonly number[];
+	/** Rental policy on a host. The contact closes at the fitted time. */
+	leaseClock?: readonly ('warm' | 'automatic' | number)[];
 	/** The same routing choice controls the local module and the remote path. */
-	local?: { host: number; machine: NonNullable<Mark['localWorkKind']>; value: 0 | 1 };
+	local?: {
+		host: number; machine: NonNullable<Mark['localWorkKind']>; value: 0 | 1;
+		/** A removable gauge routes just this family of orders. */
+		handoff?: { remote: number; part: number; name: string };
+	};
 	/** Fitted by default only when opening a build from before these sockets existed. */
 	legacyPin?: number;
 	/** Repeat the editable roof and its local connections on the same host. */
@@ -36,7 +60,6 @@ export interface Socket {
 	coreSizes?: readonly number[];
 	/** Clock rate changes operation durations independently of floor count. */
 	cpuSpeed?: boolean;
-	stackOnly?: boolean;
 	/** A waiting rack is fitted directly at the ground-level intake. */
 	waitingRack?: boolean;
 	/** Routes reads accompanied by a previous save receipt. */
@@ -49,35 +72,29 @@ export interface Socket {
 	jack?: number;
 	/** Extra hourly rent for this subscription, independent of cable length. */
 	subscriptionRent?: number;
-	/** Hardware the player can place independently of this cable. */
-	construction?: 'both' | 'source' | 'target';
+	/** Hardware the player can place independently of this cable. A socket
+	 * without a jack builds its own pad: pin 1 while the building stands. */
+	construction?: 'both' | 'source' | 'target' | 'pad';
 	/** A physical part or payload at each setting. Also mounts directly on the machine. */
 	faces?: readonly number[];
 	/** Increasing equipment settings can be changed on the foundation. */
 	dial?: boolean;
+	/** Replica dial also operated directly from the service's mounted blades. */
+	podDial?: boolean;
 	/** The setting alone does not identify this control. */
 	dialLabel?: boolean;
-	/** A local lead, indexed by source and destination bay. The default path returns the result. */
-	patch?: { from: number; to: number; reversible?: boolean; peerPin?: 1 | 2 };
-	module?: {
-		input:
-			| 'loaded'
-			| 'empty'
-			| 'return'
-			| 'cpu'
-			| 'blueprint'
-			| 'package'
-			| 'stamp-cpu'
-			| 'read-cpu'
-			| 'access-cpu';
-		/** Saved pin order can vary by bay. Always move the actual tool. */
-		tools?: readonly ('empty' | 'filter' | 'router' | 'clone')[];
-		parts: readonly string[];
-		/** Physical A and B terminals for a two-output Router. */
-		outputs?: readonly [number, number];
-		sprites: readonly number[];
-	};
+	/** Endpoints for a programmable two-output router. */
+	destinations?: readonly number[];
+	/** Tool options for the independent lookup stages at the service inlet. */
+	accessLink?: boolean;
+	accessTools?: readonly ('clone' | 'filter' | 'empty')[];
 	toggles?: readonly string[];
+	ruleEditor?: {
+		readonly input: { label: string; icon: Glyph };
+		readonly action: string;
+		readonly output: { label: string; icon: Glyph };
+		readonly choices: readonly { label: string; detail: string; icon: Glyph }[];
+	};
 	/** Show the number of subscriber boxes for each part. */
 	reach?: boolean;
 	symbols?: readonly { name: string; part: number; reach?: number }[];
@@ -95,7 +112,7 @@ export type FloorControl =
 			label: string;
 			settings?: readonly string[];
 			output?: 'engine' | 'rocket';
-			ingredient?: { part: 'engine' | 'cone' | 'tank' | 'nozzle'; into: 'engine' | 'rocket' };
+			ingredient?: Socket['ingredient'];
 	  }
 	| {
 			kind: 'filter';
@@ -111,7 +128,12 @@ export interface SiteMap {
 	readonly sections: readonly { name: string; pads: readonly number[] }[];
 }
 export interface OrderCard {
+	roof?: import('./roof-program').Roof;
+	/** A construction contract stores the whole tile grid as its build. */
+	shipyard?: import('../../shipyard/contracts').Contract;
 	site?: SiteMap;
+	/** Groups of one or two neighboring foundations, stacked as rows on a narrow floor. */
+	aisles?: readonly (readonly [number] | readonly [number, number])[];
 	cargo?: 'parts' | 'assemblies' | 'models' | 'order';
 	id: string; // chapter id
 	goal: number; // 1-based
@@ -128,13 +150,15 @@ export interface OrderCard {
 	sockets: readonly Socket[];
 	/** Optional on-machine controls in socket order. */
 	controls?: readonly FloorControl[];
-	start: readonly number[]; // indices into options
+	start: readonly number[]; // socket positions or the starting construction grid
 }
 export interface Check {
 	/** Optional physical counter that also belongs on the machine. */
-	resource?: 'cpu';
+	resource?: 'cpu' | 'origin' | 'counter';
 	/** A fixed charge belongs to the build, independent of any one request. */
 	bill?: { text: string; pad?: number };
+	/** A missing observation has no elapsed time to compare in the target panel. */
+	unmeasured?: string;
 	/** Index of the sampled event that explains this measurement. */
 	focus?: number;
 	/** Inclusive deadline for this result, in simulated milliseconds from the start. */
@@ -146,6 +170,30 @@ export interface Check {
 	unit?: string;
 }
 export interface Receipt {
+	disks?: import('./mounted-disks').MountedDisks;
+	scale?: import('./scale-trace').ScaleTrace;
+	reads?: import('./cluster-reads').ClusterReads;
+	assembly?: import('./assembly-orders').AssemblyReplay;
+	streams?: readonly import('./stream-trace').StreamTicket[];
+	jobs?: readonly import('./job-trace').JobLog[];
+	addresses?: import('./address-trace').AddressLog;
+	calendar?: import('./calendar-replay').CalendarReplay;
+	dispatch?: import('./dispatch-board').DispatchReplay;
+	ownership?: import('./ownership-board').OwnershipReplay;
+	program?: import('./roof-program').ProgramReplay;
+	/** Labels for the committed rows exposed by a keyed table's storage pockets. */
+	keyedTable?: {
+		readonly pad: number;
+		readonly name: string;
+		readonly keyLabel: string;
+		readonly valueLabel: string;
+		readonly addresses: readonly string[];
+		readonly snapshots: readonly { at: number; rows: readonly import('../../game/packet-mark').StockItem[] }[];
+	};
+	reader?: 'ready' | 'unwired' | 'missing';
+	installedPrograms?: readonly { pad: number; grid: Grid; width: number; traces: readonly Trace[] }[];
+	/** One entry per customer intent. Separate from the equipment journal. */
+	clients?: readonly import('../../game/resources/client').ClientReading[];
 	/** Measured by source, even when a second pool finishes the work. */
 	connected?: number;
 	rooms?: readonly { pad: number; missing: number; waves: readonly { sent: number; onTime: number }[] }[];
@@ -167,11 +215,16 @@ export interface Receipt {
 	checks: Check[];
 	duration: number; // ms
 }
+/** Keep discriminated unions intact when removing the curriculum and initial build. */
+export type Application<T> = T extends OrderCard
+	? Omit<T, 'id' | 'goal' | 'title' | 'brief' | 'promise' | 'lesson' | 'start'>
+	: never;
+
 export interface Line<T extends OrderCard = OrderCard> {
 	cards: readonly T[];
 	/** Optional same-board transfer after a clear. */
 	extra?: ReadonlyMap<T, T>;
-	run: (card: T, pins: readonly number[], seed: number) => Receipt;
+	run: (card: Application<T>, pins: readonly number[], seed: number) => Receipt;
 }
 
 /** What the scheduler requested, admitted and left waiting at one instant.
@@ -183,6 +236,8 @@ export interface PodState {
 	ready: number;
 	pending: number;
 	reason: string;
+	/** The specific constraint on an unambiguously selected machine. */
+	blocked?: { host: number; by: 'gpu' | 'taint' };
 	rollout?: string;
 	failed?: number;
 }
@@ -195,9 +250,13 @@ export interface Fitted {
 	/** Reservation for each copy of a fixed service sharing a variable rack. */
 	fixedPods?: { units: number; base: number; maximum: number };
 	schedule?: Schedule;
+	/** The measured hourly closes for a fixed press without a forecast selector. */
+	pressHistory?: readonly import('./calendar-replay').Cohort[];
 	/** Actual cluster placement after each change, in host capacity units. */
 	host?: {
 		capacity: number;
+		/** Credits per second. Paid intervals are in simulated milliseconds. */
+		lease?: { rate: number; spans: { from: number; until: number }[] };
 		power?: { id: string; zone: string };
 		assembly?: boolean;
 		busy?: [start: number, end: number, slot: number][];
@@ -214,11 +273,15 @@ export interface Fitted {
 			pods: readonly {
 				id: number;
 				group: string;
+				/** Logical service on the floor. Several services can share one host. */
+				servicePad?: number;
 				slot: number;
 				offset: number;
 				units: number;
 				ready: boolean;
 				image?: Image;
+				/** Accelerator required by the placement, independent of the host hardware. */
+				gpu?: boolean;
 				sidecar?: boolean;
 				version?: number;
 				failed?: boolean;
@@ -229,22 +292,18 @@ export interface Fitted {
 	/** Includes the active send, excludes calls already on the wire. */
 	sendSlots?: number;
 	/** Visible rows before the first packet, restored on rewind. */
-	initialShelf?: readonly { key: number; version: number }[];
+	initialShelf?: Mark['shelf'];
 	/** A complete machine history when the journal keeps only selected examples. */
 	activity?: readonly Mark[];
 	/** The reader copies retained entries, including when it has no current subscription. */
 	retainedLog?: boolean;
+	/** A log with its own optional batch consumer. */
+	batches?: import('../../game/resources/batch-journal').BatchJournal;
 	lanes?: 1 | 2;
 	/** Independent storage processors, including the main lift. */
 	diskLanes?: number;
-	/** Installed request processors, including idle and offline copies. */
-	cores?: {
-		readonly count: number;
-		readonly stackOnly?: boolean;
-		readonly fixed?: boolean;
-		readonly tool: 'store' | 'clone' | 'both';
-		readonly rack?: number;
-	};
+	/** Physically separate stores with independent reservation histories. */
+	diskBank?: import('./disk-bank').DiskBank;
 	policy?: Readonly<DispatchPolicy>;
 	/** Broker lanes in the order this consumer can take work. */
 	sources?: readonly (0 | 1)[];
@@ -257,10 +316,14 @@ export interface Fitted {
 	/** Replay positions of parcels emitted by this machine. */
 	dispatches?: readonly number[];
 	offline?: boolean;
+	/** Reserved floor space without a physical machine or any controls. */
+	vacant?: boolean;
 	/** A partially connected consumer cannot perform its full job. */
 	missingPort?: 'input' | 'output';
 	/** The replica has a feed but no clients routed to it. */
 	copyOnly?: boolean;
+	/** Physical capacity, including fitted positions lost to an outage. */
+	installedSlots?: number;
 	tier?: number;
 	/** Independent local processors. A faster single CPU still has one deck. */
 	localCpus?: number;

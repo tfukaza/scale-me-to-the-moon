@@ -1,3 +1,5 @@
+import type { RoofSize } from '../../game/resources/node-program';
+import { roofInstallation } from './roof-program';
 import { cronJobs } from './cron-jobs';
 import { crafting, repairsLab, rushLab } from './crafting';
 import { blueprints } from './blueprints';
@@ -7,6 +9,7 @@ import { records } from './records';
 import { line } from './line';
 import { menuChapters } from '../../campaign/chapters';
 import { path } from './path';
+import { practiceRoofs } from './practice-roof';
 import { juniorFleet } from './junior-fleet';
 import { juniorPath } from './junior-path';
 import { juniorRecords } from './junior-records';
@@ -17,9 +20,14 @@ import { kitLine } from './kit-line';
 import { kitRecords } from './kit-records';
 import { kitStamps } from './kit-stamps';
 import { platformLab } from './kit-platform';
-import type { OrderCard, Line, Receipt } from './types';
+import type { Application, OrderCard, Line, Receipt } from './types';
 
 export interface Shift {
+	/** Present on a goal of a long-running Campaign installation. */
+	premise?: string;
+	followup?: string;
+	/** A guided stage. Menus mark it with the book and the floor coaches each step. */
+	tutorial?: boolean;
 	card: OrderCard;
 	rank: string;
 	chapter: string;
@@ -27,20 +35,28 @@ export interface Shift {
 	total: number;
 	level?: number;
 	bonus?: boolean;
-	measure(pins: readonly number[], seed?: number): Receipt;
+	measure(pins: readonly number[], seed?: number, size?: RoofSize): Receipt;
 }
-export const register = <T extends OrderCard>(line: Line<T>) => {
-	const load = (card: T) => ({
+/** Strip the ticket once, before the application sees the workload. The
+ * player can reuse it with any installation or measurement seed. */
+export function bindBoard<T extends OrderCard>(card: T, run: Line<T>['run']) {
+	const { id, goal, title, brief, promise, lesson, start, ...application } = card;
+	// The rest operator preserves the actual union variant at runtime.
+	const profile = application as Application<T>;
+	return {
 		card,
-		measure: (pins: readonly number[], seed = 7143) => line.run(card, pins, seed),
-	});
+		measure: (pins: readonly number[], seed = 7143, size?: RoofSize) => run(roofInstallation(profile, size), pins, seed),
+	};
+}
+
+export function register<T extends OrderCard>(line: Line<T>) {
 	return line.cards.map((card) => {
 		const other = line.extra?.get(card);
-		return { ...load(card), extra: other ? load(other) : undefined };
+		return { ...bindBoard(card, line.run), extra: other ? bindBoard(other, line.run) : undefined };
 	});
-};
+}
 export const extras = new Map<Shift, Shift>();
-const entries = [...register(path), ...register(fleet), ...register(records), ...register(line)];
+const entries = [...register(practiceRoofs(path)), ...register(fleet), ...register(records), ...register(line)];
 export const syllabus = [
 	{ tier: 'New Grad', title: 'Your first web server', id: 'first-server', workloads: ['first-server'] },
 	...menuChapters('New Grad'),
@@ -90,11 +106,11 @@ export const playable = [...shifts, ...experiments, ...cronLab];
 // The course has its own practice memory. Compare either version of a goal
 // without replacing the other one's design or touching campaign progress.
 const workshop = [
-	...register(kitPath),
+	...register(practiceRoofs(kitPath)),
 	...register(kitRecords),
 	...register(kitLine),
 	...register(kitStamps),
-	...register(juniorPath),
+	...register(practiceRoofs(juniorPath)),
 	...register(juniorRecords),
 	...register(juniorFleet),
 	...register(juniorLine),

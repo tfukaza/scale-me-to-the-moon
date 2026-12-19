@@ -1,8 +1,8 @@
 import { pads, socket, type Goal } from './records-core';
 import type { RecordCard } from './records';
 
-const stack = pads(['client', 'Visitors'], ['app', 'Node.js'], ['store', 'PostgreSQL']);
-const products = pads(['client', 'Shoppers'], ['app', 'Node.js'], ['store', 'Catalog']);
+const stack = pads(['client', 'Visitors'], ['app', 'Node.js', 'nodejs'], ['store', 'PostgreSQL', 'postgresql']);
+const products = pads(['client', 'Shoppers'], ['app', 'Node.js', 'nodejs'], ['store', 'Catalog']);
 const folder = socket(
 	2,
 	'index',
@@ -129,8 +129,8 @@ const fieldData = {
 const archive = { rows: 73, fields: [[]] };
 const studio = { op: 'insert', existing: 800, total: 3, gap: 120, unit: 5 } as const;
 const predicates = { width: 10, total: 1000 };
-const history = pads(['client', 'Jo'], ['app', 'Node.js'], ['store', 'Activity']);
-const network = pads(['client', 'Jo'], ['app', 'Node.js'], ['store', 'Connections']);
+const history = pads(['client', 'Jo'], ['app', 'Node.js', 'nodejs'], ['store', 'Activity']);
+const network = pads(['client', 'Jo'], ['app', 'Node.js', 'nodejs'], ['store', 'Connections']);
 const suggestion = { expected: 'Rae', mutual: 2, crowd: 140 };
 
 export const shelves: RecordCard[] = [
@@ -373,9 +373,9 @@ export const shelves: RecordCard[] = [
 		lesson:
 			'Separate stores buy independent queues. A transaction protects both checkout writes even when the network fails.',
 		pads: pads(
-			['app', 'Node.js'],
+			['app', 'Node.js', 'nodejs'],
 			['store', 'Documents'],
-			['store', 'PostgreSQL'],
+			['store', 'PostgreSQL', 'postgresql'],
 			['store', 'Activity'],
 			['store', 'Graph'],
 		),

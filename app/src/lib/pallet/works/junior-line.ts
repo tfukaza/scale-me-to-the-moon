@@ -1,7 +1,8 @@
+import { installedLanes, lookupRoof } from './service-lanes';
 import { piece } from '../../game/resources/order';
 import { line } from './line';
-import { renderFarm, receipts } from './line-cards';
-import { configure, fit, Tape, type Feed, type LineCard, type ReadTool, type StationPlan } from './line-core';
+import { renderFarm, receipts, withServerPool } from './line-cards';
+import { configure, fit, Tape, workClass, type Feed, type LineCard, type ReadTool, type StationPlan } from './line-core';
 import type { Port } from './fitting';
 import { celebrity, growth, runFeed } from './line-feed';
 import { uploads } from './line-upload';
@@ -30,7 +31,7 @@ const render: LineCard[] = renderFarm.map((card) => {
 			msPerPiece: 500,
 			priority: '0',
 			work: batch.work.map((job) => {
-				const parts = job.kind === batch.priority ? [0] : final;
+				const parts = workClass(job) === batch.priority ? [0] : final;
 				const pack = () => parts.map((part) => piece(part, job.key));
 				return { ...job, box: { wanted: pack(), payload: pack() } };
 			}),
@@ -134,7 +135,6 @@ function reader(side: 'leftReader' | 'rightReader'): Port<StationPlan> {
 	const tools: ReadTool[] =
 		side === 'leftReader' ? ['empty', 'clone', 'filter'] : ['filter', 'empty', 'clone'];
 	const names = { empty: 'Empty', filter: 'Filter', clone: 'Clone' };
-	const sprites = { empty: 0, filter: 1, clone: 2 };
 	const socket = fit(
 		1,
 		side,
@@ -144,7 +144,6 @@ function reader(side: 'leftReader' | 'rightReader'): Port<StationPlan> {
 	);
 	return {
 		...socket,
-		module: { input: 'read-cpu', tools, parts: socket.options, sprites: tools.map((tool) => sprites[tool]) },
 		legacyPin: side === 'rightReader' ? 0 : undefined,
 	};
 }
@@ -154,17 +153,16 @@ function outlet(from: number): Port<StationPlan> {
 			1,
 			from === left ? 'leftReply' : 'rightReply',
 			from === left ? 'CPU 1 out' : 'CPU 2 out',
-			'Both sides read together. A reader in front only fills the space left by the first reader.',
+			'With two Reply paths both readers work in parallel. Route to the next CPU to fill only the space left in the tray.',
 			['Reply', 'reply'],
 			['Disconnected', 'open'],
 			[from === left ? 'CPU 2' : 'CPU 1', 'peer'],
 		),
-		patch: { from, to: from === left ? right : left, peerPin: 2 },
 		legacyPin: 0,
 	};
 }
 
-function connectedReaders(plan: StationPlan) {
+function connectedReaders(plan: StationPlan, roof: ReturnType<typeof lookupRoof>) {
 	const readers: NonNullable<Feed['readers']> = {};
 	const a = { output: left, tool: plan.leftReader, lead: plan.leftReply };
 	const b = { output: right, tool: plan.rightReader, lead: plan.rightReply };
@@ -179,14 +177,14 @@ function connectedReaders(plan: StationPlan) {
 		else if (tail.lead === 'peer') chainFault = { output: tail.output, reason: 'Loop · no Reply' };
 		else if (tail.lead !== 'reply')
 			chainFault = { output: tail.output, reason: 'Chain · Reply disconnected' };
-		else if (tail.tool !== head.tool) firstReader = head.tool;
+		else if (tail.tool !== head.tool) firstReader = roof.chain;
 	}
-	for (const { tool, output, lead } of [a, b]) {
+	for (const [lane, { tool, output }] of [a, b].entries()) {
 		if (!tool || tool === 'empty' || readers[tool]?.connected) continue;
 		// Two identical sources collapse into the one that returns the result.
 		readers[tool] = {
 			output,
-			connected: !chainFault && (lead === 'reply' || (lead === 'peer' && !!firstReader)),
+			connected: !chainFault && roof.connected[lane],
 		};
 	}
 	return { readers, firstReader, chainFault };
@@ -257,20 +255,20 @@ function launches(card: LineCard, title: string, brief: string, lesson: string, 
 		pads: [
 			{ kind: 'client', name: 'Crews' },
 			...card.pads.slice(1, 4),
-			{ kind: 'store', name: 'PostgreSQL' },
-			{ kind: 'cache', name: 'Redis' },
+			{ kind: 'store', name: 'PostgreSQL', equipment: 'postgresql' as const },
+			{ kind: 'cache', name: 'Redis', equipment: 'redis' as const },
 		],
 		sockets: launchSockets,
 		controls: [
 			{ kind: 'filter', label: 'Pack on write', keys, masks: pack.masks },
-			{ kind: 'module' },
+			{ kind: 'switch', label: '1' },
 			{ kind: 'filter', label: 'Add on read', keys, masks: pull.masks },
 			{ kind: 'switch', label: 'Cache' },
 			{ kind: 'switch', label: 'Key' },
 			{ kind: 'switch', label: 'Index', settings: ['Scan', 'Crew ↓'] },
-			{ kind: 'module' },
-			{ kind: 'module' },
-			{ kind: 'module' },
+			{ kind: 'switch', label: '2' },
+			{ kind: 'switch', label: '1 out' },
+			{ kind: 'switch', label: '2 out' },
 		],
 		goals: card.goals.map((goal) => (goal[0] === 'writes' ? ['writes', 'Box updates', goal[2], true] : goal)),
 		load: {
@@ -303,7 +301,7 @@ const surge = launches(
 );
 
 export const juniorLine: Line<LineCard> = {
-	cards: [...render, ...intake, ...ledger, quiet, landing],
+	cards: [...render, ...intake, ...ledger.map(withServerPool), quiet, landing],
 	extra: new Map([
 		[landing, surge],
 		...workerLabs(render, 'blender'),
@@ -312,7 +310,11 @@ export const juniorLine: Line<LineCard> = {
 	run(card, pins, seed) {
 		if (card.load.mode !== 'projection') return line.run(card, pins, seed);
 		const plan = configure(card, modulePins(card.sockets, pins));
-		const wiring = connectedReaders(plan);
+		const roof = lookupRoof([
+			{ tool: plan.leftReader ?? 'empty', output: plan.leftReply ?? 'reply' },
+			{ tool: plan.rightReader ?? 'empty', output: plan.rightReply ?? 'reply' },
+		], 'storage');
+		const wiring = connectedReaders(plan, roof);
 		const { readers } = wiring;
 		plan.list = !!readers.clone?.connected;
 		const batch = card.load;
@@ -330,6 +332,8 @@ export const juniorLine: Line<LineCard> = {
 		};
 		runFeed({ ...batch, ...wiring, load: { ...batch.load, program } }, plan, seed, tape);
 		const receipt = tape.receipt(card.goals);
+		receipt.reader = readers.filter?.connected ? 'ready' : readers.filter ? 'unwired' : 'missing';
+		receipt.installedPrograms = [installedLanes(receipt, 1, roof)];
 		// Stop once per launch and once per returned page, never per fan-out copy.
 		receipt.stops = receipt.marks.flatMap((m, i) =>
 			m.slip || m.handoff || (m.op === 'write' && m.stage === 'Ledger' && m.request?.operation === 'Create')

@@ -40,4 +40,4 @@ Ran the same introductory Tutorial and Factory classes used by Measure at seed *
 | Same board, modem reply leg blocked | Injected simulator failure | 0% | 0 | Zero qualifying replies from 208 offered reads and two author attempts across the full run. The app inspector did not expose the failure-injection switch. |
 | Same machines with the app-to-primary cable missing | Player can reach this stage | — | — | Measure is disabled. This gate keeps an unscorable board out of the benchmark. |
 
-[Brief and Measure runner](../../../../app/src/lib/factory/FactoryGame.svelte) · [Audience workload and scoring](../../../../app/src/lib/factory/tutorial.ts) · [Placement and wiring cues](../../../../app/src/lib/factory/tutorial-prompts.ts) · [Existing reply-path tests](../../../../app/src/lib/factory/__tests__/tutorial.test.ts)
+[Brief and Measure runner](../../../../app/src/lib/factory/FactoryGame.svelte) · [Audience workload and scoring](../../../../app/src/lib/factory/tutorial.ts) · [Placement and wiring cues](../../../../app/src/lib/factory/tutorial-prompts.ts) · Existing reply-path tests

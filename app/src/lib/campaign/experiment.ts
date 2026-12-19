@@ -1,5 +1,6 @@
 import type { models as registry } from './models';
 import type { CaseBrief } from '../factory/cases/catalog';
+import type { Tool } from './equipment';
 import type { Mission, PlayableModel, ScheduledAction, Settings } from './runtime';
 
 /**
@@ -11,6 +12,8 @@ export type InstalledModel = 'publishing' | 'render' | 'queue' | 'pool' | 'netwo
 export type ModelName = keyof typeof registry;
 export interface Experiment extends Omit<Mission, 'start'> {
 	model: ModelName | InstalledModel | CaseBrief;
+	/** Override the model's default tool for receiving requests and reading settings. */
+	receiver?: Tool;
 	duration: number;
 	interval?: number;
 	configuration?: Settings;

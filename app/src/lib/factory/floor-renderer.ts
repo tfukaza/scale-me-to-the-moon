@@ -1,33 +1,42 @@
-import { LinkMotion, paintLead } from './link-motion';
+import { drawDeskPlatform, crateStrip, platformModels, platformPreviews, serviceArt } from './desk-platform';
+import { roofAssets, roofRenderer, type MountedRoof } from './open-roof';
+import { conveyorPhase } from '../pallet/works/grid-floor';
+import { deskStroke } from './desk-stroke';
+import { LinkMotion, paintLead, seatedJack, type LeadJack } from './link-motion';
 import { AnimationFrames } from '../ui/animation-frames';
 import { padFilm, padSteps } from './yard-atlas';
-import { lifeUrl, paintLife } from './life';
-import { deckTileSheet, deckRepeatSheet, deckShadowSheet, stampShadow } from './deck-sprites';
+import { lifeAlpha, lifeUrl, paintLife } from './life';
+import { deckTileSheet, deckRepeatSheet, deckShadowSheet, stampCompactShadow, stampShadow } from './deck-sprites';
 import { handoffSheet, updateHandoff, paintHandoff } from './floor-handoff';
 import { raisedCable, socketRise } from './floor-cable';
+import { cableUnderpassArt, paintUnderpass, type Underpass } from './cable-underpass';
 import { motionStep, FloorMotion } from './floor-motion';
 import type { InstancePhase } from './service-art';
 import { podArtUrls, podOpacity, podInset, podSpriteX, podSpriteY, podStackHeight, podUrl } from './pod-art';
 import type { Board, Kind, Machine } from './topology';
-import { project, rimSides } from './isometric';
+import { project, rimSides, type CableWalls } from './isometric';
 import { footprintRadius, machineRadius, type RimPort } from './topology';
 import type { Point } from '$lib/game/polyline';
 import { machineSprites, type machineSprite } from './machine-sprites';
 import { drawDeck, earthFiber, mountingPlate, pixelPath, type Deck } from './floor-material';
 import { pixelLine } from './pixel-line';
 import type { ViewFrame } from './pixel-camera';
-import { TrafficPlayback, dotSize, dotStyles, pixelCount, serviceSlotColor, slotOutline, slotOutlineColor, streakColors, type DotStyle, type PlaybackFrame, type PlaybackRoute, type TrafficPainter } from './traffic-playback';
+import { TrafficPlayback, dotSize, dotStyles, pixelCount, serviceSlotColor, slotOutline, slotOutlineColor, streakColors, type DotStyle, type FlashStyle, type PlaybackFrame, type PlaybackRoute, type TrafficPainter } from './traffic-playback';
 import type { TrafficView } from '../game/traffic';
-import { ethernetArt, jackOrigin, jackSprite, cableSheet, cableJackFacing, jackFacing, type JackFacing } from './ethernet-jack';
+import { ethernetArt, jackOrigin, jackSprite, cableSheet, jackFacing, lightContact, type JackFacing } from './ethernet-jack';
 
-import { renderCrane } from './lunar-crane';
+import { adapterInsetAt, deskModem, modemArt } from './desk-modem';
+import { drawDeskVault, vaultArt, vaultModels, vaultPreviews } from './desk-postgres';
 import { crateStamp } from './lunar-crates';
 import { conveyorPainter, paintSorter, sorterSheet } from './floor-conveyor';
 import { usesRim } from './lunar-transit';
 import { rim } from './lunar-atlas.json';
 import { liftSheet, paintMachine, drawExhaust } from './floor-sprite';
 import type { QueueLine } from '../game/resources/broker';
+import type { Direction } from '../game/resources/module-grid';
 import { exhaustSheet, foundationSheet, moduleSheet, readModuleSheet, mountRise, type Pressure } from './floor-exhaust';
+import { fabricBody, fabricPose, fabricSheet } from '../pallet/works/fiber-switches';
+import type { FabricPanel } from './fabric-floor';
 
 export interface FloorNode extends Point {
 	/** The yard draws this host directly on the deck. */
@@ -43,11 +52,15 @@ export interface FloorNode extends Point {
 	copies?: readonly InstancePhase[];
 	cluster?: Machine['cluster'];
 	modules?: Machine['modules'];
+	program?: Machine['program'];
+	span?: Machine['span'];
 	sprite: ReturnType<typeof machineSprite>;
 	smoking?: boolean;
 	active?: boolean;
 }
-export interface FloorRoute {
+export interface FloorRoute extends PlaybackRoute {
+	fabric?: boolean;
+	walls?: CableWalls;
 	yardStart?: boolean;
 	yardEnd?: boolean;
 	jacket?: string;
@@ -77,8 +90,14 @@ export interface FloorFrame {
 	/** Output pixels per world pixel for a fixed composition on the shared art grid. */
 	rasterScale?: number;
 	frame: ViewFrame;
+	viewTurn?: Direction;
 	nodes: FloorNode[];
+	roof?: MountedRoof;
+	roofOutline?: { points: readonly Point[]; valid: boolean };
 	routes: FloorRoute[];
+	patchedCables?: FloorRoute[];
+	fabricPanels?: readonly FabricPanel[];
+	underpasses?: ReadonlyMap<string, { readonly front: readonly Underpass[]; readonly rear: readonly Underpass[] }>;
 	flow: ReadonlyMap<string, number>;
 	replyFlow: ReadonlyMap<string, number>;
 	/** Every packet's cable crossings and machine stays, played back at `clock`. */
@@ -98,20 +117,19 @@ export interface FloorFrame {
 	guidePath?: readonly Point[];
 	draft?: Point[];
 	highlightCable?: FloorRoute;
+	focusedCables?: ReadonlySet<string>;
+	cableOwner?: string;
 	marked?: readonly string[];
 	destination?: string;
 	ingressId?: string;
 	stillTraffic?: boolean;
-	rim?: { center: Point; radius: number; side: RimPort['side']; socket: Point };
-	suggestion?: Point;
+	rim?: { center: Point; radius: number; span?: Machine['span']; side: RimPort['side']; socket: Point };
+	suggestion?: Point & { radius?: number };
 	ghost?: Point & { url: string; radius: number };
 }
 
 const elbow = '/fiber-elbow.png',
 	drop = '/fiber-drop.png';
-const crateStrip = '/lunar/crate-strip.png';
-const craneLife = '/lunar/crane-life.png';
-const craneSheet = '/lunar/crane-sheet.png';
 const conveyorSheet = '/lunar/rabbit-rim.png';
 
 export async function decodeArt(url: string) {
@@ -123,25 +141,28 @@ export async function decodeArt(url: string) {
 
 async function loadArt(f: FloorFrame) {
 	// The GPU atlas covers every buildable bay. Smaller canvas boards decode new machines as placed.
-	const sprites = f.bays?.length ? machineSprites : f.art ? [] : f.nodes.map(node => node.sprite);
-	const urls = new Set([...sprites.flatMap(s => [s.motionUrl, s.readUrl]),
-		exhaustSheet, foundationSheet, padFilm, deckTileSheet, deckShadowSheet, handoffSheet, crateStrip, ...ethernetArt]);
+	const fiber = !f.bays?.length && !f.art && f.deck && (f.fibers || f.nodes.some(n => n.sprite.art === 'client'));
+	const sprites = f.bays?.length ? machineSprites : f.art ? [] :
+		f.nodes.map(node => node.sprite).filter(s => !fiber || s.art !== 'client');
+	const urls = new Set([...sprites.flatMap(s => s.vault ? [vaultArt] : s.platform ? [...serviceArt] : [s.motionUrl, s.readUrl]),
+		exhaustSheet, foundationSheet, padFilm, deckTileSheet, deckShadowSheet, handoffSheet, crateStrip, ...ethernetArt, cableUnderpassArt]);
+	if (f.roof || f.nodes.some(n => n.program)) for (const url of roofAssets) urls.add(url);
 	if (!f.bays?.length) {
-		for (const s of sprites) if (s.art !== 'client' || !f.deck || f.fibers?.length === 0) urls.add(lifeUrl(s.model));
+		for (const s of sprites) if (!s.vault && !s.platform) urls.add(lifeUrl(s.model));
 		if (f.nodes.some(n => n.cluster)) {
 			urls.add(lifeUrl('pod-web-ready'));
 			urls.add(lifeUrl('pod-render-ready'));
 		}
 	}
-	if (f.bays?.length) for (const sprite of sprites) urls.add(sprite.url);
+	if (f.bays?.length) for (const sprite of sprites) if (!sprite.vault && !sprite.platform) urls.add(sprite.url);
 	if (f.bays?.length || f.nodes.some(n => n.cluster)) for (const url of podArtUrls) urls.add(url);
 	if (f.bays?.length || f.nodes.some(n => n.modules?.length)) { urls.add(moduleSheet); urls.add(readModuleSheet); }
 	if (f.bays?.length) { urls.add(deckRepeatSheet); urls.add(elbow); urls.add(drop); }
-	else if (!f.art && f.fibers?.length !== 0 && f.deck && f.nodes.some(n => n.sprite.art === 'client')) {
-		urls.add(craneSheet);
-		urls.add(craneLife);
+	else if (fiber) {
+		urls.add(modemArt);
 	}
 	if (!f.art && !f.bays?.length) urls.add(conveyorSheet);
+	if (f.fabricPanels) urls.add(fabricSheet);
 	if (!f.art && f.nodes.some(n => n.line)) urls.add(sorterSheet);
 	if (!f.art && sprites.some(s => s.lift)) urls.add(liftSheet);
 	return new Map(await Promise.all([...urls].map(async url => [url, await decodeArt(url)] as const)));
@@ -151,7 +172,7 @@ export async function drawFloor(layer: HTMLElement, frame: (elapsedMs?: number) 
 	const initial = frame();
 	const art = await loadArt(initial);
 	if (signal.aborted) return;
-	if (initial.bays?.length) {
+	if (initial.bays?.length && !initial.roof && !initial.nodes.some(n => n.program)) {
 		const fallback = () => {
 			if (!signal.aborted) void drawCanvasFloor(layer, frame, signal, art, false);
 		};
@@ -180,7 +201,7 @@ async function drawCanvasFloor(
 	usePresenter: boolean,
 	singleFrame = false,
 ) {
-	const crane = art.has(craneSheet) ? renderCrane(art.get(craneSheet)!, 'Dither', 0) : undefined;
+	const crane = art.has(modemArt) ? deskModem(art.get(modemArt)!) : undefined;
 	const conveyor = art.has(conveyorSheet) ? await conveyorPainter(art.get(conveyorSheet)!, 'Dither') : undefined;
 	if (signal.aborted) return;
 	const footing = art.get(foundationSheet)!;
@@ -248,7 +269,8 @@ async function drawCanvasFloor(
 		oldDeck: Deck | undefined,
 		oldPlatforms: FloorFrame['platforms'],
 		oldFibers: Point[] | undefined,
-		oldRoutes: FloorRoute[] | undefined;
+		oldRoutes: FloorRoute[] | undefined,
+		oldCableFocus: FloorFrame['focusedCables'];
 	const phaseColors: Record<InstancePhase, string> = {
 		ready: '#93ead7',
 		starting: '#edc479',
@@ -256,11 +278,11 @@ async function drawCanvasFloor(
 		failed: '#ee8d77',
 		offline: '#738381',
 	};
-	function virtualPad(p: Point, phase: InstancePhase) {
+	function virtualPad(p: Point, phase: InstancePhase, radius: number, span?: Machine['span']) {
 		ctx.save();
 		ctx.translate(Math.round(p.x), Math.round(p.y));
 		const color = phaseColors[phase];
-		const edges = plates.get(machineRadius)!.edges;
+		const edges = span ? rectangularPlate(span).edges : plates.get(radius)!.edges;
 		ctx.strokeStyle = color;
 		ctx.lineJoin = 'bevel';
 		ctx.beginPath();
@@ -283,8 +305,18 @@ async function drawCanvasFloor(
 	const links = new LinkMotion();
 	const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 	const plates = new Map(
-		[machineRadius, footprintRadius('client')].map((r) => [r, mountingPlate(r)]),
+		[machineRadius, footprintRadius('app'), footprintRadius('client')].map((r) => [r, mountingPlate(r)]),
 	);
+	const rectangles = new Map<string, ReturnType<typeof mountingPlate>>();
+	function rectangularPlate(span: NonNullable<Machine['span']>) {
+		const key = span.width + '×' + span.height;
+		let plate = rectangles.get(key);
+		if (!plate) {
+			plate = mountingPlate(span.width / 2, span.height / 2);
+			rectangles.set(key, plate);
+		}
+		return plate;
+	}
 	function drawPad(x: number, y: number, stage: number) {
 		if (stage < 0) return;
 		if (stage >= padSteps) ctx.drawImage(footing, 0, 0, 160, 160, x - 80, y - 110, 160, 160);
@@ -292,36 +324,47 @@ async function drawCanvasFloor(
 		if (stage >= padSteps - 1) stampShadow(ctx, shadows, x, y, true);
 	}
 	function plate(p: Point, radius: number, stage = padSteps) {
-		// Keep the original single ingress socket and extend the other two
-		// rows of the modem pad off deck, clear of the buildable cells.
-		const edge = radius !== machineRadius;
-		const x = Math.round(p.x) - (edge ? 24 : 0);
-		const y = Math.round(p.y) - (edge ? 14 : 0);
-		drawPad(x, y, stage);
+		// The compact modem includes its own patch box and footing.
+		if (radius >= machineRadius) drawPad(Math.round(p.x), Math.round(p.y), stage);
+		else if (!crane) drawPad(Math.round(p.x) - 24, Math.round(p.y) - 14, stage);
 	}
-	function marker(p: Point, valid: boolean, radius = machineRadius) {
+	function marker(p: Point, valid: boolean, radius = machineRadius, span?: Machine['span']) {
 		ctx.save();
 		ctx.translate(Math.round(p.x), Math.round(p.y));
-		for (const edge of plates.get(radius)!.edges)
+		for (const edge of (span ? rectangularPlate(span) : plates.get(radius)!).edges)
 			pixelPath(ctx, edge, valid ? '#b6db9d' : '#efbd82', 2);
 		ctx.restore();
+	}
+	function paintFoundation(f: FloorFrame, n: FloorFrame['nodes'][number]) {
+		const radius = f.art || n.fullPad ? machineRadius : footprintRadius(n.kind, n.sprite.art);
+		if (!f.art && n.span) {
+			const deck = rectangularPlate(n.span);
+			ctx.drawImage(deck.canvas, Math.round(n.x + deck.left), Math.round(n.y + deck.top) + 7);
+		} else if (!f.art && !(crane && n.sprite.art === 'client')) plate(n, radius, motion.poses.get(n.id)!.pad);
+		if (n.instancePhase || n.copies?.length) virtualPad(n, n.instancePhase ?? n.copies![0], radius, n.span);
+		if (f.marked?.includes(n.id)) marker(n, n.id === f.destination, radius, n.span);
 	}
 	function paintJack(point: Point, selected: boolean, facing: JackFacing) {
 		ctx.drawImage(art.get(jackSprite(facing, selected))!, Math.round(point.x) - jackOrigin.x,
 			Math.round(point.y) - jackOrigin.y);
 	}
-	function jacks(f: FloorFrame, front: boolean) {
-		for (const { route: r, count, parts } of links.leads.values()) {
-			if (!count) continue;
-			const mounts = raisedCable(r.pts).mounts;
-			if (mounts.length < 2) continue;
-			for (let i = 0; i < (count === parts.length ? 2 : 1); i++) {
-				if (i ? r.yardEnd : r.yardStart) continue;
-				const facing = cableJackFacing(mounts, !!i);
-				if (front === (facing === 'right' || facing === 'bottom'))
-					paintJack(mounts[i ? mounts.length - 1 : 0], r === f.highlightCable, facing);
-			}
+	const arrivals = new Map<number, FlashStyle>();
+	const contactKey = (p: Point) => p.y * 0x100000 + p.x;
+	function paintJacks(f: FloorFrame, jacks?: readonly LeadJack[]) {
+		if (!jacks) return;
+		for (const jack of jacks) {
+			if (!seatedJack(jack)) continue;
+			const { facing, point, owner, lead: { route } } = jack;
+			const focused = owner === f.cableOwner && !!f.focusedCables?.has(route.id);
+			paintJack(point, route === f.highlightCable || focused, facing);
+			const signal = arrivals.get(contactKey(point));
+			if (signal) lightContact(ctx, facing, point, colors[signal], .86);
 		}
+	}
+	function frontJacks(f: FloorFrame, owner: string) {
+		const sleeves = f.underpasses?.get(owner);
+		if (sleeves) for (const pass of sleeves.front) paintUnderpass(ctx, art.get(cableUnderpassArt)!, pass);
+		paintJacks(f, links.frontJacks.get(owner));
 	}
 	const playback = new TrafficPlayback();
 	const stamps = new Map(dotStyles.map(style => [style, crateStamp(art.get(crateStrip)!, style)]));
@@ -330,10 +373,38 @@ async function drawCanvasFloor(
 	let integratedArt: FloorArt | undefined;
 	const pulse = (route: PlaybackRoute, progress: number, style: DotStyle) =>
 		integratedArt?.pulse(ctx, route, progress, style);
-	const colors = { reply: '#46beff', request: '#58f9a6', rejected: '#ff5e39', background: '#bdc9ec', waiting: '#ffd27e' };
+	const colors = { reply: '#46beff', request: '#58f9a6', rejected: '#ff5e39', background: '#bdc9ec', waiting: '#ffd27e', address: '#f1f3eb' };
+	const panelSignals = new Map<string, number>();
+	let panels: readonly FabricPanel[] | undefined;
+	let orderedPanels: FabricPanel[] = [];
+	const panelOwners = new Set<string>();
+	function paintPanel(f: FloorFrame, panel: FabricPanel, sheet: HTMLImageElement | undefined) {
+		if (!sheet) return;
+		fabricBody(ctx, sheet, Math.round(panel.x), Math.round(panel.y), panelSignals.get(panel.id) ?? 0);
+		frontJacks(f, panel.id);
+	}
 	const painter: TrafficPainter = {
 		mounted: true,
-		flash(points, count, style) {
+		contact: crane ? (id, reply) => {
+			const pose = motion.poses.get(id);
+			if (pose?.node.sprite.art !== 'client') return;
+			const field = reply ? 'returnedAt' : 'sentAt';
+			if (elapsedMs - (pose[field] ?? -Infinity) >= 540) pose[field] = elapsedMs;
+		} : undefined,
+		arrived(path, style, reply) {
+			const { mounts } = raisedCable(path.pts);
+			const socket = mounts[reply ? 0 : mounts.length - 1];
+			if (socket) arrivals.set(contactKey(socket), style);
+		},
+		passed(panel) {
+			panelSignals.set(panel.id, Math.max(panelSignals.get(panel.id) ?? 0, 1));
+		},
+		flash(points, count, style, reply, path) {
+		const head = points[reply ? 0 : count - 1];
+			if (path.panelPasses) for (const panel of path.panelPasses) {
+				const distance = Math.max(Math.abs(head.x - panel.x) / 27, Math.abs(head.y - panel.y + socketRise) / 16);
+				if (distance < 1) panelSignals.set(panel.id, Math.max(panelSignals.get(panel.id) ?? 0, fabricPose(distance)));
+			}
 			for (let width = 5; width >= 1; width -= 2) {
 				ctx.globalAlpha = width === 5 ? 0.3 : 1;
 				ctx.fillStyle = width === 1 ? '#ffffdc' : colors[style];
@@ -369,6 +440,7 @@ async function drawCanvasFloor(
 		ctx.fillRect(x, y, size, size);
 	};
 	let lastFrame: FloorFrame | undefined;
+	const paintRoof = roofRenderer(machineImage);
 	const pending = new Set<string>();
 	function machineImage(url: string) {
 		const loaded = art.get(url);
@@ -383,7 +455,39 @@ async function drawCanvasFloor(
 		}
 		return loaded;
 	}
-	function paintGhost(ghost: NonNullable<FloorFrame['ghost']>) {
+	function copyLamps(copies: readonly InstancePhase[], x: number, y: number) {
+		for (let i = 0; i < copies.length; i++) {
+			const top = y - 16 + i * 8;
+			ctx.fillStyle = '#233638';
+			ctx.fillRect(x + 23, top, 7, 8);
+			ctx.fillStyle = phaseColors[copies[i]];
+			ctx.fillRect(x + 24, top + 1, 5, 5);
+		}
+	}
+	function paintGhost(ghost: NonNullable<FloorFrame['ghost']>, turn: Direction) {
+		if (platformPreviews.has(ghost.url)) {
+			for (const url of serviceArt) machineImage(url);
+			ctx.globalAlpha = 0.7;
+			drawDeskPlatform(ctx, art, ghost.x, ghost.y);
+			ctx.globalAlpha = 1;
+			return;
+		}
+		const vault = vaultPreviews.get(ghost.url);
+		if (vault) {
+			const sheet = machineImage(vaultArt);
+			if (!sheet) return;
+			ctx.globalAlpha = 0.7;
+			drawDeskVault(ctx, sheet, vault, Math.round(ghost.x), Math.round(ghost.y));
+			ctx.globalAlpha = 1;
+			return;
+		}
+		if (crane && ghost.url === '/machines/client.png') {
+			const inset = adapterInsetAt(turn);
+			ctx.globalAlpha = 0.7;
+			crane.paint(ctx, Math.round(ghost.x) - inset.x, Math.round(ghost.y) - inset.y, 0, true, turn);
+			ctx.globalAlpha = 1;
+			return;
+		}
 		const preview = machineImage(ghost.url);
 		const model = ghost.url.split('/').pop()?.replace(/\.png$/, '');
 		if (model) machineImage(lifeUrl(model));
@@ -403,6 +507,8 @@ async function drawCanvasFloor(
 			elapsedMs += motionStep(dt, lastFrame.speed);
 		const f = frame(elapsedMs),
 			v = f.frame;
+		const turn = f.viewTurn ?? 0;
+		const adapterInset = adapterInsetAt(turn);
 		const still = f.stillTraffic ?? reduced.matches;
 		// A host without its own clock shows its model's latest moment.
 		const playhead = f.clock?.playhead ?? f.traffic?.now ?? 0;
@@ -486,9 +592,9 @@ async function drawCanvasFloor(
 			oldPlatforms = f.platforms;
 		}
 		oldFibers = f.fibers;
-		const rewired = !f.art && links.update(f.routes, now, elapsedMs, still, f.paused);
+		const rewired = !f.art && links.update(f.patchedCables ?? f.routes, now, elapsedMs, still, f.paused);
 		if (
-			moved || rewired ||
+			moved || rewired || f.focusedCables !== oldCableFocus ||
 			(f.art && relocated) || f.routes.length !== oldRoutes?.length ||
 			f.routes.some((r, i) => {
 				const prior = oldRoutes?.[i];
@@ -505,7 +611,7 @@ async function drawCanvasFloor(
 			else for (const lead of links.leads.values()) {
 				const r = lead.route;
 				const core = raisedCable(r.pts);
-				paintLead(leads, art.get(cableSheet)!, lead);
+				paintLead(leads, art.get(cableSheet)!, lead, f.focusedCables?.has(r.id));
 				if (lead.count === lead.parts.length && !r.down && !r.mismatch) {
 					leads.globalAlpha = 0.14;
 					pixelPath(leads, core.pts, '#b9fff4', 2);
@@ -513,20 +619,23 @@ async function drawCanvasFloor(
 				}
 			}
 			oldRoutes = f.routes;
+			oldCableFocus = f.focusedCables;
 		}
 		oldView = v;
 		ctx.setTransform(1, 0, 0, 1, 0, 0);
 		ctx.clearRect(0, 0, width, height);
 		motion.update(f.nodes, now, elapsedMs, still, f.paused && f.animatePausedWarnings ? now : elapsedMs, f.paused);
+		if (crane && playhead < drawnPlayhead)
+			for (const pose of motion.poses.values()) pose.sentAt = pose.returnedAt = undefined;
 		// A wide deck can cross in front of the long drop. Tuck the hanging
 		// section behind the deck and draw the moving jib with the machines.
 		if (crane) {
-			ctx.setTransform(ratio, 0, 0, ratio, -v.left * ratio, -v.top * ratio);
+			ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
 			for (const n of f.nodes) if (n.sprite.art === 'client') {
 				const pose = motion.poses.get(n.id)!;
 				if (pose.life !== -1) continue;
-				crane(ctx, Math.round(n.x) - (n.fullPad ? 0 : 24), Math.round(n.y) - (n.fullPad ? 0 : 14) - mountRise, elapsedMs, still,
-					n.active ? (elapsedMs % 750) / 750 : -1, false, v.top + v.height, 'tail', pose.dx);
+				crane.drop(ctx, Math.round(n.x) - (n.fullPad ? 0 : adapterInset.x) - v.left,
+					Math.round(n.y) - (n.fullPad ? 0 : adapterInset.y) - v.top, elapsedMs, still, turn);
 			}
 			ctx.setTransform(1, 0, 0, 1, 0, 0);
 		}
@@ -536,20 +645,36 @@ async function drawCanvasFloor(
 			ctx.globalCompositeOperation = 'source-atop';
 			for (const n of f.nodes) {
 				if (n.park || motion.poses.get(n.id)!.pad < 0) continue;
-				const edge = !f.art && !n.fullPad && footprintRadius(n.kind, n.sprite.art) !== machineRadius;
-				stampShadow(ctx, shadows, n.x - (edge ? 24 : 0), n.y - (edge ? 14 : 0));
+				if (crane && n.sprite.art === 'client') {
+					stampCompactShadow(ctx, shadows, n.x - (n.fullPad ? 0 : adapterInset.x), n.y - (n.fullPad ? 0 : adapterInset.y));
+				} else stampShadow(ctx, shadows, n.x, n.y);
 			}
 			ctx.globalCompositeOperation = 'source-over';
 		}
+		// Node.js jacks live on the raised wall. The pad and selection
+		// marks at its feet sit underneath the external lead.
+		if (!f.art) for (const n of f.nodes) if (!n.park && (n.program || n.sprite.platform)) paintFoundation(f, n);
 		ctx.drawImage(wires, v.left, v.top, width / ratio, height / ratio);
 		const scale = f.scale ?? 1;
 		markerDiameter = dotSize(scale);
 		streakWidth = Math.max(2, Math.round(3 / Math.min(1, scale)));
 		integratedArt = f.art;
 		painter.pulse = f.art ? pulse : undefined;
+		if (panels !== f.fabricPanels) {
+			panels = f.fabricPanels;
+			orderedPanels = panels ? [...panels].sort((a, b) => a.y - b.y) : [];
+			panelOwners.clear();
+			for (const panel of orderedPanels) panelOwners.add(panel.id);
+		}
+		panelSignals.clear();
+		arrivals.clear();
 		if (!still) f.art?.admissions(ctx);
-		playback.paint({ routes: f.art ? f.routes : links.connected, nodes: f.nodes, traffic: f.traffic, playhead, realNow: now,
-			previous: Number.isNaN(drawnPlayhead) || playhead < drawnPlayhead ? f.clock?.previous ?? playhead : drawnPlayhead, scale, still, integrated: !!f.art, pulseDuration: f.art?.pulseDuration }, painter);
+		const clockPrevious = f.clock?.previous ?? playhead;
+		const previous = f.patchedCables || Number.isNaN(drawnPlayhead) || playhead < drawnPlayhead
+			? clockPrevious : drawnPlayhead;
+		playback.paint({ routes: f.art || f.patchedCables ? f.routes : links.connected, nodes: f.nodes, traffic: f.traffic, playhead, realNow: now,
+			previous, scale, still,
+			integrated: !!f.art, pulseDuration: f.patchedCables ? 0 : f.art?.pulseDuration }, painter);
 		drawnPlayhead = playhead;
 		const emphasis = reduced.matches ? 1 : 0.72 + 0.28 * Math.cos(now * Math.PI / 650);
 		if (f.guidePath) {
@@ -560,39 +685,64 @@ async function drawCanvasFloor(
 		if (f.highlightCable) pixelPath(ctx, raisedCable(f.highlightCable.pts).pts, '#ffdc8c', 3);
 		if (f.draft) pixelPath(ctx, raisedCable(f.draft).mounts, f.destination ? '#b8dc9e' : '#ffdc8c', 4, 8);
 		if (!f.art) {
-			jacks(f, false);
-			for (const part of motion.removed) if (part.pad !== undefined)
-				drawPad(part.x + 68, part.z, part.pad);
+			if (f.underpasses) for (const sleeves of f.underpasses.values())
+				for (const pass of sleeves.rear) paintUnderpass(ctx, art.get(cableUnderpassArt)!, pass);
+			paintJacks(f, links.rearJacks);
+			for (const part of motion.removed) if (part.pad !== undefined) {
+				if (!crane || part.model !== 'client') drawPad(part.x + 68, Math.round(part.z), part.pad);
+			}
 		}
-		for (const n of f.nodes) {
-			if (n.park) continue;
-			const radius = f.art || n.fullPad ? machineRadius : footprintRadius(n.kind, n.sprite.art);
-			if (!f.art) plate(n, radius, motion.poses.get(n.id)!.pad);
-			if (n.instancePhase || n.copies?.length) virtualPad(n, n.instancePhase ?? n.copies![0]);
-			if (f.marked?.includes(n.id)) marker(n, n.id === f.destination, radius);
-		}
-		if (f.suggestion) { ctx.globalAlpha = emphasis; marker(f.suggestion, false); ctx.globalAlpha = 1; }
+		for (const n of f.nodes) if (!n.park && (f.art || (!n.program && !n.sprite.platform))) paintFoundation(f, n);
+		if (f.suggestion) { ctx.globalAlpha = emphasis; marker(f.suggestion, false, f.suggestion.radius); ctx.globalAlpha = 1; }
 		if (f.ghost) {
 			plate(f.ghost, f.ghost.radius);
 			marker(f.ghost, true, f.ghost.radius);
 		}
 
 		motion.paint(now, paintChip);
-		if (!f.art) jacks(f, true);
+		if (!f.art) for (const [id, jacks] of links.frontJacks) {
+			const pose = motion.poses.get(id);
+			if ((!pose || pose.node.park) && !panelOwners.has(id)) paintJacks(f, jacks);
+		}
 		f.yard?.draw(ctx, elapsedMs, still, links);
 		for (const part of motion.removed) {
-			const wide = crane && part.model === 'client';
-			const image = machineImage(wide ? craneLife : lifeUrl(part.model));
-			if (image) paintLife(ctx, image, part.life, part.x - (wide ? 196 : 0), part.y - (wide ? 76 : 0));
+			if (platformModels.has(part.model)) {
+				ctx.globalAlpha = lifeAlpha(part.life);
+				drawDeskPlatform(ctx, art, part.x + 68, part.z);
+				ctx.globalAlpha = 1;
+				continue;
+			}
+			const vault = vaultModels.get(part.model);
+			if (vault) {
+				const sheet = machineImage(vaultArt);
+				ctx.globalAlpha = lifeAlpha(part.life);
+				if (sheet) drawDeskVault(ctx, sheet, vault, part.x + 68, Math.round(part.z));
+				ctx.globalAlpha = 1;
+				continue;
+			}
+			if (crane && part.model === 'client') {
+				ctx.globalAlpha = lifeAlpha(part.life);
+				crane.paint(ctx, part.x + 68 - adapterInset.x, Math.round(part.z) - adapterInset.y, elapsedMs, true, turn);
+				ctx.globalAlpha = 1;
+				continue;
+			}
+			const image = machineImage(lifeUrl(part.model));
+			if (image) paintLife(ctx, image, part.life, part.x, part.y);
 		}
 		if (f.rim) {
-			const { center, radius, side } = f.rim;
+			const { center, radius, side, span } = f.rim;
 			ctx.save();
 			ctx.translate(Math.round(center.x), Math.round(center.y) - socketRise);
-			const edge = plates.get(radius)!.edges[rimSides.indexOf(side)];
+			const edge = (span ? rectangularPlate(span) : plates.get(radius)!).edges[rimSides.indexOf(side)];
 			pixelPath(ctx, edge, '#38433c', 4);
 			pixelPath(ctx, edge, '#ffcc83', 2);
 			ctx.restore();
+		}
+		if (f.roofOutline) {
+			const { points, valid } = f.roofOutline;
+			const outline = [...points, points[0]];
+			pixelPath(ctx, outline, '#182734', 5);
+			pixelPath(ctx, outline, valid ? '#a9e2ae' : '#ff8561', 2);
 		}
 		if (f.rim) {
 			const { side, socket } = f.rim;
@@ -600,10 +750,15 @@ async function drawCanvasFloor(
 		}
 		// The machine being placed takes its turn in the back-to-front order, so nearer machines stand in front of it.
 		let ghost = f.ghost;
+		let panelIndex = 0;
+		const panelSheet = orderedPanels.length ? machineImage(fabricSheet) : undefined;
+		const belt = conveyorPhase(elapsedMs, still);
 		for (const n of f.nodes) {
 			if (n.park) continue;
+			while (panelIndex < orderedPanels.length && orderedPanels[panelIndex].y <= n.y)
+				paintPanel(f, orderedPanels[panelIndex++], panelSheet);
 			if (ghost && n.y > ghost.y) {
-				paintGhost(ghost);
+				paintGhost(ghost, turn);
 				ghost = undefined;
 			}
 			if (f.art) {
@@ -612,19 +767,58 @@ async function drawCanvasFloor(
 			}
 			const pose = motion.poses.get(n.id)!;
 			const modem = n.sprite.art === 'client';
-			const bx = Math.round(n.x) - (modem && !n.fullPad ? 24 : 0);
-			const by = Math.round(n.y) - mountRise - (modem && !n.fullPad ? 14 : 0);
+			const bx = Math.round(n.x) - (modem && !n.fullPad ? adapterInset.x : 0);
+			const by = Math.round(n.y) - (modem ? n.fullPad ? 0 : adapterInset.y : mountRise);
 			if (pose.life === -2) continue;
-			if (pose.life >= 0) {
-				const wide = modem && crane;
-				const image = machineImage(wide ? craneLife : lifeUrl(n.sprite.model));
-				if (image) paintLife(ctx, image, pose.life, bx - (wide ? 264 : 68), by - (wide ? 176 : 100 + n.sprite.rise));
+			const open = f.roof?.program.host === n.id ? f.roof : undefined;
+			const motor = n.instancePhase === 'offline' ? -1 : belt;
+			const program = n.program?.grid === open?.program.grid ? n.program : open?.program ?? n.program;
+			if (program && paintRoof(ctx, bx, by + mountRise, playhead, still, program, open, motor, n.instancePhase === 'offline')) {
+				frontJacks(f, n.id);
+				continue;
+			}
+			if (n.sprite.platform) {
+				for (const url of serviceArt) machineImage(url);
+				if (pose.life >= 0) ctx.globalAlpha = lifeAlpha(pose.life);
+				const stroke = deskStroke(pose, playback, playhead, still, !!f.traffic);
+				drawDeskPlatform(ctx, art, bx + pose.dx, by + mountRise + pose.dy, stroke,
+					pose.life === -1 && !!(n.pressure || n.smoking), motor, pose.life === -1 ? playback.occupancy(n.id)?.waiting : 0);
+				ctx.globalAlpha = 1;
+				if (!n.modules?.length || pose.life >= 0) {
+					frontJacks(f, n.id);
+					if (pose.life === -1 && n.copies) copyLamps(n.copies, bx + pose.dx, by + pose.dy);
+					if (pose.exhaust) drawExhaust(ctx, art.get(exhaustSheet)!, pose.exhaust);
+					continue;
+				}
+			}
+			if (n.sprite.vault) {
+				const sheet = machineImage(vaultArt);
+				if (!sheet) continue;
+				const stroke = deskStroke(pose, playback, playhead, still, !!f.traffic);
+				const load = playback.occupancy(n.id), assembled = pose.life === -1;
+				if (pose.life >= 0) ctx.globalAlpha = lifeAlpha(pose.life);
+				drawDeskVault(ctx, sheet, n.sprite.vault, bx + pose.dx, by + mountRise + pose.dy,
+					stroke, assembled && !!(n.pressure || n.smoking || load?.rejected), assembled ? load?.waiting : 0);
+				ctx.globalAlpha = 1;
+				frontJacks(f, n.id);
+				if (pose.life === -1 && n.copies) copyLamps(n.copies, bx + pose.dx, by + pose.dy);
+				if (pose.exhaust) drawExhaust(ctx, art.get(exhaustSheet)!, pose.exhaust);
 				continue;
 			}
 			if (modem && crane) {
-				crane(ctx, bx, by, elapsedMs, still, n.active ? (elapsedMs % 750) / 750 : -1,
-					false, v.top + v.height, 'body', pose.dx);
-				if (pose.exhaust) drawExhaust(ctx, art.get(exhaustSheet)!, pose.exhaust, n.fullPad ? 7 : -17, n.fullPad ? -48 : -62);
+				if (pose.life >= 0) ctx.globalAlpha = lifeAlpha(pose.life);
+				crane.paint(ctx, bx, by, elapsedMs, still, turn,
+					elapsedMs - (pose.sentAt ?? -Infinity), elapsedMs - (pose.returnedAt ?? -Infinity));
+				ctx.globalAlpha = 1;
+				// The adapter is the wall. Its outside ferrule sits above that face.
+				frontJacks(f, n.id);
+				if (pose.exhaust) drawExhaust(ctx, art.get(exhaustSheet)!, pose.exhaust, n.fullPad ? 7 : 7 - adapterInset.x, mountRise - 48 - (n.fullPad ? 0 : adapterInset.y));
+				continue;
+			}
+			if (pose.life >= 0) {
+				const image = machineImage(lifeUrl(n.sprite.model));
+				if (image) paintLife(ctx, image, pose.life, bx - 68, by - 100 - n.sprite.rise);
+				frontJacks(f, n.id);
 				continue;
 			}
 			const line = n.sprite.model === 'rabbitmq' ? n.line : undefined;
@@ -637,15 +831,15 @@ async function drawCanvasFloor(
 			const service = playback.occupancy(n.id)?.service;
 			if (service && (pose.frame % 6 === 0 || pose.read === undefined)) pose.read = service.kind === 'read';
 			if (pose.frame < 6) pose.read = undefined;
-			const sheet = machineImage(pose.read ? n.sprite.readUrl : n.sprite.motionUrl);
-			if (!sheet) continue;
+			const sheet = n.sprite.platform ? undefined : machineImage(pose.read ? n.sprite.readUrl : n.sprite.motionUrl);
 			const col = pose.frame % 6, row = Math.floor(pose.frame / 6);
 			const sorter = line && (!n.pressure || n.pressure === 'strained') && machineImage(sorterSheet);
-			if (pose.tierY) {
+			if (sheet && pose.tierY) {
 				const h = 132 + n.sprite.rise - pose.tierClip;
 				ctx.drawImage(sheet, 0, 0, 136, h, x - 68, y - 100 - n.sprite.rise + pose.tierY, 136, h);
-			} else if (!sorter || !line || !paintSorter(ctx, sorter, line, x, y, playhead, still))
+			} else if (sheet && (!sorter || !line || !paintSorter(ctx, sorter, line, x, y, playhead, still)))
 				paintMachine(ctx, pose, x, y, sheet, n.sprite.lift ? machineImage(liftSheet) : undefined);
+			frontJacks(f, n.id);
 			if (line) conveyor?.unload(ctx, line, bx, by, playhead, still);
 			const handoff = updateHandoff(pose, playback, elapsedMs, still, !f.traffic && !!n.active);
 			if (handoff) paintHandoff(ctx, art.get(handoffSheet)!, handoff);
@@ -679,18 +873,11 @@ async function drawCanvasFloor(
 				}
 				ctx.globalAlpha = 1;
 			}
-			if (n.copies?.length) {
-				for (let i = 0; i < n.copies.length; i++) {
-					const top = y - 16 + i * 8;
-					ctx.fillStyle = '#233638';
-					ctx.fillRect(x + 23, top, 7, 8);
-					ctx.fillStyle = phaseColors[n.copies[i]];
-					ctx.fillRect(x + 24, top + 1, 5, 5);
-				}
-			}
+			if (n.copies) copyLamps(n.copies, x, y);
 			if (pose.exhaust) drawExhaust(ctx, art.get(exhaustSheet)!, pose.exhaust, bx - Math.round(n.x), by + mountRise - Math.round(n.y) + (raised ? rim.bodyY : 0));
 		}
-		if (ghost) paintGhost(ghost);
+		while (panelIndex < orderedPanels.length) paintPanel(f, orderedPanels[panelIndex++], panelSheet);
+		if (ghost) paintGhost(ghost, turn);
 		if (f.slots && !f.art) playback.paintIndicators(f.slots, scale, painter);
 		f.yard?.signals(ctx, elapsedMs, still);
 		present?.();

@@ -1,6 +1,7 @@
+import { defaultRoof } from '../../game/resources/node-program';
 import type { ScenarioDeck } from './scenario-deck';
 import type { ServiceArt } from '../service-art';
-import { equipment, mismatch, type Role } from './network';
+import { equipment, equipmentName, mismatch, roofSpan, type Role } from './network';
 import type { CityWorld } from './world';
 import type { Board, Connection, Machine } from '../topology';
 import { withMounted, type TrafficView } from '../../game/traffic';
@@ -23,21 +24,25 @@ export const cityArt: Partial<Record<Role, ServiceArt>> = {
 };
 
 /** Project the installed network into the same board and traffic view used by the factory map. */
-export function cityMap(world: CityWorld, deck?: ScenarioDeck) {
+export function cityMap(world: CityWorld, deck?: ScenarioDeck, displayed?: ReadonlyMap<string, import('./operations').Operation>) {
 	const { layout } = world.s;
 	const sites = new Map(layout.sites.map((site) => [site.id, site]));
 	const board: Board = {
 		authorPrimary: true,
 		replicaShare: 0,
+		fabricWAN: layout.cables.filter(cable => cable.trunk).map(cable => cable.id),
 		platforms: layout.sites.map(({ x, y, width, height }) => ({ x, y, width, height })),
 		nodes: layout.units.map((n) => {
 			const site = sites.get(n.site)!;
+			const dataset = world.s.copies[n.id]?.dataset;
 			return {
 				id: n.id,
-				label: equipment[n.role][0],
+				label: n.role === 'reader' ? n.id + ' · PostgreSQL replica' + (dataset ? ' · ' + dataset : '') : equipmentName(n),
 				kind: equipment[n.role][1],
-				art: n.role === 'fiber' && n.x !== 0 ? 'terminal' : cityArt[n.role],
-				cluster: n.role === 'app' ? { kind: 'host' as const, pods: world.s.fleets[n.id].copies.map(copy => ({
+				art: n.programs ? 'nodejs' : n.role === 'fiber' && n.x !== 0 ? 'terminal' : cityArt[n.role],
+				span: n.roofSize && (n.roofSize.width !== defaultRoof.width || n.roofSize.height !== defaultRoof.height) ? roofSpan(n.roofSize) : undefined,
+				program: n.programs && world.mountedProgram(n, displayed?.get(n.id)),
+				cluster: n.role === 'app' && !n.programs ? { kind: 'host' as const, pods: world.s.fleets[n.id].copies.map(copy => ({
 					id: copy.id, revision: copy.revision, workload: 'web' as const, phase: copy.phase,
 					startProgress: copy.phase === 'starting' ? 1 - Math.max(0, copy.due - world.s.time) / 4 : undefined,
 					remaining: copy.phase === 'starting' || copy.phase === 'draining' ? Math.max(0, copy.due - world.s.time) : 0,
@@ -82,7 +87,7 @@ export function cityMap(world: CityWorld, deck?: ScenarioDeck) {
 			replyFlow,
 			traffic,
 			queue(n: Machine) {
-				return world.s.objects[n.id]?.jobs.length ?? 0;
+				return world.waitingForEncoder(n.id);
 			},
 			condition(id: string) {
 				if (!world.net.units.has(id)) return racks?.status.get(id) ?? '';

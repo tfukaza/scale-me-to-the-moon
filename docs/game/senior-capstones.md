@@ -50,7 +50,7 @@ A cooking school's creator platform becomes a public video site. This is the cla
 
 ### As built
 
-The chapter `video-site` has six acts on one board, all on the shared factory engine (`campaign/video-acts.ts`, `video-plan.ts`, `video-scripts.ts`, `video-designs.ts`). A later act starts from the reference answers to the acts before it. Each act's passing and failing designs are pinned in `campaign/__tests__/video-site.test.ts`.
+The chapter `video-site` has six acts on one board, all on the shared factory engine (`campaign/video-acts.ts`, `video-plan.ts`, `video-scripts.ts`, `video-designs.ts`). A later act starts from the reference answers to the acts before it. The study checked a passing and a failing design for each act.
 
 | Act | Traffic and twist | Passing design | Designs that fail |
 | --- | --- | --- | --- |

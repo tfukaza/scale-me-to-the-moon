@@ -1,5 +1,7 @@
-import type { PodState, Socket } from './types';
-import { atOffset, groundOffset, type Foundation, type WorkshopCamera } from './workshop-camera';
+import type { Socket } from './types';
+import type { Playback } from './playback';
+import { drawPodSwitch } from './pod-switches';
+import { atOffset, type Foundation, type WorkshopCamera } from './workshop-camera';
 
 type Control = NonNullable<Socket['podControl']>;
 export interface SwitchSeat {
@@ -17,8 +19,8 @@ export function podPanel(camera: WorkshopCamera, base: Foundation, sockets: read
 		const { pad, podControl, options } = sockets[slot];
 		if (pad !== base.pad || !podControl) continue;
 		function seat(control: Control, u: number, v: number, ordinal = 0, lift = 6) {
-			const anchor = camera.anchor(atOffset(base, u, v, lift));
-			seats.push({ slot, control, ordinal, x: anchor.x, y: anchor.y - groundOffset });
+			const { x, y } = camera.pixel(atOffset(base, u, v, lift));
+			seats.push({ slot, control, ordinal, x, y });
 		}
 		switch (podControl) {
 			case 'hardware': seat(podControl, -0.5, 1, 0, 26); break;
@@ -38,7 +40,7 @@ export function pressSeat(seat: SwitchSeat, pin: number) {
 }
 
 type Pen = CanvasRenderingContext2D;
-type Plate = 'empty' | 'requested' | 'ready' | 'pending' | 'open' | 'closed';
+type Plate = 'empty' | 'requested' | 'ready' | 'pending';
 
 // The template carries stamps, not worker blades or cargo. Bake the
 // enamel and nickel positions once onto their common native pixel grid.
@@ -50,37 +52,7 @@ function diamond(c: Pen, x: number, y: number, radius: number, color: string) {
 	}
 }
 
-// The cap identifies the lever. The exposed contact shows its state.
-function cap(c: Pen, control: Control, x: number, y: number) {
-	if (control === 'hardware') {
-		// A blue die with nickel pins.
-		c.fillStyle = '#d0d2c3';
-		c.fillRect(x - 10, y - 2, 20, 2);
-		c.fillRect(x - 10, y + 1, 20, 2);
-		diamond(c, x, y, 9, '#8db9df');
-		diamond(c, x, y, 6, '#315981');
-		diamond(c, x, y - 1, 3, '#c6daed');
-	} else if (control === 'purchase') {
-		// A milled copper coin.
-		c.fillStyle = '#92654a';
-		c.fillRect(x - 8, y - 2, 16, 7);
-		c.fillStyle = '#fdba82';
-		c.fillRect(x - 8, y - 2, 16, 5);
-		c.fillRect(x - 5, y - 4, 10, 8);
-		c.fillStyle = '#92654a';
-		c.fillRect(x - 2, y - 2, 4, 4);
-	} else {
-		// A key for access to the reserved host.
-		c.fillStyle = '#d0d2c3';
-		c.fillRect(x - 8, y - 4, 8, 8);
-		c.fillRect(x, y - 2, 9, 3);
-		c.fillRect(x + 5, y + 1, 3, 3);
-		c.fillStyle = '#111d28';
-		c.fillRect(x - 6, y - 2, 4, 4);
-	}
-}
-
-function bakePlate(control: Control, style: Plate) {
+function bakePlate(style: Plate) {
 	const tile = document.createElement('canvas');
 	tile.width = 48;
 	tile.height = 36;
@@ -92,16 +64,7 @@ function bakePlate(control: Control, style: Plate) {
 	diamond(c, 24, 16, 21, '#465565');
 	diamond(c, 24, 16, 18, '#111d28');
 	diamond(c, 24, 17, 16, '#243445');
-	if (style === 'open' || style === 'closed') {
-		const on = style === 'closed';
-		// A sliding contact and a contrasting witness mark reveal both detents.
-		const x = on ? 31 : 17;
-		const y = on ? 12 : 20;
-		diamond(c, 48 - x, 32 - y, 7, on ? '#7edbbc' : '#dd9a7b');
-		diamond(c, x, y, 10, '#0a131e');
-		diamond(c, x, y - 2, 10, on ? '#427b78' : '#78584b');
-		cap(c, control, x, y - 4);
-	} else if (style !== 'empty') {
+	if (style !== 'empty') {
 		const pending = style === 'pending';
 		const ready = style === 'ready';
 		diamond(c, 24, 15, 14, '#0f1d29');
@@ -118,20 +81,32 @@ function bakePlate(control: Control, style: Plate) {
 	}
 	return tile;
 }
-const tiles: Record<Control, Partial<Record<Plate, HTMLCanvasElement>>> = {
-	hardware: {}, purchase: {}, toleration: {}, parallel: {},
-};
+const tiles: Partial<Record<Plate, HTMLCanvasElement>> = {};
 
-export function paintPodPanel(c: Pen, seats: readonly SwitchSeat[], pins: readonly number[], pods?: PodState) {
+export function paintPodPanel(
+	c: Pen, sheet: HTMLImageElement, seats: readonly SwitchSeat[], play: Playback, pad: number,
+) {
+	const station = play.stations[pad];
+	const pods = station.pods ?? play.receipt.fitted?.[pad].controller?.[0];
 	for (const { x, y, slot, ordinal, control } of seats) {
-		const pin = pins[slot];
+		const pin = play.pins[slot];
+		if (control !== 'parallel') {
+			let blocked = false;
+			if (control === 'toleration') blocked = pods?.blocked?.by === 'taint';
+			else if (control === 'purchase') blocked = station.reservation?.phase === 'offline';
+			else for (const source of play.stations) {
+				const issue = (source.pods ?? play.receipt.fitted?.[source.indexOnDeck].controller?.[0])?.blocked;
+				if (issue?.by === 'gpu' && issue.host === pad) { blocked = true; break; }
+			}
+			drawPodSwitch(c, sheet, x, y, control, !!pin, blocked);
+			continue;
+		}
 		let state: Plate;
-		if (!ordinal) state = pin ? 'closed' : 'open';
-		else if (ordinal > pin + 1) state = 'empty';
+		if (ordinal > pin + 1) state = 'empty';
 		else if (pods && ordinal <= pods.ready) state = 'ready';
 		else if (pods && ordinal <= pods.desired && ordinal > pods.desired - pods.pending) state = 'pending';
 		else state = 'requested';
-		const tile = tiles[control][state] ??= bakePlate(control, state);
+		const tile = tiles[state] ??= bakePlate(state);
 		c.drawImage(tile, x - 24, y - 16);
 	}
 }

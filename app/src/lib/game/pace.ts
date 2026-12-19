@@ -19,6 +19,9 @@ export interface Timing {
  */
 export const webTiming: Timing = { interval: 50, pace: 1 / 64, speeds: [1, 4, 16, 64, 256] };
 
+/** A two-millisecond roof transfer spans about eight displayed frames at 30 fps. */
+export const roofCloseUpPace = 1 / 128;
+
 /** Jobs run for whole seconds on workers, so job models play one simulated ms per real ms. */
 export const jobTiming: Timing = { interval: 250, pace: 1, speeds: [1, 2, 4] };
 

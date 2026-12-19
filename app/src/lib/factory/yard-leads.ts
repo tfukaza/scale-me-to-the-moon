@@ -1,11 +1,14 @@
 import { type InfrastructureFrame } from '../game/infrastructure/runtime';
-import { deck, type Area, type HostPlan, type Region } from '../game/infrastructure/plan';
+import { deck, fiberArea, type Area, type HostPlan, type Region } from '../game/infrastructure/plan';
 import { polylineLength } from '../game/polyline';
 import { type FloorRoute } from './floor-renderer';
 import { cablePaths, project, type CableNode } from './isometric';
 import { tileSize, type Board } from './topology';
 
 const origin = project({ x: 0, y: 0 });
+
+// The adapter occupies two courses inside the reserved landing.
+export const fiberBase = { ...fiberArea, height: 2 };
 
 // Use the same sockets and bends as the larger floor. Only the camera
 // origin differs. Keep paths until a lease, traffic lane or layout changes.
@@ -37,9 +40,7 @@ export class YardLeads {
 				span: { width: width * tileSize, height: height * tileSize },
 			});
 		}
-		// These 72px machines have a one-cell chassis. Run the jacket
-		// under the chassis, inside the larger area reserved for placement.
-		add('fiber', { x: 0.5, y: 4, width: 1, height: 1 });
+		add('fiber', fiberBase);
 		// Queue sits just outside the north side of the playable rectangle.
 		if (district?.waiting !== undefined) add('queue', { x: 5, y: -3.5, width: 1, height: 1 });
 		if (region.control) add('control', { ...region.control, width: 3, height: 3 });
@@ -62,7 +63,7 @@ export class YardLeads {
 				p.x += offset.x - origin.x;
 				p.y += offset.y - origin.y;
 			}
-			return { id, pts, length: polylineLength(pts), down: false, mismatch: '', yardEnd: true,
+			return { id, pts, length: polylineLength(pts), down: false, mismatch: '', yardStart: id.startsWith('fiber>'), yardEnd: true,
 				jacket: id.startsWith('queue>') ? '#a59980' : '#769795' };
 		});
 		return this.routes;

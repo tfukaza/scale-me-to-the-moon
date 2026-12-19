@@ -5,85 +5,56 @@ import { PNG } from 'pngjs';
 import { artStudio } from './studio.mjs';
 import { stableFrame } from './bake-cutaway.mjs';
 import { outlineCargo } from './cargo-outline.mjs';
+import { YardSheet } from './yard-sheet.mjs';
 
 process.chdir(import.meta.dirname);
 const file = '../../../app/static/machines/pallet-log.png';
 const manifest = '../../../app/src/lib/pallet/works/log-paper.json';
-const sheet = new PNG({ width: 96 * 6, height: 64 * 5 });
+const colors = JSON.parse(readFileSync('../../../app/src/lib/pallet/works/part-light.json'));
+const lights = [0, 0xffefb0, 0x8bfac1, 0xfe503e, 0xffc85e, ...colors.map(c => parseInt(c.slice(1),16))];
+const atlas = new YardSheet();
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
-const frames = [];
+const frames = {};
 try {
 	const page = await artStudio(browser);
-	for (let i = 0; i < 30; i++) {
-		const frame = await stableFrame(
-			page,
-			(args) => import('/pallet-log.js').then((m) => m.logFrame(...args)),
-			[i],
-			'Log receipt ' + i,
-		);
-		// Both eight-pose paper strips cast ink, including the folded
-		// tips. The bracket, near roller, lamps and stop stay unoutlined.
-		if (i >= 2 && i < 18) outlineCargo(frame);
-		assert.ok(!frames.some((f) => f.equals(frame.data)), 'Duplicate log frame ' + i);
-		frames.push(frame.data);
-		PNG.bitblt(frame, sheet, 0, 0, 96, 64, (i % 6) * 96, Math.floor(i / 6) * 64);
+	Object.assign(frames, await page.evaluate(async () => {
+		const { seats, files } = await import('/pallet-log.js');
+		return { seats, files };
+	}));
+	for (const mount of [frames.files, frames.seats]) {
+		assert.equal(mount[1][0] - mount[0][0], 24);
+		assert.equal(mount[1][1] - mount[0][1], 14);
+	}
+	for (const [layer, count] of Object.entries({
+		base: 1, drive: 16, latch: 16, shoe: 17, lens: lights.length, original: 14, revised: 14,
+	})) {
+		const row = frames[layer] = [];
+		const poses = [];
+		for (let i = 0; i < count; i++) {
+			const cell = await stableFrame(page,
+				args => import('/pallet-log.js').then(m => m.logFrame(...args)),
+				[layer, layer === 'lens' ? lights[i] : i], layer + ' ' + i);
+			if (layer === 'original' || layer === 'revised') outlineCargo(cell);
+			// The spring crosses the same elevation twice while settling.
+			if (layer !== 'latch') assert(!poses.some(p => p.equals(cell.data)), 'Duplicate ' + layer + ' ' + i);
+			poses.push(cell.data);
+			row.push(atlas.add(cell));
+		}
 	}
 } finally {
 	await browser.close();
 }
-
-// All positions use the same origin as the release reel (68, 100).
-// The paper must meet the rack and stay behind its front roller.
-const reel = PNG.sync.read(readFileSync('../../../app/static/machines/stack/kafka.png'));
-let bolted = 0;
-for (let i = 0; i < 96 * 64; i++) {
-	const j = (Math.floor(i / 96) + 68) * reel.width + (i % 96) + 20;
-	if (frames[0][4 * i + 3] && reel.data[4 * j + 3]) bolted++;
-}
-assert.ok(bolted > 200, 'Detached file');
-for (const receipt of frames.slice(2, 18)) {
-	let lip = 0;
-	for (let i = 3; i < receipt.length; i += 4) if (receipt[i] === 255 && frames[1][i]) lip++;
-	assert.ok(lip > 10, 'Unseated paper');
-	assert.ok(receipt.some((v, i) => i % 4 === 3 && v > 0 && v < 255), 'Missing paper outline');
-}
-// Keep the two independent ticket strips registered to the reel. Take
-// the union of all eight poses so the bottom edge stays fixed even when
-// the first few millimeters of paper are all that clears the capstan.
-const slips = [2, 10].map(first => {
-	const strip = frames.slice(first, first + 8);
-	let left = 96, right = -1, top = 64, bottom = -1;
-	for (const pose of strip) {
-		for (let i = 0; i < 96 * 64; i++) {
-			if (!pose[4 * i + 3]) continue;
-			const x = i % 96, y = Math.floor(i / 96);
-			left = Math.min(left, x);
-			right = Math.max(right, x);
-			top = Math.min(top, y);
-			bottom = Math.max(bottom, y);
-		}
-	}
-	assert.ok(left <= right && top <= bottom, 'Missing log paper');
-	// stamp() accounts for the shared sixteen-pixel foundation.
-	return strip.map((_, i) => [
-		((first + i) % 6) * 96 + left, Math.floor((first + i) / 6) * 64 + top,
-		right - left + 1, bottom - top + 1, left - 48, top - 64 + 16,
-	]);
-});
-// Catch cells move the camera origin 28 rows down to include the
-// highest throw. The spring base must touch the original reel at rest.
-for (const catchPose of frames.slice(22)) {
-	let bolted = 0;
-	for (let i = 0; i < 96 * 64; i++) {
-		const j = (Math.floor(i / 96) + 40) * reel.width + (i % 96) + 20;
-		if (catchPose[4 * i + 3] && reel.data[4 * j + 3]) bolted++;
-	}
-	assert.ok(bolted > 34, 'Detached reader catch');
+const sheet = atlas.pack(512);
+for (const strip of [frames.original, frames.revised]) {
+	// Every edition runs through the same closed mouth. Its bottom
+	// stays put even though the clear margins change as the ticket rises.
+	const bottom = strip[0][5] + strip[0][3];
+	for (const cell of strip) assert(Math.abs(cell[5] + cell[3] - bottom) <= 1, 'Unseated log paper');
 }
 if (process.argv.includes('--verify')) {
 	assert.ok(PNG.sync.read(readFileSync(file)).data.equals(sheet.data));
-	assert.deepEqual(JSON.parse(readFileSync(manifest, 'utf8')), slips);
+	assert.deepEqual(JSON.parse(readFileSync(manifest, 'utf8')), frames);
 } else {
 	writeFileSync(file, PNG.sync.write(sheet));
-	writeFileSync(manifest, JSON.stringify(slips) + '\n');
+	writeFileSync(manifest, JSON.stringify(frames) + '\n');
 }

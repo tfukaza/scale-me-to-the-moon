@@ -1,5 +1,7 @@
 # System design coverage audit
 
+See [system design interview practice](interview-questions.md) for the current Staff AI campaigns, agentic follow-ups and classic questions mapped to existing boards.
+
 The morning edition, Short links, The reading list and their three Junior follow-ups are now playable. The table records the original gap analysis. The remaining recommendations are proposals. The [curriculum](curriculum.md) records shipped scenarios. Count a skill when a player can make the decision and observe its cost. Hidden chapters, tool names and dialogue alone do not establish prerequisites.
 
 The [System Design Primer](https://github.com/donnemartin/system-design-primer#system-design-interview-questions-with-solutions) and [Codemia practice set](https://codemia.io/blog/path/how-to-answer-classic-system-design-interview-questions) suggest recurring question families. These are examples from practice material, not interview frequency statistics. Reuse a familiar business when two questions test the same mechanism.

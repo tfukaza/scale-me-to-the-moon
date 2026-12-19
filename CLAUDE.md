@@ -1,18 +1,20 @@
 # Scale Me to the Moon — Development Conventions
 
+## Every puzzle uses the same rules
+
+Follow [the shared-engine rule in AGENTS.md](AGENTS.md#every-puzzle-uses-the-same-rules) for every gameplay change, scenario edit, balance adjustment and bug fix. Build puzzles from existing operations, equipment, workloads and measured promises. Implement missing mechanics once in the shared engine and demonstrate reuse with unrelated data. Never introduce a scenario or goal exception in a model, adapter, grader, replay or UI. Accept every design that meets the measured promises.
+
 ## Release project structure
 
-The active SvelteKit game lives in `app/`. Every level, drill, sandbox and the tutorial runs on one engine in `src/lib/game/`: `engine/` holds the clock, the event queue, ids and seeded draws, `stations/` says what each kind of machine does with a packet, `resources/` holds the shared queues, worker slots, stores, locks and logs, and `traffic.ts` is the packet record the floor plays back. Models and their profile data live in `src/lib/factory/`, `src/lib/campaign/` and `src/lib/redundancy/`. One loop in `src/lib/ui/GameShell.svelte` plays every floor and every measurement; a page hands it a model and never runs a timer of its own. The floor renderer lives alongside the factory UI. `src/lib/game/__tests__/engine-rules.test.ts` enforces these rules. See [the simulation architecture](docs/game/simulation-engine.md) for the current component inventory.
+The active SvelteKit game lives in `app/`. Every level, drill, sandbox and the tutorial runs on one engine in `src/lib/game/`: `engine/` holds the clock, the event queue, ids and seeded draws, `stations/` says what each kind of machine does with a packet, `resources/` holds the shared queues, worker slots, stores, locks and logs, and `traffic.ts` is the packet record the floor plays back. Models and their profile data live in `src/lib/factory/`, `src/lib/campaign/` and `src/lib/redundancy/`. One loop in `src/lib/ui/GameShell.svelte` plays every floor and every measurement; a page hands it a model and never runs a timer of its own. The floor renderer lives alongside the factory UI. Workshop applications receive their operational profile through `bindBoard`, which removes curriculum metadata before measurement. See [the simulation architecture](docs/game/simulation-engine.md) for the current component inventory.
 
 The Classic simulator is a source archive outside the app. Keep its runtime, UI and tests out of active imports and release builds. Historical class names in the examples below refer to that archived implementation.
 
 ## Architecture principles
 
 ### One shared simulation core, profiles for differences
-Any change to how the simulation behaves goes into the shared core (`app/src/lib/game/` and the shared factory transport and service code) so every level, drill and sandbox gets it. A scenario, level or use case customizes behaviour only through profile data (plans, offers, settings), never through its own copy of simulation logic.
 
-- ❌ Don't patch one level's model to change how requests queue, travel or are counted.
-- ✅ Change the shared class or function, and expose the difference as a profile value the level sets.
+Use the [simulation boundaries](docs/game/simulation-engine.md#three-responsibilities-for-every-scenario). Profiles supply data. Application code composes shared operations. Machine behavior belongs in `app/src/lib/game/` and shared factory services.
 
 ### Simulation is pure logic, rendering is separate
 The game simulation (`src/lib/game/`) has zero dependencies on PixiJS, Svelte, or DOM. It operates on plain TypeScript classes and interfaces. The floor renderer reads simulation state and draws it. UI components (`src/lib/ui/`) overlay the canvas as Svelte components.
@@ -118,6 +120,7 @@ if (!this.writtenKeysSet.has(key)) {
 3. **Queue modification during iteration.** Never push/splice the queue array while iterating over it. Process finished items into a separate list, then remove after iteration.
 4. **Multiple edges from the same node.** `.find()` returns the first match. If a node has multiple outgoing edges (e.g., internet → CDN and internet → firewall), `.find(e => e.from === nodeId)` always returns the first one. Be explicit about which edge you want.
 5. **sourceEdgeId confusion.** `meta.sourceEdgeId` is set when a packet enters a node's processing queue. It's the edge the packet arrived on. For passthrough nodes, the response should NOT go back on this edge — it should go to a *different* incoming edge. For database/cache/queue nodes, the response SHOULD go back on this edge.
+6. **Large `{#snippet}` blocks in a big component.** Svelte checks each style rule against every place a snippet might render, and it counts every child component with a non-literal prop as such a place. `PalletWorks.svelte` took 53 s to compile this way. Put a large markup block in a child component instead. `npm run check` fails when any component takes more than 5 s to compile (`app/scripts/compile-budget.mjs`).
 
 ### Game time
 - The engine runs in **realistic simulated milliseconds**: a 4 ms hop is 4 ms in the model, in its metrics and on screen.
@@ -125,12 +128,13 @@ if (!this.writtenKeysSet.has(key)) {
 - Show simulated time to the player as it is. There is no display scale to apply.
 
 ### Testing
-- Use **vitest** for unit tests.
-- Test files in `__tests__/` directories adjacent to the code they test.
-- Each class gets its own test file.
-- Use helper functions like `makePacket()` to create test data.
-- Test edge cases: buffer full, queue full, pool exhausted, budget compounding.
-- Run with `npx vitest run` (from the `app/` directory).
+
+Run `npm test`, `npm run check` and `npm run build` from `app/`. Keep Vitest focused on two shared contracts.
+
+- [Simulation engine](app/src/lib/game/__tests__/simulation-engine.test.ts) covers clock ordering, deterministic replay, resource behavior and the connection between registered boards and the engine. Exercise new mechanics with small synthetic workloads.
+- [Rendering engine](app/src/lib/pallet/works/__tests__/render-engine.test.ts) covers projection, shared anchors, depth and pointer alignment. Register world positions and footprints through `WorkshopCamera` so artwork and controls use the same geometry.
+
+Add a case only for a distinct framework invariant. Keep class-by-class cases, source scans, per-goal answers and golden recordings out of the suite. Play the actual game to evaluate balance, feedback and visual seams. Record useful observations in the relevant study.
 
 ### Visual/integration testing with Playwright MCP
 - **PixiJS canvas interactions cannot be tested via Playwright.** PixiJS uses WebGL hit testing and its own pointer event system. DOM-level `click()`, `dblclick()`, or `dispatchEvent(new PointerEvent(...))` do NOT reach PixiJS node containers. Playwright's `page.click()` fires DOM events that PixiJS ignores.
@@ -142,9 +146,8 @@ if (!this.writtenKeysSet.has(key)) {
 - **Always `sleep` after navigation** before taking screenshots — give the simulation a few seconds to generate visible traffic.
 
 ### Scenarios
-- Scenarios are pure data (no logic). They define nodes, edges, user profiles, and routing rules.
-- Each scenario has a `ScenarioDef` with all the information needed to instantiate a simulation.
-- Scenarios should be self-documenting — labels, IPs, and routing rules should make the topology clear.
+
+Use declarative profiles and keep story, rank, progress and goal identity out of execution and scoring. See [the authoring rules](AGENTS.md#every-puzzle-uses-the-same-rules).
 
 ## Design system
 
@@ -161,7 +164,7 @@ cd app
 npm install
 npm run dev          # dev server at localhost:5173
 npm run build        # production build
-npm run test         # vitest (unit tests)
+npm run test         # shared engine contracts
 npm run test:watch   # vitest in watch mode
 ```
 

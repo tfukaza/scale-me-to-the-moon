@@ -3,7 +3,6 @@ export interface TitleGrid {
 	compact: boolean;
 	wordmark: number;
 	floor: number;
-	smallMoon: boolean;
 }
 
 // Native art pixels relative to the back corner of the title deck.
@@ -24,7 +23,7 @@ function titleGrid(width: number, height: number, unit: number): TitleGrid {
 	const camera = titleCamera(compact);
 	const bounds = (height * (compact ? 0.32 : 0.35) * camera.width) / camera.height;
 	const floor = alignedSpan(Math.max(1, Math.round(Math.min(width, bounds))), unit);
-	return { unit, wordmark, floor, compact, smallMoon: height < 615 };
+	return { unit, wordmark, floor, compact };
 }
 
 export function pixelDensity(element: HTMLElement, setTitle?: (grid: TitleGrid) => void) {
@@ -58,10 +57,12 @@ export function pixelDensity(element: HTMLElement, setTitle?: (grid: TitleGrid) 
 // Browsers can round the CSS box before scaling it to device pixels.
 // Pad the world with empty rows/columns until both grids meet. This
 // keeps the whole canvas on one pitch, even at 1.25x and 1.5x DPR.
-export function alignedSpan(span: number, unit: number) {
+export function alignedSpan(span: number, unit: number, direction: 1 | -1 = 1) {
 	let best = span;
 	let error = Infinity;
-	for (let n = span; n < span + 32; n++) {
+	for (let offset = 0; offset < 32; offset++) {
+		const n = span + direction * offset;
+		if (n < 1) break;
 		const drift = Math.abs(n * unit - Math.round(n * unit));
 		if (drift < 0.001) return n;
 		if (drift < error) {
@@ -70,4 +71,11 @@ export function alignedSpan(span: number, unit: number) {
 		}
 	}
 	return best;
+}
+
+/** Keep the normal padding when it fits. Otherwise align inside the viewport. */
+export function fittedSpan(width: number, unit: number) {
+	const limit = Math.max(1, Math.floor(width / unit));
+	const padded = alignedSpan(Math.max(1, limit - 1), unit);
+	return padded <= limit ? padded : alignedSpan(limit, unit, -1);
 }

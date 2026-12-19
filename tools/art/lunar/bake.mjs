@@ -9,7 +9,9 @@ import {
 	rimHeight,
 	rollerHeight,
 	queueSlots,
+	pickupLenses,
 	gatePose,
+	brokerShutter,
 } from './infrastructure.js';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
@@ -60,6 +62,7 @@ try {
 		gate: {
 			size: 28,
 			originY: 16,
+			lenses: pickupLenses(),
 			lift: Array.from({ length: strokes + 1 }, (_, i) => projectPoint(0, 0, gatePose(i).height)[1]),
 		},
 	};
@@ -211,6 +214,7 @@ try {
 				origin: [80, 110],
 				rise,
 				strokes,
+				sorterOpen: brokerShutter.lastIndexOf(1),
 				fibers: fiberManifest(),
 				inlet: projectPoint(-37, 42, rollerHeight),
 				corner: projectPoint(42, 42, rollerHeight),

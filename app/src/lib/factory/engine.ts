@@ -8,7 +8,7 @@ import { Stations } from '../game/engine/stations';
 import { stationsFor, webStation } from './web-application';
 import type { Application } from '../game/stations/app';
 import { RequestLinks } from './request-links';
-import { MediaJobs } from './media-jobs';
+import { MediaJobs, type MediaJob } from './media-jobs';
 import { ViewCounts } from './view-counts';
 import { Engine } from '../game/engine/engine';
 import { audienceRow, newService, RecentAudience, restoreService, sampleService, serviceHealth, type ServiceRecord } from './service';
@@ -33,6 +33,7 @@ type Scheduled = WebEvent
 interface SecondPlan { count: number; offset: number; event: Incident | null }
 
 export interface FactoryWorkload {
+	readonly linkLoss?: readonly import('../game/engine/link-loss').LinkLoss[];
 	readonly operations?: Application;
 	readsPerSecond: () => number;
 	hot: number;
@@ -88,6 +89,8 @@ export class Factory {
 	private deliveredReads = 0;
 	private monitor = new CustomerMonitor();
 	workloadReplyObserved?: (trace: Trace) => void;
+	workloadStarted?: (trace: Trace) => void;
+	workloadPickup?: (job: MediaJob, slot: number, at: number) => void;
 	private publicSample = { completed: 0, met: 0, missed: 0, stale: 0, slow: null as Trace | null };
 	private latestPromise = { met: 0, completed: 0 };
 	private latestStale = 0;
@@ -204,7 +207,7 @@ export class Factory {
 			open: () => this.openSecond(this.openTraffic),
 			close: (sec, plan) => this.closeSecond(sec, plan),
 			handle: (at, event) => this.dispatch(at, event),
-		}, forecastSeed);
+		}, forecastSeed, { linkLoss: workload?.linkLoss });
 		this.note('SYSTEM', service.phase === 'preparing' ? 'Factory ready for construction.' : 'Factory online.');
 	}
 	/** Everything a fresh Factory on the same board needs to continue this run, at any moment of the clock. */
@@ -563,6 +566,7 @@ export class Factory {
 		this.web.dispatch(at, event);
 	};
 	private finish(t: Trace, at: number, ok = true) {
+		t.finishedAt = at;
 		t.ms = Math.round(at - t.start);
 		this.traffic.end(t.id, at, !ok);
 		if (this.service.phase === 'offline') {
@@ -712,9 +716,10 @@ export class Factory {
 	private links!: RequestLinks;
 	private web!: Stations;
 	/** Job queues and worker slots, for floors that queue background work such as transcodes. */
-	private readonly jobs = new MediaJobs(() => this.engine.allocateId());
+	private readonly jobs = new MediaJobs(() => this.engine.allocateId(), (job, slot, at) => this.workloadPickup?.(job, slot, at));
 	/** View counters: event-log batches and database row locks, for floors that count views. */
 	private readonly views = new ViewCounts(() => this.engine.allocateId());
+	set batchJournals(journals: ViewCounts['journals']) { this.views.journals = journals; }
 	private sendReplication = (source: string, target: string, at: number) => {
 		const end = this.links.send(source, target, at, at + 5000);
 		if (end !== null) {
@@ -763,6 +768,7 @@ export class Factory {
 				t.workMs = requestClass.workMs;
 				t.waits = requestClass.waits;
 			}
+			this.workloadStarted?.(t);
 		}
 		if (!manual && (kind === 'read' || kind === 'edit'))
 			this.recentAudience.offer(kind === 'read' ? 'public' : 'author', at);
@@ -937,6 +943,7 @@ export class Factory {
 					expected: trace.version, dataset: trace.dataset, manual: trace.manual, probeAt: trace.probeAt, audienceAt: trace.start });
 			},
 			traffic: this.traffic,
+			linkLoss: engine.linkLoss,
 			sent: key => this.traffic.count(key),
 			replied: link => this.traffic.countReply(link.from + '>' + link.to),
 			lookup: (trace, hit, cache, at) => {

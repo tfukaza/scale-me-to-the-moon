@@ -1,6 +1,7 @@
 // Capture the actual 1× button in Chromium at fixed intervals. Give each
 // comparison an isolated save, then let the shell drive every frame.
 import { chromium } from 'playwright';
+import { recordingLayouts } from './recording-layouts.mjs';
 import { site } from './campaign-site.mjs';
 import { buildMissing, openRack, trace } from './construction.mjs';
 import { fps, frameAt, frameStep, installCaptureClock, pauseForCapture } from './capture-rate.mjs';
@@ -104,15 +105,14 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	await page.routeWebSocket('**/*', () => {});
 	await page.goto(path, { waitUntil: 'networkidle' });
 	if (!tutorial) await page.evaluate(
-		async ({ key, extra, pins }) => {
-			const { builds } = await import('/src/lib/pallet/works/__tests__/course-fixture.ts');
+		({ key, extra, pins }) => {
 			const id = 'kits/' + key + (extra ? '/extra' : '');
 			localStorage.setItem(
 				'moon-rocket-campaign-v1',
-				JSON.stringify({ last: id, builds: { [id]: pins ?? builds[key] }, completed: [] }),
+				JSON.stringify({ last: id, builds: { [id]: pins }, completed: [] }),
 			);
 		},
-		{ key, extra, pins },
+		{ key, extra, pins: pins ?? recordingLayouts[key] },
 	);
 	await installCaptureClock(page);
 	await page.reload({ waitUntil: 'networkidle' });

@@ -1,6 +1,7 @@
+import type { BatchJournal } from '../game/resources/batch-journal';
 import type { RequestClass, Trace } from './workload';
 
-/** Replies kept per class for percentiles. Older ones are overwritten, so a long run stays bounded. */
+/** Default rolling window for workloads without a finite offer count. */
 export const classSampleCap = 4096;
 
 interface ClassTally {
@@ -9,7 +10,7 @@ interface ClassTally {
 	failed: number;
 	/** Replies within the class's promised time. */
 	onTime: number;
-	/** Reply times of successful requests, as a ring of at most `classSampleCap`. */
+	/** Reply times of successful requests. */
 	readonly samples: number[];
 	next: number;
 	/** Sorted copy of `samples`, rebuilt only when a percentile is asked for after new replies. */
@@ -35,17 +36,16 @@ export class ClassStats {
 	/** Uploads whose video is stored and ready to play, and those whose transcode or storing failed after a receipt. */
 	ready = 0;
 	lostAfterReceipt = 0;
-	/** Views added to a counter, and the delay from each view until it was counted, as a ring of at most `classSampleCap`. */
+	/** Views added to a counter, and the delay from each view until it was counted. */
 	viewsCounted = 0;
-	private readonly countSamples: number[] = [];
-	private countNext = 0;
-	/** Milliseconds from each upload's start until its video was ready, as a ring of at most `classSampleCap`. */
+	private longestCountMs = NaN;
+	/** Milliseconds from each upload's start until its video was ready. */
 	private readonly readySamples: number[] = [];
 	private readyNext = 0;
 	private readySorted: number[] = [];
 	private readySortedAt = -1;
 
-	constructor(classes: readonly RequestClass[]) {
+	constructor(classes: readonly RequestClass[], private readonly sampleCap = classSampleCap) {
 		for (const spec of classes)
 			this.tallies.set(spec.id, { spec, completed: 0, failed: 0, onTime: 0, samples: [], next: 0, sorted: [], sortedAt: -1,
 				stored: 0, byDue: 0, lastStored: 0 });
@@ -54,7 +54,7 @@ export class ClassStats {
 	observe(t: Trace) {
 		if (t.op === 'count') {
 			// A batch from an event log: its oldest view waited longest to be counted.
-			if (t.ok) this.counted(t.batch ?? 0, t.ms + t.start - (t.origin ?? t.start));
+			if (t.ok) this.counted(t.batch ?? 0, (t.finishedAt ?? t.start + t.ms) - (t.origin ?? t.start));
 			return;
 		}
 		if (t.op === 'store') {
@@ -79,14 +79,15 @@ export class ClassStats {
 			return;
 		}
 		if (t.ms <= tally.spec.promiseMs) tally.onTime++;
-		if (tally.samples.length < classSampleCap) tally.samples.push(t.ms);
+		if (tally.samples.length < this.sampleCap) tally.samples.push(t.ms);
 		else tally.samples[tally.next] = t.ms;
-		tally.next = (tally.next + 1) % classSampleCap;
+		tally.next = (tally.next + 1) % this.sampleCap;
 		if (!tally.worst || (tally.worst.ok && t.ms > tally.worst.ms)) tally.worst = t;
 		// An upload stored without a queue was transcoded on the spot: it is ready when it replies.
 		if (t.op === 'upload' && t.steps.some(step => step.kind === 'object')) this.readyAt(t.ms);
 		// A view counted in the request itself, by an increment in the database.
-		if (t.op === 'view' && t.steps.some(step => step.kind === 'primary')) this.counted(1, t.ms);
+		if (t.op === 'view' && t.steps.some(step => step.kind === 'primary'))
+			this.counted(1, t.finishedAt === undefined ? t.ms : t.finishedAt - t.start);
 		if (t.op === 'segment' || t.op === 'page') {
 			for (const step of t.steps) if (step.kind === 'object') { this.egressMB += t.sizeMB ?? 0; break; }
 		}
@@ -105,24 +106,25 @@ export class ClassStats {
 	}
 
 	private counted(views: number, delay: number) {
+		if (views <= 0) return;
 		this.viewsCounted += views;
-		if (this.countSamples.length < classSampleCap) this.countSamples.push(delay);
-		else this.countSamples[this.countNext] = delay;
-		this.countNext = (this.countNext + 1) % classSampleCap;
+		if (Number.isNaN(this.longestCountMs) || delay > this.longestCountMs) this.longestCountMs = delay;
 	}
 
-	/** The longest any counted view waited to be counted, in ms, or NaN before any was. */
-	worstCountDelay() {
-		let worst = NaN;
-		for (const delay of this.countSamples) if (!(delay <= worst)) worst = delay;
-		return worst;
+	/** A pending entry has waited at least its current age. With no
+	 * confirmed counts there is still no successful observation. */
+	worstCountDelay(now: number, logs: Iterable<BatchJournal>) {
+		let delay = this.longestCountMs;
+		if (!Number.isFinite(delay)) return delay;
+		for (const log of logs) delay = Math.max(delay, log.at(now).oldestPendingMs ?? 0);
+		return delay;
 	}
 
 	private readyAt(ms: number) {
 		this.ready++;
-		if (this.readySamples.length < classSampleCap) this.readySamples.push(ms);
+		if (this.readySamples.length < this.sampleCap) this.readySamples.push(ms);
 		else this.readySamples[this.readyNext] = ms;
-		this.readyNext = (this.readyNext + 1) % classSampleCap;
+		this.readyNext = (this.readyNext + 1) % this.sampleCap;
 	}
 
 	/** The `p`th percentile of the time until an upload's video was ready to play, in ms, or 0 before any was. */

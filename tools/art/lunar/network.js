@@ -6,45 +6,7 @@ import { air, paper, deep, glaze, copper, corners, polygon, hatch, gearbox, vent
 import { terminal, chat } from './network-telegraph.js';
 import { otel, dish } from './network-optics.js';
 
-// NGINX. A rocking equalizer shares one intake between two pistons. The
-// diagonal web and its white guides form an N in the hexagonal valve chest.
-function nginx(m, d) {
-	const { block, post, profile, strut, smallScrew, shaft, tube } = m;
-	const jade = 0x3a9669, pine = 0x235846;
-	m.skid(pine);
-	gearbox(m, d, pine, 31);
-	const hex = (r) => polygon(corners(6, r));
-	profile(hex(27), 0, -8, 50, 28, jade);
-	profile(hex(27.35), 0, -5, 50, 1, pine);
-	profile(hex(27.35), 0, 15, 50, 1, pine);
-	profile(hex(26), 0, 20, 50, 1.8, nickel);
-	const face = 22 + d.gap;
-	profile(hex(25.2), 0, face, 50, 2, jade);
-	for (const [x, y] of corners(6, 21.7)) smallScrew(x, face + 2.2, 50 + y);
-	const a = 0.33 * d.sweep;
-	for (const sign of [-1, 1]) {
-		const x = sign * 23;
-		const height = 76 + x * Math.sin(a);
-		// Split iron collars retain the plunger at either end of the stroke.
-		post(x, -16, 31, 7.4, 25, jade);
-		for (const y of [31, 53, 56]) post(x, -16, y, 7.65, 1.6, y === 53 ? nickel : pine);
-		post(x, -16, 57.6, 5, 2, dark);
-		post(x, -16, 58, 3.5, height - 58, nickel);
-		shaft(x, -16, height, 3.4, 11, pine);
-		m.boss(x, -10.5, height, 3);
-		for (const z of [-17, -13])
-			tube([[x, z, 37], [x * 1.27, z, 37], [x * 1.31, z + 4, 34], [x * 1.31, z + 16, 30],
-				[x * 1.18, z + 18, 28]], 1.1, nickel);
-		profile(panel(0, 0, 5.6, 26, 2.6), sign * 10, face + 1.9, 50, 2, paper);
-		m.box(x, 16, 31, 7, 4, 1, d.active && sign * d.sweep > 0.45 ? lamp(mint) : iron);
-	}
-	// Relief visible edge-on over the slot between the two guide bars.
-	profile(polygon([[-10, 13], [-7, 13], [10, -9], [10, -13], [7, -13], [-10, 9]]), 0, face + 2, 50, 1.9, paper);
-	m.casting(-3.5, -22, 30, 7, 48, 12, 3, iron);
-	strut([-23, -16, 76 - 23 * Math.sin(a)], [23, -16, 76 + 23 * Math.sin(a)], 2.8, jade);
-	shaft(0, -17, 76, 4.2, 14, pewter);
-	return vent(m, 12, -20, 31, 22, pine);
-}
+import { deskGate as nginx } from './pallet-gate.js';
 
 // FRRouting. A four-way railway switch. The vane and counterweight move
 // together over a circle of indexed delivery ports.

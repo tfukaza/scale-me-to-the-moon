@@ -1,4 +1,5 @@
 import type { DatabaseActivity } from './database-window';
+import { missedDeadline } from '../game/resources/deadline';
 
 /**
  * A pool as plain data: what a save holds, and what a floor that keeps its state as plain data holds between
@@ -126,12 +127,13 @@ export class ConnectionPool {
 		if (slot >= 0 && free[slot] <= at) return { start: at, slot };
 		if (free.length < state.size) return { start: at, slot: -1 };
 		const start = free[slot], wait = start - at;
-		if (wait > this.waitMs) {
-			state.timeouts++;
+		// Compare timestamps: subtracting a late arrival can leave a
+		// mathematically exact tie a few floating-point steps above the cap.
+		if (missedDeadline(start, at + this.waitMs)) {
+			this.recordWait(wait, true);
 			return null;
 		}
-		state.waited++;
-		state.longestWait = Math.max(state.longestWait, wait);
+		this.recordWait(wait);
 		this.enqueue(start, at);
 		return { start, slot };
 	}
@@ -151,7 +153,26 @@ export class ConnectionPool {
 		queue.push(start);
 		for (; i > 0 && queue[i - 1] > start; i--) queue[i] = queue[i - 1];
 		queue[i] = start;
-		state.peakQueued = Math.max(state.peakQueued, queue.length - served);
+		this.recordQueue(queue.length - served);
+	}
+
+	/** Meters for callers whose service duration is planned only after acquisition. */
+	recordQueue(depth: number) {
+		this.state.peakQueued = Math.max(this.state.peakQueued, depth);
+	}
+
+	recordWait(wait: number, timedOut = false) {
+		if (timedOut) this.state.timeouts++;
+		else if (wait > 0) {
+			this.state.waited++;
+			this.state.longestWait = Math.max(this.state.longestWait, wait);
+		}
+	}
+
+	/** All open connections are volatile. Historical meters survive a restart. */
+	disconnect() {
+		this.state.free.length = 0;
+		this.state.queue.length = 0;
 	}
 
 	/** Holds the granted connection until `end`, opening it first when the grant asked for a new one. */

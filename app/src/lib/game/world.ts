@@ -18,6 +18,13 @@ export interface WorldEvent<E> {
 	phase?: Phase;
 }
 
+/** The queue is a stable min-heap. A busy interval can have thousands of
+ * requests still to dispatch when each new network or CPU event is added. */
+type Scheduled<E> = WorldEvent<E> & { order: number };
+function compare<E>(a: Scheduled<E>, b: Scheduled<E>) {
+	return a.at - b.at || priority[a.phase ?? 'delivery'] - priority[b.phase ?? 'delivery'] || a.order - b.order;
+}
+
 export interface WorldState<S, E> {
 	timeMs: number;
 	randomState: number;
@@ -39,17 +46,31 @@ export interface WorldDefinition<S, E, V> {
 export class SimulationWorld<S, E, V> {
 	private activePhase?: Phase;
 	private advancing = false;
-	private head = 0;
+	private order = 0;
+	private queue: Scheduled<E>[] = [];
+	private state: Omit<WorldState<S, E>, 'events'>;
 
-	constructor(private readonly definition: WorldDefinition<S, E, V>, private state: WorldState<S, E>) {}
+	constructor(private readonly definition: WorldDefinition<S, E, V>, state: WorldState<S, E>) {
+		this.state = this.load(state);
+	}
+
+	private load({ events, ...state }: WorldState<S, E>) {
+		// Saved events are already ordered. Their positions restore FIFO ties.
+		this.queue = events.map((event, order) => ({ ...event, order }));
+		this.order = events.length;
+		return state;
+	}
 
 	get timeMs() { return this.state.timeMs; }
+	get nextEventTime() { return this.queue[0]?.at; }
 	get nextId() { return this.state.nextId; }
 	get randomState() { return this.state.randomState; }
 	/** Installed components share this state. Renderers consume snapshot(). */
 	get data(): S { return this.state.data; }
 
-	pendingEvents() { return this.state.events.slice(this.head); }
+	pendingEvents(): WorldEvent<E>[] {
+		return this.queue.slice().sort(compare).map(({ order, ...event }) => event);
+	}
 
 	random() {
 		this.state.randomState = nextRandomState(this.state.randomState);
@@ -64,17 +85,33 @@ export class SimulationWorld<S, E, V> {
 		if (!Number.isFinite(at) || at < this.timeMs) throw new RangeError('Event precedes the world clock');
 		if (at === this.timeMs && this.activePhase && priority[phase] < priority[this.activePhase])
 			throw new RangeError('Event precedes the active phase');
-		const events = this.state.events;
-		let lo = this.head, hi = events.length;
-		while (lo < hi) {
-			const mid = (lo + hi) >>> 1;
-			const other = events[mid];
-			if (other.at < at || (other.at === at && priority[other.phase ?? 'delivery'] <= priority[phase])) lo = mid + 1;
-			else hi = mid;
+		const events = this.queue;
+		const order = this.order++;
+		const event: Scheduled<E> = phase === 'delivery' ? { at, value, order } : { at, value, phase, order };
+		let i = events.length;
+		while (i) {
+			const parent = (i - 1) >>> 1;
+			if (compare(events[parent], event) <= 0) break;
+			events[i] = events[parent];
+			i = parent;
 		}
-		const event: WorldEvent<E> = phase === 'delivery' ? { at, value } : { at, value, phase };
-		if (lo === events.length) events.push(event);
-		else events.splice(lo, 0, event);
+		events[i] = event;
+	}
+
+	private take() {
+		const events = this.queue;
+		const event = events[0], tail = events.pop()!;
+		if (!events.length) return event;
+		let i = 0;
+		while (2 * i + 1 < events.length) {
+			let child = 2 * i + 1;
+			if (child + 1 < events.length && compare(events[child + 1], events[child]) < 0) child++;
+			if (compare(events[child], tail) >= 0) break;
+			events[i] = events[child];
+			i = child;
+		}
+		events[i] = tail;
+		return event;
 	}
 
 	advanceTo(until: number) { this.drain(until, true); }
@@ -89,21 +126,18 @@ export class SimulationWorld<S, E, V> {
 		if (!Number.isFinite(until) || until < this.timeMs) throw new RangeError('Invalid world advance');
 		if (this.advancing) throw new Error('World is already advancing');
 		this.advancing = true;
-		const events = this.state.events;
+		const events = this.queue;
 		try {
-			while (this.head < events.length) {
-				const next = events[this.head].at;
-				if (next > until || (!inclusive && next === until && events[this.head].phase !== 'boundary')) break;
-				const event = events[this.head++];
+			while (events.length) {
+				const next = events[0];
+				if (next.at > until || (!inclusive && next.at === until && next.phase !== 'boundary')) break;
+				const event = this.take();
 				this.state.timeMs = event.at;
 				this.activePhase = event.phase ?? 'delivery';
 				this.definition.handle(this.state.data, event.value, this);
 			}
 			this.state.timeMs = until;
 		} finally {
-			if (this.head === events.length) events.length = 0;
-			else if (this.head) events.splice(0, this.head);
-			this.head = 0;
 			this.activePhase = undefined;
 			this.advancing = false;
 		}
@@ -113,7 +147,7 @@ export class SimulationWorld<S, E, V> {
 
 	checkpoint(): WorldState<S, E> {
 		if (this.advancing) throw new Error('Checkpoint requires a settled world');
-		return structuredClone(this.state);
+		return structuredClone({ ...this.state, events: this.pendingEvents() });
 	}
 
 	restore(checkpoint: WorldState<S, E>) {
@@ -130,7 +164,7 @@ export class SimulationWorld<S, E, V> {
 			at = event.at;
 			rank = priority[phase];
 		}
-		this.state = structuredClone(checkpoint);
+		this.state = this.load(structuredClone(checkpoint));
 	}
 }
 

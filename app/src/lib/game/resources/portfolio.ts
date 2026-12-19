@@ -111,6 +111,12 @@ export class DailyLedger {
 /** A host equivalent has two application slots. One unit of load needs both at full utilization. */
 class Fleet {
 	readonly flow?: ServiceFlow;
+	/** Last closed hour, in host equivalents. Ready includes usable owned
+	 * capacity. Warming Pods have a slot, pending Pods still need one. */
+	readonly available = { owned: 0, ready: 0, starting: 0, cooling: 0, offline: 0, warming: 0, pending: 0 };
+	/** Zero-based opening hour of the first longest uninterrupted shortage.
+	 * A change in the demand forecast does not restore service. */
+	readonly shortage: { current: number; longest: number; longestStart?: number } = { current: 0, longest: 0 };
 	private serviceCost = 0;
 	readonly hosts: Host[] = [];
 	readonly ledger: DailyLedger;
@@ -125,8 +131,6 @@ class Fleet {
 		return this.pods;
 	}
 	private offered = 0;
-	private gap = 0;
-	private longest = 0;
 	private dailyLoss = 0;
 	private dailyDemand = 0;
 	private worst = 100;
@@ -234,6 +238,11 @@ class Fleet {
 		}
 		const ready = local + count * this.size,
 			cloud = this.hosts.length * this.size;
+		this.available.owned = local;
+		this.available.ready = ready;
+		this.available.starting = starting * this.size;
+		this.available.cooling = stopping * this.size;
+		this.available.offline = this.owned - local;
 		this.lastCloud = count + starting;
 		const slots = Math.min(desired, ready * 2);
 		if (this.warming && h >= this.until) {
@@ -245,6 +254,8 @@ class Fleet {
 			this.warming = slots - this.pods;
 			this.until = h + p.image;
 		}
+		this.available.warming = this.warming;
+		this.available.pending = desired - slots;
 		// Immediate eviction discards the last five minutes of work on displaced busy slots.
 		const lost = forced ? Math.max(0, this.previousLoad - ready) / 12 : 0;
 		if (lost) {
@@ -257,15 +268,19 @@ class Fleet {
 			: Math.max(0, Math.min(demand, this.pods / 2) - lost);
 		if (this.flow) this.serviceCost += this.flow.daily / 24;
 		this.previousLoad = Math.min(demand, this.pods / 2);
-		this.peakPending = Math.max(this.peakPending, desired - slots);
+		this.peakPending = Math.max(this.peakPending, this.available.pending);
 		this.peakStarting = Math.max(this.peakStarting, starting);
 		this.peakStopping = Math.max(this.peakStopping, stopping);
 		this.served += served;
 		this.offered += demand;
 		this.dailyLoss += demand - served;
 		this.dailyDemand += demand;
-		this.gap = served < demand ? this.gap + 1 : 0;
-		this.longest = Math.max(this.longest, this.gap);
+		const shortage = this.shortage;
+		shortage.current = served < demand ? shortage.current + 1 : 0;
+		if (shortage.current > shortage.longest) {
+			shortage.longest = shortage.current;
+			shortage.longestStart = h + 1 - shortage.current;
+		}
 		// During migration every cloud unit reads data over the private link.
 		this.ledger.transfer += Math.max(0, served - local) * (s.transferRate ?? 0);
 		this.ledger.charge(h, this.owned, cloud, Math.max(0, count * this.size - Math.max(0, served - local)));
@@ -283,24 +298,28 @@ class Fleet {
 				pods: this.pods,
 				desired,
 				pending: this.peakPending,
-				cost: round(this.ledger.spent + this.serviceCost - this.previousCost),
-				spent: round(this.ledger.spent + this.serviceCost),
+				cost: round(this.accrued - this.previousCost),
+				spent: round(this.accrued),
 				unused: round((this.ledger.unused - this.previousUnused) / 24),
 				missed: round(missed),
 				incident: this.incident,
 			});
 			this.peakPending = this.peakStarting = this.peakStopping = 0;
-			this.previousCost = this.ledger.spent + this.serviceCost;
+			this.previousCost = this.accrued;
 			this.previousUnused = this.ledger.unused;
 			this.dailyLoss = this.dailyDemand = 0;
 		}
+	}
+	/** Charges incurred so far, excluding hours still owed on a commitment. */
+	get accrued() {
+		return this.ledger.spent + this.serviceCost;
 	}
 	report() {
 		const b = this.ledger;
 		return {
 			service: this.offered ? (100 * this.served) / this.offered : 0,
 			worst: this.worst,
-			longest: this.longest,
+			longest: this.shortage.longest,
 			starts: this.starts,
 			interruptions: this.interruptions,
 			transfer: b.transfer / 24,

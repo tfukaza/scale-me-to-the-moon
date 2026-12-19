@@ -14,7 +14,7 @@ const frames = {};
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 try {
 	const page = await artStudio(browser);
-	for (const [kind, count] of Object.entries({ body: 1, rim: 1, left: 6, right: 6 })) {
+	for (const [kind, count] of Object.entries({ body: 1, rim: 1, left: 8, right: 8, latches: 6, hoists: 2, dogs: 2 })) {
 		const cells = frames[kind] = [];
 		for (let k = 0; k < count; k++) {
 			const image = await stableFrame(page, (args) => import('/pallet-bucket.js').then((m) => m.bucketFrame(...args)),
@@ -23,6 +23,25 @@ try {
 			if (kind === 'body') assert.deepEqual([cell[2], cell[4], cell[3] + cell[5]], [144, -72, 42], '3×3 storage skid');
 			cells.push(cell);
 		}
+	}
+	// Keep the slot registered to the model instead of estimating it from the rendered canvas.
+	frames.slots = [];
+	for (let lane = 0; lane < 2; lane++) {
+		const slot = await stableFrame(page, (args) => import('/pallet-bucket.js').then((m) => m.bucketFrame(...args)),
+			['slot', lane], 'Bucket drive slot ' + lane);
+		const columns = [];
+		for (let x = 0; x < slot.width; x++) {
+			let top = slot.height, bottom = -1;
+			for (let y = 0; y < slot.height; y++) if (slot.data[(y * slot.width + x) * 4 + 3]) {
+				top = Math.min(y, top);
+				bottom = y;
+			}
+			if (bottom >= top) columns.push([x - 80, top - 122, bottom + 1 - top]);
+		}
+		const [, , width, height, left, top] = frames.dogs[lane];
+		assert(columns.length >= 4 && columns.some(([x, y, h]) =>
+			x >= left && x < left + width && y < top + height && y + h > top), 'Drive shoe must read in the slot');
+		frames.slots.push(columns);
 	}
 } finally {
 	await browser.close();

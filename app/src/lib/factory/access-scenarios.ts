@@ -30,7 +30,18 @@ export interface AccessRequest {
 	readonly expectedValue?: string | number;
 }
 
+export interface AccessBreakdown {
+	readonly title: string;
+	readonly groups: readonly {
+		readonly label: string;
+		readonly operation: AccessOperation;
+		readonly actorId?: string;
+		readonly expected?: AccessDecision;
+	}[];
+}
+
 export interface AccessScenario {
+	readonly breakdown?: AccessBreakdown;
 	readonly id: string;
 	readonly number: string;
 	readonly name: string;
@@ -74,6 +85,14 @@ const pricing: AccessIdentity = { id: 'pricing', authentication: 'authenticated'
 
 const market: AccessScenario = {
 	id: 'market-day',
+	breakdown: {
+		title: 'Market permissions',
+		groups: [
+			{ label: 'Guest reads correct', operation: 'read', actorId: guest.id },
+			{ label: 'Owner edits correct', operation: 'write', expected: 'allowed' },
+			{ label: 'Wrong-listing edits blocked', operation: 'write', expected: 'forbidden' },
+		],
+	},
 	number: '12',
 	name: 'Market Day',
 	client: 'Copernicus Market',

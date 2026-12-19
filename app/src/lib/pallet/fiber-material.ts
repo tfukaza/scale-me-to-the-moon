@@ -1,4 +1,4 @@
-import { cablePieces, jacketSheet } from '../factory/ethernet-jack';
+import { cablePieces, focusedCableSheet, jacketSheet } from '../factory/ethernet-jack';
 import type { Point } from '../game/polyline';
 
 export const fiberColors = ['#5ce3bb', '#9bcaeb', '#bda89e'] as const;
@@ -38,10 +38,10 @@ function sleeveSheet(sheet: HTMLImageElement, color: string) {
 	return plane;
 }
 
-export function drawFiber(c: CanvasRenderingContext2D, sheet: HTMLImageElement, points: Point[], jacket: string, supported = false) {
+export function drawFiber(c: CanvasRenderingContext2D, sheet: HTMLImageElement, points: Point[], jacket: string, profile: 'fiber' | 'fabric' = 'fiber', focus?: 'ready' | 'cut') {
 	// Scissors and construction previews recolor the installed pieces.
-	// Do not reintroduce a hanging span while selecting a supported lead.
-	const plane = fiberColors.some(color => color === jacket)
+	const plane = focus ? focusedCableSheet(sheet, focus === 'cut')
+		: profile === 'fabric' ? sheet : fiberColors.some(color => color === jacket)
 		? sleeveSheet(sheet, jacket) : jacketSheet(sheet, jacket);
-	cablePieces(points, (sx, sy, w, h, x, y) => c.drawImage(plane, sx, sy, w, h, x, y, w, h), supported);
+	cablePieces(points, (sx, sy, w, h, x, y) => c.drawImage(plane, sx, sy, w, h, x, y, w, h), profile);
 }

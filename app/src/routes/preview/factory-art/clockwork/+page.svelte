@@ -273,7 +273,6 @@
 	}
 	small {
 		color: #f3ab80;
-		letter-spacing: 0.08em;
 	}
 	a {
 		color: #9ed9cd;

@@ -1,6 +1,8 @@
 import { DnsCache } from '../../factory/dns-cache';
 import type { Fault, Infrastructure, Wan } from './plan';
 
+/** A local crossing is independent of floor coordinates and cable routing. */
+export const localTransitMs = 4;
 export const connects = (l: Wan, a: string, b: string) => (l.a === a && l.b === b) || (l.a === b && l.b === a);
 export const regionOf = (machine: { region?: string }) => machine.region ?? 'local';
 
@@ -10,6 +12,18 @@ export interface Transit {
 	/** End of serialization on a private circuit, before propagation. */
 	readonly sent?: number;
 	readonly interrupted?: number;
+}
+
+/** One cohort's address decision, before any service admission. Times are in ms. */
+export interface AddressLookup {
+	readonly service: string;
+	readonly cohort: number;
+	readonly at: number;
+	readonly address?: string;
+	readonly cached: boolean;
+	readonly issued: number;
+	readonly expires: number;
+	readonly admitted: boolean;
 }
 
 /** A fiber outage only affects public access. Private crossings share a finite circuit per direction. */
@@ -22,6 +36,9 @@ export class RegionalNetwork {
 	private resolved = false;
 	/** Address reused by the last client, including a hit on a closed entrance. */
 	cachedAddress?: string;
+	/** Capture on dispatch. Later lookups can finish before this visit does. */
+	lastLookup?: AddressLookup;
+	onLookup?: (lookup: AddressLookup) => void;
 	transfers = 0;
 	cost = 0;
 	constructor(
@@ -60,9 +77,19 @@ export class RegionalNetwork {
 		this.healthy = healthy;
 		this.now = at;
 		this.resolved = false;
-		const r = cache.lookup(at, this.plan.ttl * 1000, this.resolve);
-		this.cachedAddress = this.resolved ? undefined : r;
-		return r && this.publicUp(r, at) ? r : undefined;
+		const address = cache.lookup(at, this.plan.ttl * 1000, this.resolve);
+		this.cachedAddress = this.resolved ? undefined : address;
+		const admitted = !!address && this.publicUp(address, at);
+		if (this.onLookup) {
+			const { cohort, issued, expires } = cache.lastEntry;
+			this.lastLookup = {
+				service, cohort, at, address, cached: !this.resolved, admitted,
+				issued: address === undefined ? at : issued,
+				expires: address === undefined ? at : expires,
+			};
+			this.onLookup(this.lastLookup);
+		} else this.lastLookup = undefined;
+		return admitted ? address : undefined;
 	}
 	available(l: Wan, at: number) {
 		return (
@@ -81,7 +108,7 @@ export class RegionalNetwork {
 		const ready = at + delay;
 		if (a === b) {
 			if (fiber && !this.publicUp(a, at)) return;
-			const due = ready + 4;
+			const due = ready + localTransitMs;
 			let interrupted: number | undefined;
 			for (const f of this.faults) {
 				if (f.kind !== 'region' && !(fiber && f.kind === 'fiber')) continue;

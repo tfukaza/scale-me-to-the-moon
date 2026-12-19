@@ -534,11 +534,12 @@
 	select {
 		display: block;
 		width: 100%;
-		background: var(--lunar-raised);
+		background-color: var(--lunar-raised);
 		border: 1px solid var(--lunar-edge);
 		color: var(--ink);
 		border-radius: 4px;
 		padding: 7px;
+		padding-inline-end: var(--ui-select-arrow);
 		margin-top: 6px;
 	}
 	.mirror input {

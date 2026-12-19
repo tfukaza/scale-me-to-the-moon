@@ -15,23 +15,24 @@ export function uploadIntake(s: Settings, board?: Board, installation?: Installa
 	const large = s.batch === 'large',
 		panel = s.batch === 'panel',
 		inline = s.mode === 'Inline';
-	const files = large
+	const files: UploadFile[] = large
 		? [
 				file('Keynote.mov', 16, 0, 1250),
 				file('Opening.mov', 12, 0, 1250),
 				file('Trailer.mov', 16, 250, 1250),
 				file('Retake.mov', 16, 250, 1250, 6),
-			]
+			].map((file, i) => ({ ...file, clientName: 'Editor ' + (i + 1) }))
 		: panel
-			? [1250, 1750, 1250, 1500, 1250, 1750, 1250, 1250].map((work, i) =>
-					file(
+			? [1250, 1750, 1250, 1500, 1250, 1750, 1250, 1250].map((work, i) => ({
+					clientId: 'panel', clientName: 'Judge',
+					...file(
 						['Ada', 'Bo', 'Inez', 'Luna', 'Kai', 'Zoe', 'Mika', 'Sol'][i] + '.png',
 						4,
 						i < 6 ? i * 35 : 950 + (i - 6) * 60,
 						work,
 					),
-				)
-			: ['Ada', 'Bo', 'Inez', 'Luna'].map((name, i) => file(name + '.png', 4, i * 250, 1000));
+				}))
+			: ['Ada', 'Bo', 'Inez', 'Luna'].map((name, i) => ({ ...file(name + '.png', 4, i * 250, 1000), clientName: name }));
 	if (panel) files[6].announcement = 'Mika and Sol start uploading';
 	if (large) files[3].announcement = 'Retake.mov starts uploading';
 	const machine = (kind: Machine['kind']): Machine => ({ id: kind, label: kind, kind, level: 1, x: 0, y: 0 });

@@ -1,53 +1,67 @@
-import { messageHopMs } from '../../game/traffic';
-import { packet, stamp } from '../cargo';
-import type { Mark } from './types';
+import { aperture, box, boxSeat, packet, stamp } from '../cargo';
+import { groundOffset } from './workshop-camera';
+import { paintHoist } from './platform-art';
+import type { GateTrace } from './gate-trace';
 import frames from './gate.json';
 
 export const gateArt = '/machines/pallet-gate.png';
-const slope = 14 / 24;
-const vertical = Math.sqrt(1 - slope * slope);
-const offsets = Array.from({ length: 63 }, (_, i) => {
-	const u = i - 31; // along the bed, v = 20 on the model
-	return {
-		x: Math.round((u - 20) / Math.SQRT2),
-		y: Math.round((u + 20) * slope / Math.SQRT2 - 26.6 * vertical),
-	};
-});
 
-const ease = (t: number) => t * t * (3 - 2 * t);
+function ramp(t: number) {
+	const u = Math.min(1, Math.max(0, t));
+	return u * u * (3 - 2 * u);
+}
 
-/** An instantaneous routing decision moves the slip during the outbound
- * hop. The gate has no service reservation. Its stroke ends at arrival. */
+// The two beds are one tile apart. Paint each behind its own near wall,
+// with the forward row last so both loads keep their actual silhouettes.
 export function gateFloor(
-	c: CanvasRenderingContext2D, sheet: HTMLImageElement, x: number, y: number,
-	mark: Mark | undefined, now: number, reduced: boolean,
+	c: CanvasRenderingContext2D, sheet: HTMLImageElement, fittings: HTMLImageElement,
+	x: number, y: number, gate: GateTrace | undefined, now: number, reduced: boolean,
 ) {
-	stamp(c, sheet, x, y, frames.case[0]);
-	const age = mark ? now - mark.at : Infinity;
-	const mode = age >= 0 && age < messageHopMs ? mark?.gate : undefined;
-	const t = reduced ? 0.5 : Math.min(1, Math.max(0, age / messageHopMs));
-	const reverse = mode === 'return';
-	const stop = mode === 'refuse' || mode === 'unwired';
-	const opening = !mode || stop ? 0 : Math.round(8 * ease(Math.min(1, 3 * Math.min(t, 1 - t))));
-	function slide(u: number) {
-		const seat = offsets[Math.round(u) + 31];
-		// A slip emerges through the left slot, remaining at native scale.
-		// The response uses the opposite entrance and the same guides.
-		const sink = Math.round(13 * (1 - Math.min(1, 5 * Math.min(t, 1 - t))));
-		const bottom = y - 16 + seat.y + 5;
-		if (sink) {
-			c.save();
-			c.beginPath();
-			c.rect(x - 64, bottom - 40, 128, 40);
-			c.clip();
+	stamp(c, sheet, x, y, frames.case[0][0]);
+	for (let lane = 0; lane < 2; lane++) {
+		const pass = gate?.visible[lane];
+		const t = !pass ? 0 : reduced ? 0.5 : (now - pass.mark.at) / (pass.end - pass.mark.at);
+		const half = Math.min(t, 1 - t);
+		const lift = Math.round(8 * ramp(half / 0.26));
+		const opening = pass?.stop ? 0 : lift;
+		const reverse = pass?.reverse || (pass?.stop && t >= 0.5);
+		// Four quarter-pitch frames per twelve projected pixels. Retreat
+		// along the same belt after a brief hold against the stop.
+		const distance = pass?.stop ? 15 * ramp((half - 0.22) / 0.20) : 48 * ramp((t - 0.22) / 0.56);
+		const step = Math.round(pass?.reverse ? 48 - distance : distance);
+		const phase = Math.round((reverse ? 48 - step : step) / 3) % 4;
+		const belt = !pass ? 0 : 1 + (reverse ? 4 : 0) + phase;
+		stamp(c, sheet, x, y, frames.piston[lane][lift]);
+		stamp(c, sheet, x, y, frames.bed[lane][0]);
+		stamp(c, sheet, x, y, frames.belt[lane][belt]);
+		const well = pass?.stop ? 0 : Number((t >= 0.5) !== !!pass?.reverse);
+		const door = pass ? Math.round(6 * Math.min(ramp(half / 0.06), ramp((0.33 - half) / 0.11))) : 0;
+		for (let end = 0; end < 2; end++)
+			stamp(c, sheet, x, y, frames.shutter[2 * lane + end][end === well ? door : 0]);
+		// The stop retracts into the far rail before the carrier crosses.
+		if (opening > 3) stamp(c, sheet, x, y, frames.latch[lane][opening]);
+		if (pass) {
+			const mark = pass.mark;
+			const track = frames.track[lane];
+			const seat = track[step];
+			const u = x + seat[0], v = y - groundOffset + seat[1];
+			if (half > 0.06) {
+				const key = mark.stockKey ?? mark.key;
+				const drop = Math.round((mark.kitPart === undefined ? 16 : 26) * (1 - ramp((half - 0.06) / 0.16)));
+				if (drop) aperture(c, u, v, 12);
+				const grip = Math.round(2 * ramp((half - 0.14) / 0.08));
+				if (drop) paintHoist(c, fittings, u, v + drop, false, 7 + grip);
+				if (mark.kitPart !== undefined) box(c, u, v + boxSeat + drop, key, mark.version ?? 1, false, mark.kitPart);
+				else packet(c, u, v + 5 + drop, key, false);
+				if (drop) paintHoist(c, fittings, u, v + drop, false, 10 + grip);
+				if (drop) c.restore();
+			}
 		}
-		packet(c, x + seat.x, bottom + sink, mark!.stockKey ?? mark!.key, false);
-		if (sink) c.restore();
+		if (opening <= 3) stamp(c, sheet, x, y, frames.latch[lane][opening]);
+		const indicator = gate?.indicators[lane] ?? 0;
+		stamp(c, sheet, x, y, frames.front[lane][indicator]);
+		const travel = pass ? Math.round(3 * ramp(t / 0.28)) : 3;
+		const slide = indicator < 2 ? indicator : 2 + (indicator - 2) * 4 + travel;
+		stamp(c, sheet, x, y, frames.slide[lane][slide]);
 	}
-	if (mode) {
-		if (stop || mode === 'split') slide(-31 + 17 * Math.sin(t * Math.PI));
-		if (!stop) slide((reverse ? -1 : 1) * (62 * ease(t) - 31));
-	}
-	stamp(c, sheet, x, y, frames.latch[opening]);
-	stamp(c, sheet, x, y, frames.front[!mode ? 0 : stop || mode === 'split' ? 1 : reverse ? 3 : 2]);
 }

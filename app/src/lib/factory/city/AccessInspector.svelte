@@ -82,12 +82,13 @@
 	}
 	select, button {
 		font: inherit;
-		background: var(--lunar-raised);
+		background-color: var(--lunar-raised);
 		color: var(--lunar-light);
 		border: 1px solid var(--lunar-rim);
 		padding: 4px 7px;
 	}
 	select {
 		max-width: 72%;
+		padding-inline-end: var(--ui-select-arrow);
 	}
 </style>

@@ -6,6 +6,7 @@ import type { Machine } from './topology';
 import type { Trace } from './workload';
 import type { StoredRecord } from './records';
 import type { Traffic } from '../game/traffic';
+import type { LinkLosses } from '../game/engine/link-loss';
 
 export interface Hop {
 	node: string;
@@ -40,11 +41,14 @@ export type WebEvent =
 	| { kind: 'arrival' | 'processed'; trace: Trace; hop: Hop }
 	/** The machine holding the request lost power: the request ends there, with the reason already on it. */
 	| { kind: 'failed'; trace: Trace }
+	| { kind: 'wire-loss'; trace: Trace }
 	| { kind: 'sendReply' | 'reply'; trace: Trace; index: number; miss?: boolean; fill?: CacheFill }
-	| { kind: 'fill' | 'fillAck' | 'evict'; fill: CacheFill; cable: Cable; deadline?: number }
-	| { kind: 'flush'; write: BufferedWrite; cache: string; cable: Cable }
+	| ({ kind: 'fill' | 'fillAck' | 'evict'; fill: CacheFill; cable: Cable; deadline?: number } & BackgroundLoss)
+	| ({ kind: 'flush'; write: BufferedWrite; cache: string; cable: Cable } & BackgroundLoss)
 	/** Work a machine started for itself, such as a transcode on a worker slot, is due at `node`. */
 	| { kind: 'due'; node: string };
+
+interface BackgroundLoss { dropped?: boolean; droppedPacket?: number }
 
 export interface RequestEquipment {
 	graph: Connections;
@@ -60,6 +64,7 @@ export interface RequestEquipment {
 	replied?(cable: InstalledHop, trace?: Trace): void;
 	/** The shared record every crossing is written to. */
 	traffic?: Traffic;
+	linkLoss?: LinkLosses;
 	/** Where the level's cables differ from the usual: distance, message size, a visible send buffer. */
 	cables?: CableProfile;
 }
@@ -78,7 +83,7 @@ export class RequestPath {
 	readonly transport: WebTransport;
 	private readonly returns: ReturnDelivery<Trace, InstalledHop, ReplyContext>;
 	constructor(private readonly equipment: RequestEquipment, private readonly application: Application) {
-		this.transport = new WebTransport(equipment.graph, equipment.links, equipment.traffic, equipment.cables);
+		this.transport = new WebTransport(equipment.graph, equipment.links, equipment.traffic, equipment.cables, equipment.linkLoss);
 		this.returns = new ReturnDelivery({
 			send: (t, wire, at) => this.transport.sendReply(t, wire, at, equipment.deadline(t)),
 			receive: (t, wire, at) => {
@@ -88,7 +93,8 @@ export class RequestPath {
 				equipment.replied?.(wire, t);
 				return true;
 			},
-			schedule: (trace, index, at, context) => equipment.schedule(at, { kind: 'reply', trace, index, fill: context.fill, miss: context.miss }),
+			schedule: (trace, index, at, context, dropped) => equipment.schedule(at, dropped
+				? { kind: 'wire-loss', trace } : { kind: 'reply', trace, index, fill: context.fill, miss: context.miss }),
 			consumed: (trace, wire, at, context) => application.returned?.(trace, at, context, wire) ?? false,
 			finish: (trace, at, delivered) => equipment.finish(trace, at, delivered && !trace.failure),
 		});
@@ -98,7 +104,8 @@ export class RequestPath {
 		const arrival = this.transport.forward(t, a, b, at, this.equipment.deadline(t));
 		if (arrival === null) return false;
 		this.equipment.sent?.(a.id + '>' + b.id);
-		this.equipment.schedule(arrival, {kind: 'arrival', trace: t, hop: { ...hop, node: b.id }});
+		this.equipment.schedule(arrival.due, arrival.dropped
+			? { kind: 'wire-loss', trace: t } : { kind: 'arrival', trace: t, hop: { ...hop, node: b.id } });
 		return true;
 	}
 	/** Sends the request from `a` to `b`. A cable that cannot take it loses the request. */
@@ -123,6 +130,12 @@ export class RequestPath {
 		if (event.kind === 'due') return;
 		const t = event.trace;
 		if (event.kind === 'failed') return this.equipment.finish(t, at, false);
+		if (event.kind === 'wire-loss') {
+			this.equipment.traffic?.end(t.id, at, true);
+			t.failure = t.committed ? 'Commit acknowledgement timed out after packet loss.' : 'Request timed out after packet loss.';
+			const deadline = this.equipment.deadline(t);
+			return this.equipment.schedule(Number.isFinite(deadline) ? Math.max(at, deadline) : at + 250, { kind: 'failed', trace: t });
+		}
 		if (at > this.equipment.deadline(t)) return this.fail(t, at, t.committed ? 'Commit acknowledgement timed out.' : 'Request timed out.');
 		if (event.kind === 'sendReply') return this.returns.send(t, t.path ?? [], event.index, at, event);
 		if ('index' in event) return this.returns.arrive(t, t.path ?? [], event.index, at, event);

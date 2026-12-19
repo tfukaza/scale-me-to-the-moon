@@ -1,7 +1,9 @@
 import type { Role, Transit } from './network';
-import { enqueueUploads, advanceRenderPool, type Job, type Policy, type RenderWatch } from '../video';
+import { enqueueUploads, type Job } from '../video';
 import { newCatalog, type Catalog, type CityAccessCheck } from './access';
 import type { CacheLookup } from '../cache-policy';
+import { postRetention, storePost, insertInboxPost, type Publication } from './publications';
+import type { FilmAddress, FilmRead } from './film-delivery';
 
 export type Operation =
 	| 'publish'
@@ -12,6 +14,9 @@ export type Operation =
 	| 'redirect'
 	| 'message'
 	| 'feed'
+	| 'briefing'
+	| 'linked-read'
+	| 'linked-write'
 	| 'search'
 	| 'location'
 	| 'nearby'
@@ -27,12 +32,75 @@ interface HeadlineVersion {
 	deleted: boolean;
 	recoveryEpoch?: number;
 }
+export type HeadlineResult = HeadlineVersion & { dataset: string };
+export interface CollectionRequest {
+	readonly sections: 'posts' | 'posts-and-headline';
+	readonly scope: 'public' | 'following';
+}
+export interface BriefingResult {
+	posts: number[];
+	headline: HeadlineResult;
+}
+
+export function servesPosts(op: Operation) {
+	return op === 'feed' || op === 'briefing';
+}
+
+export function collectionRequest(op: Operation, hasFollowers: boolean, supplied?: CollectionRequest): CollectionRequest | undefined {
+	if (!servesPosts(op)) return;
+	return supplied ?? {
+		sections: op === 'briefing' ? 'posts-and-headline' : 'posts',
+		scope: op === 'feed' && hasFollowers ? 'following' : 'public',
+	};
+}
+
+export function wantsHeadline(r: Pick<Request, 'operation' | 'collection'>) {
+	return r.collection ? r.collection.sections === 'posts-and-headline' : r.operation === 'briefing';
+}
+
+/** A local commit can survive either the loss of its replica confirmation
+ * or the loss of the subsequent reply to the customer. */
+export interface SqlCommit {
+	writer: string;
+	required: 'local' | 'replica';
+	committedAt: number;
+	replica?: string;
+	appliedAt?: number;
+	acknowledgedAt?: number;
+}
+
 export interface Request {
+	roof?: import('./application-roof').MachineRun;
+	branch?: { parent: number; lane: number };
+	/** A SQL message that can finish after the roof has stopped waiting. */
+	readCallerId?: number;
 	id: number;
 	operation: Operation;
+	promiseMs?: number;
+	/** Customer expectation, independent of waitForReplica on the installed Call. */
+	requireReplicaAck?: boolean;
+	offerOrdinal?: number;
+	routingOrder?: number;
+	/** A specific dataset at dispatch, independent of the current primary's availability. */
+	dataset?: string;
+	/** Position within this gateway's incoming stream on a split public route. */
+	appOrdinal?: number;
+	/** App that actually admitted and ran this request, even if its downstream call failed. */
+	handler?: string;
+	admissionRefusal?: string;
+	routeFailure?: import('./state').CityRouteFailure;
+	wanFailure?: import('./state').CityWanFailure;
+	/** Time power stopped the booked CPU stroke, before its completion was observed. */
+	hostStoppedAt?: number;
 	start: number;
 	key: number;
 	token: number;
+	uploadStore?: string;
+	uploadReceipt?: UploadReceipt;
+	uploadStarted?: number;
+	screening?: number;
+	film?: FilmAddress;
+	filmReply?: FilmRead;
 	manual: boolean;
 	from: string;
 	path: Transit[][];
@@ -40,13 +108,33 @@ export interface Request {
 	visits: string[];
 	seenStock?: number;
 	committed?: boolean;
+	/** Fixed at the outgoing Call, independent of later policy and program edits. */
+	waitForReplica?: boolean;
+	replicaApplyMs?: number;
+	sqlCommit?: SqlCommit;
 	version?: number;
 	transportMs?: number;
+	waitMs?: number;
+	queryMs?: number;
+	reader?: import('./state').ReaderVisit;
+	collection?: CollectionRequest;
+	/** The subscription list observed when the customer opened the page. */
+	following?: readonly string[];
+	feedCutoff?: number;
+	feedReply?: number[];
+	author?: string;
+	feedPages?: number[][];
+	post?: number;
 	checkoutCorrect?: boolean;
 	businessRejection?: string;
 	openingHeadlines?: Record<string, HeadlineVersion>;
 	expectedHeadlineDataset?: string;
-	headlineReply?: HeadlineVersion & { dataset: string };
+	headlineReply?: HeadlineResult;
+	briefing?: BriefingResult;
+	linked?: import('./linked-tables').LinkedRead;
+	edit?: import('../../game/resources/rows').Row;
+	mutation?: import('./linked-tables').RecordMutation;
+	savedRow?: import('../../game/resources/rows').Row;
 	cache?: string;
 	cachePath?: Transit[];
 	cacheLookup?: CacheLookup;
@@ -57,6 +145,7 @@ export interface Request {
 	protectedPayload?: boolean;
 }
 export interface Copy {
+	availableAt?: number;
 	id: number;
 	phase: 'starting' | 'ready' | 'draining' | 'failed';
 	due: number;
@@ -74,6 +163,24 @@ export interface Fleet {
 	quiet: number;
 	rolloutTarget?: number;
 }
+export type CloudCapacity = Pick<Fleet, 'min' | 'reserved'>;
+export const podBootSeconds = 4;
+export const podAdmissionsPerSecond = 12;
+export const maxNodeFloors = 3;
+
+export function stopPods(f: Fleet) {
+	f.copies.length = 0;
+	f.busy = f.quiet = 0;
+	delete f.rolloutTarget;
+}
+
+/** A parked design can provision its floor before the measurement opens. */
+export function provisionFloor(f: Fleet) {
+	if (f.copies.length > f.min) f.copies.length = f.min;
+	while (f.copies.length < f.min)
+		f.copies.push({ id: f.nextId++, phase: 'ready', due: 0, revision: f.revision });
+}
+
 export function fleet(): Fleet {
 	return {
 		min: 1,
@@ -87,12 +194,14 @@ export function fleet(): Fleet {
 		quiet: 0,
 	};
 }
-export function scale(f: Fleet, now: number) {
+export function scale(f: Fleet, now: number, slots = Infinity) {
+	const limit = Math.min(f.max, slots);
+	const wasStarting = f.copies.some(c => c.phase === 'starting');
 	for (const c of f.copies) if (c.phase === 'starting' && now >= c.due) c.phase = 'ready';
 	f.copies = f.copies.filter((c) => c.phase !== 'draining' || c.due > now);
 	const floor = f.rolloutTarget;
 	if (floor !== undefined) {
-		const desired = Math.min(f.max, Math.max(f.min, floor));
+		const desired = Math.min(limit, Math.max(f.min, floor));
 		const ready = f.copies.filter(c => c.phase === 'ready');
 		const previous = ready.filter(c => c.revision !== f.revision);
 		const updated = ready.length - previous.length;
@@ -103,22 +212,22 @@ export function scale(f: Fleet, now: number) {
 			c.due = now + 2;
 		}
 		if (updated >= desired) delete f.rolloutTarget;
-		else if (!f.copies.some(c => c.phase === 'starting')) {
-			f.copies.push({ id: f.nextId++, phase: 'starting', due: now + 4, revision: f.revision });
+		else if (f.copies.length < slots && !f.copies.some(c => c.phase === 'starting')) {
+			f.copies.push({ id: f.nextId++, phase: 'starting', due: now + podBootSeconds, revision: f.revision });
 		}
 		f.busy = 0;
 		return;
 	}
 	let active = f.copies.filter((c) => c.phase === 'ready' || c.phase === 'starting').length;
-	if (f.busy <= Math.max(3, active * 5)) f.quiet++;
+	if (!wasStarting && f.busy <= Math.max(3, active * 5)) f.quiet++;
 	else f.quiet = 0;
 	const target = Math.min(
-		f.max,
+		limit,
 		Math.max(f.min, f.auto && f.busy > active * 8 ? active + 1 : f.auto && f.quiet < 5 ? active : f.min),
 	);
-	if (target > active) {
+	if (target > active && f.copies.length < slots) {
 		const healthy = f.copies.find((c) => c.phase === 'ready')?.revision ?? f.revision;
-		f.copies.push({ id: f.nextId++, phase: 'starting', due: now + 4, revision: healthy });
+		f.copies.push({ id: f.nextId++, phase: 'starting', due: now + podBootSeconds, revision: healthy });
 	}
 	if (target < active)
 		for (const c of f.copies)
@@ -142,8 +251,11 @@ export interface Data {
 	latestLocation: number;
 	shortLinks: number;
 	chats: number;
+	posts?: Publication[];
+	authorPosts?: Record<string, Publication[]>;
 	deleted: boolean;
 	catalog?: Catalog;
+	tableRows?: import('../../game/resources/rows').Row[];
 }
 export function database(): Data {
 	return {
@@ -167,21 +279,23 @@ export interface Snapshot {
 	at: number;
 	data: Data;
 }
-export type StreamKind = 'change' | 'chat' | 'click' | 'location' | 'crawl' | 'health';
+export type StreamKind = 'change' | 'chat' | 'feed-post' | 'click' | 'location' | 'crawl' | 'health';
 export interface RecordEvent {
 	id: number;
 	at: number;
 	kind: StreamKind;
 	value: number;
 	deleted?: boolean;
+	post?: Publication;
 }
 export interface Stream {
 	next: number;
 	records: RecordEvent[];
+	readyFilms?: import('./film-delivery').FilmTopic;
 }
-export function append(log: Stream, kind: StreamKind, value: number, time: number, deleted?: boolean) {
-	log.records.push({ id: ++log.next, kind, value, at: time, deleted });
-	while (log.records.length > 128) log.records.shift();
+export function append(log: Stream, kind: StreamKind, value: number, time: number, deleted?: boolean, post?: Publication) {
+	log.records.push({ id: ++log.next, kind, value, at: time, deleted, post });
+	while (log.records.length > postRetention) log.records.shift();
 }
 export interface Consumer {
 	deleted: boolean;
@@ -198,6 +312,11 @@ export interface Consumer {
 	visited: Record<number, boolean>;
 	duplicateUrls: number;
 	outstanding: number;
+	inbox?: Publication[];
+	readerInboxes?: Record<string, Publication[]>;
+	copyDue?: number;
+	subscriptionSource?: string;
+	fanout?: { remaining: number; post?: Publication; followers?: readonly string[] }[];
 }
 export function consumer(): Consumer {
 	return {
@@ -223,7 +342,8 @@ export function rewind(c: Consumer, log: Stream) {
 	c.offset = floor;
 }
 
-export function consume(c: Consumer, log: Stream, limit: number, role: Role = 'analytics') {
+export function consume(c: Consumer, log: Stream, limit: number, role: Role = 'analytics',
+	inbox?: { through: number; authors: Readonly<Record<string, readonly string[]>> }) {
 	const first = log.records[0]?.id ?? log.next + 1;
 	if (c.offset < first - 1) {
 		c.skipped += Math.max(0, first - 1 - Math.max(c.offset, c.lastApplied));
@@ -231,7 +351,18 @@ export function consume(c: Consumer, log: Stream, limit: number, role: Role = 'a
 	}
 	for (const e of log.records) {
 		if (e.id <= c.offset) continue;
+		const personal = e.kind === 'feed-post';
+		if (personal !== !!inbox) {
+			c.offset = e.id;
+			continue;
+		}
 		if (limit-- <= 0) break;
+		// A full inbox worker leaves the next event on the log. Retention and
+		// offset checks still account for records that expire while it catches up.
+		const followers = personal && e.post?.author !== undefined ? inbox?.authors[e.post.author] : undefined;
+		const selected = inbox && followers && followers.length > 0 && followers.length <= inbox.through;
+		const fanout = (e.kind === 'chat' && !inbox || selected) && role === 'chat' && e.id > c.lastApplied;
+		if (fanout && (c.fanout?.length ?? 0) >= postRetention) break;
 		c.offset = e.id;
 		if (e.id <= c.lastApplied) {
 			c.replays++;
@@ -254,29 +385,86 @@ export function consume(c: Consumer, log: Stream, limit: number, role: Role = 'a
 			}
 		}
 		if (e.kind === 'click') c.clicks++;
-		if (e.kind === 'chat' && role === 'chat') c.outstanding += e.value;
+		if (fanout) {
+			c.fanout ??= c.outstanding ? [{ remaining: c.outstanding }] : [];
+			const copies = followers?.length ?? e.value;
+			c.fanout.push({ remaining: copies, post: e.post, followers });
+			c.outstanding += copies;
+		}
+	}
+}
+
+/** Each personal inbox becomes readable as its own copy is serviced. */
+export function drain(c: Consumer, limit: number) {
+	const delivered = Math.min(c.outstanding, limit);
+	c.outstanding -= delivered;
+	c.messages += delivered;
+	let left = delivered;
+	while (left > 0 && c.fanout?.length) {
+		const batch = c.fanout[0];
+		const count = Math.min(batch.remaining, left);
+		if (batch.followers && batch.post) {
+			const inboxes = c.readerInboxes ??= {};
+			for (let i = 1; i <= count; i++) {
+				const key = 'reader/' + batch.followers[batch.remaining - i];
+				insertInboxPost(inboxes[key] ??= [], batch.post);
+			}
+		}
+		batch.remaining -= count;
+		left -= count;
+		if (batch.remaining) break;
+		c.fanout.shift();
+		if (batch.post && !batch.followers) storePost(c.inbox ??= [], batch.post);
 	}
 }
 export interface Objects {
 	uploads: number;
 	previews: number;
 	full: number;
-	jobs: Job<string>[];
+	jobs: CityRenderJob[];
+	films?: Record<number, FilmRenders>;
+	/** The original storage receipt attached to each committed upload key. */
+	receipts?: Record<number, number>;
+	reusedReceipts?: number;
+	repeatedUploads?: number;
 }
-export function upload(store: Objects) {
-	if (store.jobs.length >= 64) return false;
-	enqueueUploads(store.jobs, ++store.uploads, 1);
-	return true;
+export type RenderStage = 'outbound' | 'encoding' | 'holding' | 'returning';
+export interface CityRenderJob extends Job<string> {
+	attempt?: number;
+	stage?: RenderStage;
+	due?: number;
+	borrowed?: true;
 }
-export function render(store: Objects, workers: readonly string[], policy: Policy, time: number, watch?: RenderWatch<string>) {
-	advanceRenderPool(store.jobs, workers, policy, time, time + 1, watch);
-	let write = 0;
-	for (const job of store.jobs) {
-		if (job.done === null) store.jobs[write++] = job;
-		else if (job.type === 'Preview') store.previews++;
-		else store.full++;
+export interface RenderTrace {
+	worker?: string;
+	assigned?: number;
+	started?: number;
+	delivered?: number;
+}
+export interface FilmRenders {
+	saved: number;
+	Preview?: RenderTrace;
+	HD?: RenderTrace;
+}
+export interface UploadReceipt {
+	file: number;
+	reused: boolean;
+}
+export function upload(store: Objects, intent: number, reuse: boolean, at: number): UploadReceipt | undefined {
+	const receipts = store.receipts ??= {};
+	const original = receipts[intent];
+	if (reuse && original !== undefined) {
+		store.reusedReceipts = (store.reusedReceipts ?? 0) + 1;
+		return { file: original, reused: true };
 	}
-	store.jobs.length = write;
+	// One storage commit admits one Preview job and one HD job together.
+	if (store.jobs.length + 2 > 64) return;
+	const file = ++store.uploads;
+	if (original !== undefined) store.repeatedUploads = (store.repeatedUploads ?? 0) + 1;
+	receipts[intent] ??= file;
+	(store.films ??= {})[file] = { saved: at };
+	enqueueUploads(store.jobs, file, 1);
+	return { file, reused: false };
 }
 export interface Topic {
 	role: Role;
@@ -343,14 +531,17 @@ export const topics: Topic[] = [
 ];
 export const verbs: Record<Operation, string> = {
 	publish: 'Publish headline',
-	read: 'Read hot article',
+	read: 'Open article',
 	replica: 'Read replica',
 	checkout: 'Buy last seat',
 	shorten: 'Create short link',
 	redirect: 'Follow short link',
 	subscribe: 'Connect live session',
 	message: 'Post to followers',
-	feed: 'Open feed',
+	feed: 'Open collection',
+	briefing: 'Open launch briefing',
+	'linked-read': 'Open schematic',
+	'linked-write': 'Save schematic',
 	search: 'Search index',
 	location: 'Update driver position',
 	nearby: 'Find nearby drivers',

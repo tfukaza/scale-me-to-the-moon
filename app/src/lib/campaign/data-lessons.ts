@@ -1,3 +1,4 @@
+import { returnsActs } from './returns-acts';
 import { designFor } from './data-designs';
 import { lab, type Lesson, type LessonHandoff } from './lesson-design';
 import type { Tool } from './equipment';
@@ -13,6 +14,9 @@ function comparison(id: string, tool: Tool, field: string | undefined, title: st
 		transfer, transfer, (board, choice) => { if (id==='live-move' && !choice) board.nodes.find(n=>n.tool==='app')!.settings.routing='Hash ring';
 			else if (choice) design.solve(id, board); });
 }
+
+for (const act of returnsActs)
+ comparison(act.id, 'app', act.field, act.title, act.story, ['Starter', 'Reference'], act.metric, act.summary);
 
 comparison('morning-rush', 'app', 'readTraffic', 'Who serves the morning rush?',
 	'The primary saves stories and answers queries. A second database can answer queries too, once the primary sends it a copy.',

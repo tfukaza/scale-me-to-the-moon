@@ -33,7 +33,9 @@ export class BucketTrace {
 			}
 			const preferred = m.from === sources[1] && m.from !== undefined ? 1 : 0;
 			const a = this.bays[preferred].at(-1), b = this.bays[1 - preferred].at(-1);
-			const swap = b?.key === m.key || (a && a.key !== m.key && (!b || a.at > b.at));
+			// Two renditions of the same source are distinct masters.
+			const same = (other?: Mark) => m.request?.rendition ? other?.request === m.request : other?.key === m.key;
+			const swap = same(b) || (a && !same(a) && (!b || a.at > b.at));
 			this.bays[swap ? 1 - preferred : preferred].push(m);
 		}
 	}

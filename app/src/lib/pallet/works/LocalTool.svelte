@@ -12,9 +12,10 @@
 		drag: () => void;
 	} = $props();
 	const labels = { ffmpeg: 'FFmpeg', sqlite: 'SQLite', celery: 'Celery', blender: 'Blender' };
-	const name = $derived(labels[bay.machine]);
+	const name = $derived(bay.handoff ? bay.handoff.name + ' worker' : labels[bay.machine]);
 	const fiber = $derived(bay.cable !== undefined && bay.installed);
-	const action = $derived((fiber ? 'Route via RabbitMQ' : (bay.installed ? 'Remove ' : 'Fit ') + name) +
+	const action = $derived((fiber ? 'Route via RabbitMQ' : (armed ? 'Cancel ' : 'Select ') + name +
+		(bay.installed ? ' for removal' : ' for placement')) +
 		(shared ? ' · Both hosts' : ''));
 	function icon(canvas: HTMLCanvasElement) {
 		const c = canvas.getContext('2d')!;
@@ -28,7 +29,7 @@
 	data-local-part={bay.machine}
 	aria-pressed={armed}
 	aria-label={action}
-	title={action}
+	title={fiber || armed ? action : action + '. Then tap the highlighted socket on the deck.'}
 	class:fitted={bay.installed}
 	onclick={select}
 	ondragstart={(e) => {
@@ -37,8 +38,8 @@
 	}}
 >
 	<canvas width="48" height="40" {@attach icon}></canvas>
-	<span>{name}{shared ? ' ×2' : ''}</span>
-	<b aria-hidden="true">{fiber ? '↗' : bay.installed ? '−' : '+'}</b>
+	<span>{name}{shared ? ' ×2' : ''}{#if armed}<small>Tap deck</small>{/if}</span>
+	<b aria-hidden="true">{fiber ? '↗' : armed ? '↑' : bay.installed ? '−' : '+'}</b>
 </button>
 <style>
 	button {
@@ -60,4 +61,5 @@
 	button[draggable='false'] { cursor: pointer; }
 	canvas { width: calc(48 * var(--art-unit)); height: calc(40 * var(--art-unit)); image-rendering: pixelated; }
 	b { color: var(--lunar-mint); }
+	small { display: block; color: var(--lunar-sand); }
 </style>

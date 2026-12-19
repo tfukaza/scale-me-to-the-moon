@@ -1,7 +1,12 @@
+import { kitBox } from './kit-cargo';
 // Orthographic foundry sprites. Rebuild with tools/art/lunar/bake-pallet.mjs.
 // Screen coordinates use native art pixels. All cargo mounts are bottom centre.
 import { cargoFinishes, finishIndex, prepareColors } from './cargo-colors';
 type Pen = CanvasRenderingContext2D;
+
+export function apertureEdge(radius: number, offset: number) {
+	return Math.round(((radius - Math.abs(offset + 0.5)) * 14) / 24);
+}
 
 /** Mask a vertical lift with the two near edges of its projected opening.
  * Use the centre of the bed. Restore the pen after drawing all moving layers. */
@@ -9,7 +14,7 @@ export function aperture(c: Pen, x: number, y: number, radius: number) {
 	c.save();
 	c.beginPath();
 	for (let u = -radius; u < radius; u++) {
-		const lip = Math.round(((radius - Math.abs(u + 0.5)) * 14) / 24);
+		const lip = apertureEdge(radius, u);
 		c.rect(x + u, y - 32, 1, 32 + lip);
 	}
 	c.clip();
@@ -63,7 +68,8 @@ export function cartonFrame(version = 1, key = 0) {
 	return cartons[cargoColumn(key, true, version) - 3];
 }
 
-export function box(c: Pen, x: number, y: number, key: number, version: number, encoded = false) {
+export function box(c: Pen, x: number, y: number, key: number, version: number, encoded = false, kitPart?: number) {
+	if (kitPart !== undefined) return kitBox(c, x, y, kitPart, key, version);
 	const [sx, sy, w, h, dx, dy] = cartonFrame(version, key);
 	c.drawImage(sheet, sx, sy, w, h, x + dx, y + dy, w, h);
 	if (encoded) c.drawImage(sheet, 176, 332, w, h, x + dx, y + dy, w, h);
@@ -77,10 +83,11 @@ export function tray(
 	version: number,
 	loaded: boolean,
 	write: boolean,
+	kitPart?: number,
 ) {
 	const index = finishIndex(key) + (write ? 3 : 0);
 	c.drawImage(sheet, index * 44, 260, 44, 36, x - 22, y - 34, 44, 36);
-	if (loaded) box(c, x, y - 7, key, version);
+	if (loaded) box(c, x, y - boxSeat, key, version, false, kitPart);
 }
 
 /** Incoming request slip on a shallow carrier. Its record still lives in storage. */

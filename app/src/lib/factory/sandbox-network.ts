@@ -72,6 +72,7 @@ export const emptyNetwork = (): NetworkMemory => ({ caches: {}, machines: {}, po
 export interface NetworkHost {
 	schedule(at: number, event: NetworkEvent): void;
 	readonly traffic?: Traffic;
+	readonly linkLoss?: import('../game/engine/link-loss').LinkLosses;
 }
 /** What holds on the network for one second: the floor, the routes, the fault in force and each app's web workers. */
 export interface NetworkSetup {
@@ -233,6 +234,7 @@ export class ServiceNetwork {
 		this.links = new RequestLinks(board, memory.wires, (time + 1) * 1000, resume);
 		this.web = new Stations({
 			board, graph: routes, links: this.links, records: this.records, receipts: new Map(), traffic,
+			linkLoss: this.host.linkLoss,
 			sharedPublication: false, route: () => routes,
 			cursor: id => {
 				const cursor = this.forwardedByNode[id] ?? 0;
@@ -382,7 +384,8 @@ export class NetworkTrial {
 	private plan?: { setup: NetworkSetup; admit?: (network: ServiceNetwork) => void };
 	private last = tally();
 
-	constructor(readonly memory: NetworkMemory = emptyNetwork(), seed = 0) {
+	constructor(readonly memory: NetworkMemory = emptyNetwork(), seed = 0,
+		linkLoss?: readonly import('../game/engine/link-loss').LinkLoss[]) {
 		this.engine = new Engine<NetworkEvent>({
 			open: index => {
 				const plan = this.plan;
@@ -393,8 +396,9 @@ export class NetworkTrial {
 			},
 			close: index => { if (this.plan?.setup.time === index) this.last = this.network.close(); },
 			handle: (at, event) => this.network.handle(at, event),
-		}, seed);
-		this.network = new ServiceNetwork(memory, { schedule: (at, event) => this.engine.schedule(at, event), traffic: this.engine.traffic });
+		}, seed, { linkLoss });
+		this.network = new ServiceNetwork(memory, { schedule: (at, event) => this.engine.schedule(at, event),
+			traffic: this.engine.traffic, linkLoss: this.engine.linkLoss });
 	}
 	get traffic() { return this.engine.traffic; }
 	/** Plays second `setup.time`. `admit` offers its requests as it opens. Returns what the second delivered. */

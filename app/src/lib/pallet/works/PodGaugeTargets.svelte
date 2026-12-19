@@ -1,11 +1,13 @@
 <script lang="ts">
+	import { beginStampDrag, endStampTap } from './stamp-drag';
 	import type { Detent, PodGauge } from './pod-gauge';
 
-	let { gauge, pin, place, preview }: {
+	let { gauge, pin, place, preview, onpoint }: {
 		gauge: PodGauge;
 		pin: number;
 		place: (slot: number, value: number) => void;
 		preview: (choice?: Detent) => void;
+		onpoint?: (choice?: Detent) => void;
 	} = $props();
 
 	let pointer = -1;
@@ -15,11 +17,11 @@
 		preview();
 	}
 	function start(event: PointerEvent, choice: Detent) {
-		if (event.button !== 0) return;
-		event.preventDefault();
+		const id = beginStampDrag(event);
+		if (id === undefined) return;
 		if (document.activeElement instanceof HTMLButtonElement && document.activeElement.hasAttribute('data-gauge'))
 			document.activeElement.blur();
-		pointer = event.pointerId;
+		pointer = id;
 		preview(choice);
 	}
 	function release(event: PointerEvent, choice: Detent) {
@@ -44,8 +46,16 @@
 		aria-pressed={pin === choice.value}
 		title={choice.title}
 		onpointerdown={e => start(e, choice)}
-		onpointerenter={e => { if (pointer === e.pointerId) preview(choice); }}
+		class:painted={!!onpoint}
+		onfocus={e => { if (e.currentTarget.matches(':focus-visible')) onpoint?.(choice); }}
+		onblur={() => onpoint?.()}
+		onpointerenter={e => {
+			if (e.pointerType === 'mouse') onpoint?.(choice);
+			if (pointer === e.pointerId) preview(choice);
+		}}
+		onpointerleave={() => onpoint?.()}
 		onpointerup={e => release(e, choice)}
+		ontouchend={endStampTap}
 		onclick={e => { if (!e.detail) place(choice.index, choice.value); }}
 	></button>
 {/each}
@@ -58,8 +68,9 @@
 		border: 0;
 		background: transparent;
 		cursor: grab;
+		touch-action: none;
 	}
-	button:hover { background: #a4e3ff55; }
+	button:not(.painted):hover { background: #a4e3ff55; }
 	button:active { cursor: grabbing; }
-	button:focus { background: #c0ffcd70; outline: none; }
+	button:not(.painted):focus { background: #c0ffcd70; outline: none; }
 </style>

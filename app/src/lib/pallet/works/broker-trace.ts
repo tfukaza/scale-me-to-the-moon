@@ -1,5 +1,11 @@
 import { QueueLine, type Delivery } from '../../game/resources/broker';
+import { messageHopMs } from '../../game/traffic';
+import { RailLoads, usesRim, type MotionRate, type RailStart } from '../../factory/lunar-transit';
+import { arrival as arrivalAt } from './replay-pace';
 import type { Fitted, Mark } from './types';
+
+// Reserve the beginning of a local crossing for the gate and its load.
+export const brokerRelease = 0.48;
 
 interface Parcel extends Delivery {
 	readonly position: number;
@@ -10,6 +16,7 @@ interface Move {
 	readonly operation: 'admit' | 'ready' | 'take';
 	readonly parcel: Parcel;
 	readonly lane: number;
+	readonly crossing?: Mark;
 }
 
 /** The player can change either the dispatch policy of a single queue
@@ -17,6 +24,11 @@ interface Move {
  * never a second dispatch decision based on label, colour or priority. */
 export class BrokerTrace {
 	readonly lines: QueueLine[];
+	readonly releaseAt: Float64Array;
+	readonly pickupStarts: Map<number, RailStart>[];
+	private readonly rails = new RailLoads();
+	private leads = new WeakSet<Mark>();
+	private rate: MotionRate = 1;
 	lastAdmission = -Infinity;
 	lastDispatch = -Infinity;
 	private readonly moves: Move[] = [];
@@ -32,6 +44,8 @@ export class BrokerTrace {
 			return line;
 		});
 		this.jobs = this.lines.map(() => []);
+		this.pickupStarts = this.lines.map(() => new Map());
+		this.releaseAt = new Float64Array(this.lines.length).fill(-Infinity);
 		// The service may have been sampled before its submission. Match
 		// admitted parcels in arrival order, taking the actual delivery ID
 		// where one exists. One business key can have several waiting jobs.
@@ -39,9 +53,12 @@ export class BrokerTrace {
 		const first = this.lines.map(() => new Map<number, number>());
 		const pickup = this.lines.map(() => -Infinity);
 		const events = marks
-			.filter(
-				(m) => (m.pad === pad && m.op === 'wait') || (m.pad !== pad && m.from === pad && m.op !== 'reply'),
-			)
+			.filter((m) => {
+				if (m.pad !== pad) return m.from === pad && m.op !== 'reply';
+				// A closing slip reports a parcel already in the queue. Keep
+				// real admissions, including direct pickups and retry attempts.
+				return m.op === 'wait' && !(m.stage === 'Held' && m.slip);
+			})
 			.map((m) => ({ m, arrival: m.pad === pad, at: m.pad === pad ? m.at : (m.departed ?? m.at) }))
 			.sort((a, b) => a.at - b.at || Number(b.arrival) - Number(a.arrival));
 		for (const { m, arrival, at } of events) {
@@ -77,24 +94,33 @@ export class BrokerTrace {
 				// its actual FIFO order and simultaneous pickup times intact.
 				if (pickup[lane] === at) this.lines[lane].parallelPickup = true;
 				pickup[lane] = at;
-				this.moves.push({ at, operation: 'take', parcel, lane });
+				const crossing = m.departed === at && arrivalAt(m) === at + messageHopMs ? m : undefined;
+				this.moves.push({ at, operation: 'take', parcel, lane, crossing });
 			}
 		}
 		this.moves.sort((a, b) => a.at - b.at);
 	}
 
-	seek(now: number) {
-		if (now < this.time) {
+	hasLead(mark: Mark) {
+		return this.leads.has(mark);
+	}
+
+	seek(now: number, rate: MotionRate = 1) {
+		if (now < this.time || rate !== this.rate) {
 			this.next = 0;
 			this.lastAdmission = this.lastDispatch = -Infinity;
+			this.releaseAt.fill(-Infinity);
+			this.leads = new WeakSet();
 			for (let i = 0; i < this.lines.length; i++) {
 				const line = this.lines[i];
 				line.lastAdmission = line.lastDispatch = -Infinity;
 				line.admissions = line.departureCount = 0;
 				this.jobs[i].length = 0;
+				this.pickupStarts[i].clear();
 				line.sample(0, Infinity, this.jobs[i]);
 			}
 		}
+		this.rate = rate;
 		this.time = now;
 		while (this.next < this.moves.length && this.moves[this.next].at <= now) {
 			const at = this.moves[this.next].at;
@@ -102,7 +128,7 @@ export class BrokerTrace {
 			// Sample once per instant. A direct pickup never occupied a
 			// visible socket, and simultaneous exits keep their old positions.
 			do {
-				const { operation, lane, parcel } = this.moves[this.next++];
+				const { operation, lane, parcel, crossing } = this.moves[this.next++];
 				const line = this.lines[lane];
 				changed |= 1 << lane;
 				if (operation === 'admit') {
@@ -118,7 +144,19 @@ export class BrokerTrace {
 					line.recordAdmission(at);
 				} else if (operation === 'take') {
 					this.lastDispatch = at;
+					const raised = usesRim(line), starts = this.pickupStarts[lane];
+					if (line.lastDispatch !== at) {
+						this.releaseAt[lane] = -Infinity;
+						if (!raised) this.rails.capture(line, at, rate, starts);
+					}
 					line.recordDispatch(parcel.id, at);
+					// A direct pickup never spent time on the visible bed.
+					const start = starts.get(parcel.id);
+					if (crossing && line.departures[line.departureCount - 1]?.id === parcel.id &&
+						(raised || (start && !start.hidden))) {
+						this.releaseAt[lane] = at + messageHopMs * brokerRelease;
+						this.leads.add(crossing);
+					}
 					parcel.state = 'working';
 				}
 			} while (this.next < this.moves.length && this.moves[this.next].at === at);

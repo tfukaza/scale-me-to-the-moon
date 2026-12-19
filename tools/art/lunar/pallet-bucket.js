@@ -76,18 +76,58 @@ function bezel(m) {
 			f.box(u, 38.9, y + 4, 49.6, 5.5, 1.2, nickel);
 			for (const dx of [-22, 22]) f.axle(u + dx, 41.7, y + 2, 1.15, 1.6, nickel);
 		}
+		drive(m, s > 0, 'rail');
+	}
+}
+
+// Each hoist has a chain guide on the outer jamb. Only the working run
+// passes through the slot. The other run and both sprockets are covered.
+function drive(m, lane, part) {
+	const f = bench(m, lane ? Math.PI / 2 : 0);
+	const u = lane ? 21 - axis : axis - 21;
+	if (part === 'dog') {
+		f.box(u, 45.6, 27, 7.8, 2.1, 6.6, iron);
+		f.box(u, 46.85, 28.2, 7.35, 0.7, 3.8, 0xe1e1ce);
+		f.box(u, 47.3, 30.7, 6.8, 0.62, 1.22, 0xf0ead3);
+		f.axle(u, 47.55, 29.4, 0.99, 1.08, 0x664a39);
+	} else if (part === 'slot') {
+		f.box(u, 46.5, 24.4, 6.8, 0.2, 32.3, lamp(0xffffff));
+	} else {
+		f.box(u, 42.8, 20, 10.6, 4.1, 41.5, iron);
+		f.box(u, 45.05, 23, 7.25, 0.7, 35, ink);
+		for (const s of [-1, 1]) f.box(u + 4.27 * s, 45.2, 23.5, 1.3, 1.2, 34.7, pewter);
+		for (const y of [20.7, 56.8]) {
+			f.box(u, 45.3, y, 9.6, 1.9, 4.25, nickel);
+			f.axle(u, 46.55, y + 2, 1.55, 1.6, iron);
+		}
 	}
 }
 
 function clamp(m, lane, step) {
 	const u = lane ? -axis : axis;
 	const f = bench(m, lane ? Math.PI / 2 : 0);
-	const reach = [0, 1, 2, 4, 7, 5.2][step];
+	const reach = Math.min(7, step) * 1.18;
 	for (const s of [-1, 1]) {
-		f.box(u + s * (19 - reach), faceDepth + 1, 27, 4.4, 2.6, 10, nickel);
-		f.box(u + s * (17.5 - reach), faceDepth + 2.5, 28.3, 1.8, 0.9, 7, green);
+		f.box(u + s * (19 - reach), faceDepth + 1, 27, 4.6, 2.6, 10, pewter);
+		f.box(u + s * (17.4 - reach), faceDepth + 2.55, 28.3, 1.8, 1.2, 7, nickel);
+		f.box(u + s * (17.4 - reach), faceDepth + 2.65, 35.35, 1.75, 1.05, 1.15, 0xe2c58d);
 	}
-	f.box(u, 42, 18.2, 15, 1.6, 2.6, step === 5 ? lamp(0x95f6c7) : step ? lamp(0x9ed4fa) : iron);
+}
+
+function latch(m, lane, step) {
+	const u = lane ? -axis : axis;
+	const f = bench(m, lane ? Math.PI / 2 : 0);
+	f.box(u, 42, 18.2, 15, 1.6, 2.6, [iron, lamp(0x9ed4fa), lamp(0x95f6c7)][step]);
+}
+
+// The half-tile hoist is baked about the cargo's contact plane. The
+// window clips the same rigid shoe and load as they pass its sill.
+function hoist(m, lane) {
+	const f = bench(m, lane ? Math.PI / 2 : 0);
+	f.box(0, 0, -2.8, 16.7, 16.7, 1.7, iron);
+	f.box(0, 0, -1.1, 15.8, 15.8, 1.05, pewter);
+	for (const s of [-1, 1]) f.box(s * 5.4, 0, -0.25, 2.1, 15.2, 0.8, nickel);
+	f.box(0, 7.6, -1.6, 12.2, 1.15, 1.65, 0x8cab95);
 }
 
 export function bucketFrame(kind, step, reverse) {
@@ -96,6 +136,10 @@ export function bucketFrame(kind, step, reverse) {
 		const f = bench(m, Math.PI / 4);
 		if (kind === 'body') housing(m, f);
 		else if (kind === 'rim') bezel(m);
+		else if (kind === 'latches') latch(m, step >= 3, step % 3);
+		else if (kind === 'hoists') hoist(m, step);
+		else if (kind === 'dogs') drive(m, step, 'dog');
+		else if (kind === 'slot') drive(m, step, 'slot');
 		else clamp(m, kind === 'right', step);
 		for (let i = start; i < count(); i++) scene.children[i].renderOrder = reverse ? count() - i : i;
 	}, 160, 176, 80, 122, 6).data;

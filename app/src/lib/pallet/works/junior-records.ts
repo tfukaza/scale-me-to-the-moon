@@ -8,7 +8,7 @@ import type { WalkData } from './records-queries';
 const timely = (n: number): Goal => ['timely', 'Complete in 200 ms', n];
 const logPads = pads(
 	['client', 'Launch dock'],
-	['queue', 'Kafka'],
+	['queue', 'Kafka', 'kafka'],
 	['worker', 'Indexer'],
 	['store', 'Search'],
 );
@@ -90,7 +90,7 @@ const indexCards: RecordCard[] = [
 	},
 ];
 
-const auction = pads(['client', 'Bidders'], ['app', 'Node.js'], ['store', 'PostgreSQL'], ['cache', 'Redis']);
+const auction = pads(['client', 'Bidders'], ['app', 'Node.js', 'nodejs'], ['store', 'PostgreSQL', 'postgresql'], ['cache', 'Redis', 'redis']);
 const bids = { ...burst, kit: { part: 4, receipt: 5 } };
 const correctBids: Goal[] = [
 	['errors', 'Wrong receipts', 0, true],
@@ -143,7 +143,7 @@ const auctionCards: RecordCard[] = [
 	},
 ];
 
-const archive = pads(['client', 'Crews'], ['app', 'Node.js'], ['store', 'Activity']);
+const archive = pads(['client', 'Crews'], ['app', 'Node.js', 'nodejs'], ['store', 'Activity']);
 const group = {
 	...range[0],
 	title: 'Partition stamp',
@@ -206,7 +206,7 @@ const historyCards: RecordCard[] = [
 	},
 ];
 
-const network = pads(['client', 'Designers'], ['app', 'Node.js'], ['store', 'Blueprints']);
+const network = pads(['client', 'Designers'], ['app', 'Node.js', 'nodejs'], ['store', 'Blueprints']);
 const endpoint = {
 	...walk[0],
 	title: 'Link index',
@@ -290,9 +290,9 @@ const market: RecordCard = {
 	lesson:
 		'Independent queues can protect one another. A transaction also keeps the original tank when its order fails. Inspect order 3 to see what is left in storage.',
 	pads: pads(
-		['app', 'Node.js'],
+		['app', 'Node.js', 'nodejs'],
 		['store', 'Documents'],
-		['store', 'PostgreSQL'],
+		['store', 'PostgreSQL', 'postgresql'],
 		['store', 'Activity'],
 		['store', 'Graph'],
 	),

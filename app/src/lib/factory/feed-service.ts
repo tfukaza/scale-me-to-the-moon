@@ -4,7 +4,8 @@ import { Engine } from '../game/engine/engine';
 import { BrokerQueue, type Delivery } from '../game/resources/broker';
 import { WorkerSlots } from '../game/resources/workers';
 import { defaultCachePolicy } from './cache-policy';
-import { FeedProjection, type BoxRead, type FeedReads, type FeedSource, type SourceRead } from '../game/resources/feed-projection';
+import { ClientAgent, type ClientProfile, type ClientVisit } from '../game/resources/client';
+import { FeedProjection, PublicationHistory, type BoxRead, type FeedReads, type FeedSource, type SourceRead } from '../game/resources/feed-projection';
 import { WorkLanes } from '../game/resources/lanes';
 import { ModuleHost } from '../game/resources/module-host';
 import { fifo } from '../game/work-queue';
@@ -46,6 +47,9 @@ export interface ReaderWork {
 	readonly end: number;
 }
 export interface FeedLoad {
+	readonly linkLoss?: readonly import('../game/engine/link-loss').LinkLoss[];
+	/** Stable reader numbers select profiles across all visits and refreshes. */
+	profiles?: readonly { id: string; profile: ClientProfile }[];
 	program?: PackagePlan;
 	/** Optional CPU milliseconds per participating reader. Excludes storage and transport. */
 	readerCost?: { readonly prep: number; readonly pack: number };
@@ -56,6 +60,14 @@ export interface FeedLoad {
 	writers: number[];
 	burst: number;
 	refreshAfter?: number;
+}
+export interface ReaderExperience {
+	readonly clientId: string;
+	readonly current: boolean;
+	readonly elapsed: number;
+	readonly missing: readonly number[];
+	readonly visit: ReturnType<ClientVisit['snapshot']>;
+	readonly record: ClientAgent['record'];
 }
 export interface FeedPage {
 	readonly packet: Packet;
@@ -99,6 +111,9 @@ export class FeedService {
 	private readonly workers = new WorkerSlots<Update, BrokerQueue<Update>>();
 	private readonly engine: Engine<Event>;
 	private readonly data: FeedProjection;
+	private readonly history: PublicationHistory;
+	private readonly clients = new Map<number, ClientAgent>();
+	private readonly openVisits = new Map<number, ClientVisit>();
 	private readonly queries: WorkLanes;
 	private readonly readers?: ModuleHost<FeedSource>;
 	private readonly eventsDue: RunEvent[] = [];
@@ -133,8 +148,9 @@ export class FeedService {
 		threshold: number,
 		private readonly reads: FeedReads | undefined,
 		seed: number,
-		private readonly onPage?: (page: FeedPage) => void,
+		private readonly onPage?: (page: FeedPage, experience: ReaderExperience) => void,
 		private readonly onWork?: (work: ReaderWork) => void,
+		private readonly onVisit?: (reader: number, visit: ClientVisit) => void,
 	) {
 		const { first, spacing, visitsAfter } = load;
 		if (load.readerCost) {
@@ -143,8 +159,10 @@ export class FeedService {
 				throw new RangeError('Reader costs must be finite, non-negative milliseconds');
 			if (prep || pack) this.readers = new ModuleHost(readerSources, []);
 		}
+		this.history = new PublicationHistory(load.audiences, load.pageSize, load.members, load.order);
 		this.data = new FeedProjection(load.audiences, threshold, reads, load.pageSize, load.members, load.program, load.order);
 		for (let author = 0; author < load.audiences.length; author++) {
+			this.history.publish(author, author + 1);
 			const followers = this.data.publish(author, author + 1);
 			for (let reader = 0; reader < followers; reader++) this.data.deliver(load.members?.[author][reader] ?? reader, author + 1);
 		}
@@ -175,25 +193,94 @@ export class FeedService {
 					else if (delay <= load.deadline) this.timely++;
 					if (read.page?.chain) this.transfers.delete(read.packet.id);
 					if (read.page?.parallel) this.splits.delete(read.packet.id);
-					if (read.page) this.onPage?.(read.page);
+					const visit = this.openVisits.get(read.packet.id)!;
+					visit.finish(at, read.current);
+					this.openVisits.delete(read.packet.id);
+					if (read.page) {
+						const { expected, received } = read.page;
+						this.onPage?.(read.page, {
+							clientId: visit.clientId, current: read.current, elapsed: delay, visit: visit.snapshot(at),
+							missing: expected.filter(id => !received.includes(id)),
+							record: this.clients.get(Number(read.packet.key))!.record,
+						});
+					}
 				},
 			},
 			seed,
-			{ intervalMs: 10, durationMs: load.duration },
+			{ intervalMs: 10, durationMs: load.duration, linkLoss: load.linkLoss },
 		);
+		if (load.linkLoss?.length) load.writers.forEach((author, i) => {
+			const at = first + spacing * i;
+			this.engine.schedule(Math.max(0, at - 20), { resume: () => this.sendPost(author, load.audiences.length + i + 1) });
+		});
 		this.queries = new WorkLanes([route.db]);
 	}
-	private publish(author: number, post: number, at: number) {
+	private dropped(packet: Packet, from: string, to: string, due: number) {
+		if (!this.engine.linkLoss.drops(from, to)) return false;
+		this.engine.schedule(due, { resume: () => this.engine.traffic.end(packet.id, due, true) });
+		return true;
+	}
+	private sendPost(author: number, post: number) {
+		const { app, db, input } = this.route;
+		const traffic = this.engine.traffic;
+		const packet = { id: ++this.sequence, kind: 'edit', key: post } as const;
+		const at = this.engine.now;
+		traffic.count(input + '>' + app);
+		traffic.leg(packet, input, app, at, at + hop);
+		if (this.dropped(packet, input, app, at + hop)) return;
+		this.engine.schedule(at + 10, { resume: () => {
+			const sent = this.engine.now, arrives = sent + hop;
+			traffic.stay(packet, app, at + hop, at + hop, sent);
+			traffic.count(app + '>' + db);
+			traffic.leg(packet, app, db, sent, arrives);
+			if (this.dropped(packet, app, db, arrives)) return;
+			this.engine.schedule(arrives + 6, { resume: () => {
+				const commit = this.engine.now;
+				traffic.stay(packet, db, arrives, arrives, commit);
+				this.publish(author, post, commit, false);
+				traffic.countReply(app + '>' + db);
+				traffic.leg(packet, app, db, commit, commit + hop, true);
+				if (this.dropped(packet, db, app, commit + hop)) return;
+				this.engine.schedule(commit + hop, { resume: () => {
+					const reply = this.engine.now;
+					traffic.countReply(input + '>' + app);
+					traffic.leg(packet, input, app, reply, reply + hop, true);
+					this.dropped(packet, app, input, reply + hop);
+				} });
+			} });
+		} });
+	}
+	private cacheTrip(packet: Packet, to: string, at: number, service: number) {
+		const { app } = this.route;
+		const traffic = this.engine.traffic;
+		if (!this.load.linkLoss?.length) { traffic.trip(packet, [app, to], at, service); return; }
+		const arrive = at + hop, end = arrive + service;
+		traffic.count(app + '>' + to);
+		traffic.leg(packet, app, to, at, arrive);
+		if (this.dropped(packet, app, to, arrive)) return 'request';
+		traffic.stay(packet, to, arrive, arrive, end);
+		traffic.countReply(app + '>' + to);
+		traffic.leg(packet, app, to, end, end + hop, true);
+		if (this.dropped(packet, to, app, end + hop)) return 'reply';
+	}
+	private publish(author: number, post: number, at: number, recordTrip = true) {
 		const { app, db, input, queue } = this.route;
 		const traffic = this.engine.traffic;
-		traffic.trip({ id: ++this.sequence, kind: 'edit', key: post }, [input, app, db], at - 20, 6);
+		if (recordTrip) traffic.trip({ id: ++this.sequence, kind: 'edit', key: post }, [input, app, db], at - 20, 6);
+		this.history.publish(author, post);
 		const count = this.data.publish(author, post);
 		const cache = this.route.cache;
 		if (cache?.invalidate) {
 			// Fence outstanding misses even when there isn't a resident copy yet.
-			this.invalidated.set(author, at);
-			if (this.copies.delete(author))
-				traffic.trip({id: ++this.sequence, kind: 'edit', key: author}, [app, cache.id], at, 2);
+			if (recordTrip) {
+				this.invalidated.set(author, at);
+				if (this.copies.delete(author)) this.cacheTrip({ id: ++this.sequence, kind: 'edit', key: author }, cache.id, at, 2);
+			} else if (this.cacheTrip({ id: ++this.sequence, kind: 'edit', key: author }, cache.id, at, 2) !== 'request') {
+				this.engine.schedule(at + hop, { resume: () => {
+					this.invalidated.set(author, at);
+					this.copies.delete(author);
+				} });
+			}
 		}
 		this.eventsDue.push({
 			at: at / 1000,
@@ -212,7 +299,11 @@ export class FeedService {
 					published: at,
 					post,
 				};
-				if (this.broker.admit(job)) {
+				if (this.engine.linkLoss.drops(app, queue)) {
+					traffic.count(app + '>' + queue);
+					traffic.leg(job, app, queue, at, at + hop);
+					this.engine.schedule(at + hop, { resume: () => traffic.end(job.id, at + hop, true) });
+				} else if (this.broker.admit(job)) {
 					traffic.count(app + '>' + queue);
 					traffic.leg(job, app, queue, at, at + hop);
 				}
@@ -226,18 +317,35 @@ export class FeedService {
 		const { input, app, cache } = this.route;
 		const traffic = this.engine.traffic;
 		const packet: Packet = { id: ++this.sequence, kind: 'read', key: reader };
+		let person = this.clients.get(reader);
+		if (!person) {
+			const identity = this.load.profiles?.[reader];
+			person = new ClientAgent(identity?.id ?? String(reader), identity?.profile);
+			this.clients.set(reader, person);
+		}
+		const visit = person.begin(at, { due: at + this.load.deadline });
+		this.openVisits.set(packet.id, visit);
+		this.onVisit?.(reader, visit);
+		const { sources: issued, expected: wanted } = this.history.snapshot(reader);
 		const trace: ReadTrace | undefined = this.onPage ? { sources: [], hits: new Set() } : undefined;
 		const first = this.reads?.first;
 		const split = !first && cache && this.reads?.independent && this.reads.list;
-		const selected = this.readers || split ? this.data.selected(reader, !!this.readers) : undefined;
+		const selected = this.readers || split ? this.data.selected(reader) : undefined;
 		const parallel = split && selected?.direct;
 		const queries: Query[] = [];
 		this.offered++;
 		traffic.count(input + '>' + app);
 		traffic.leg(packet, input, app, at, at + hop);
-		// The order belongs to the original arrival, even if a second source
-		// sees a later cache expiry, publication or delivery into the saved box.
-		let expected: number[] | undefined;
+		const leaveWaiting = () => {
+			const deadline = at + this.load.deadline;
+			this.engine.schedule(Math.max(this.engine.now, deadline), { resume: () => {
+				visit.close(Math.max(this.engine.now, deadline));
+				this.openVisits.delete(packet.id);
+				this.transfers.delete(packet.id);
+				this.splits.delete(packet.id);
+			} });
+		};
+		if (this.dropped(packet, input, app, at + hop)) { leaveWaiting(); return; }
 		let box: BoxRead | undefined;
 		let chain: FeedPage['chain'];
 		let partial: readonly number[] | undefined;
@@ -284,8 +392,8 @@ export class FeedService {
 			const sources: SourceRead[] | undefined = second && trace ? [] : trace?.sources;
 			const page = this.data.read(reader, cache ? (author, ids) => {
 				if (trace) trace.probe ??= { depart: start, returned: start + probeMs };
-				traffic.trip({id: ++this.sequence, kind: 'read', key: author}, [app, cache.id], start, cacheMs);
-				const held = lookup(this.copies, author, start + hop);
+				const lost = this.cacheTrip({ id: ++this.sequence, kind: 'read', key: author }, cache.id, start, cacheMs);
+				const held = lost ? undefined : lookup(this.copies, author, start + hop);
 				if (held) {
 					trace?.hits.add(author);
 					this.hits++;
@@ -295,9 +403,11 @@ export class FeedService {
 				this.misses++;
 				fills.set(author, ids);
 				return ids;
-			} : undefined, count => this.duplicates += count, sources, source, chain?.ids ?? partial, selected?.issued);
+			} : undefined, count => this.duplicates += count, sources, source, chain?.ids ?? partial);
 			if (parallel && source === 'direct') task = { ...packet, id: ++this.sequence };
-			const wanted = expected ??= page.expected;
+			// Annotate the inspection only after the installed read has returned.
+			if (sources) for (const [i, row] of sources.entries())
+				sources[i] = { ...row, ids: issued.get(row.author) ?? [] };
 			if (!second || source === 'list') box = page.box;
 			if (second && trace && sources) {
 				// Preserve the original IDs for missing-record evidence. Only
@@ -336,6 +446,7 @@ export class FeedService {
 				const current = result.length === wanted.length && wanted.every((v, i) => result[i] === v);
 				traffic.countReply(input + '>' + app);
 				traffic.leg(packet, input, app, time, time + hop, true);
+				if (this.dropped(packet, app, input, time + hop)) { leaveWaiting(); return; }
 				const delivered = trace && { packet, sent: at, at: time + hop, expected: wanted,
 					received: result, ...(box && {box}), ...(chain && {chain}), ...trace };
 				this.engine.schedule(time + hop, { packet, at, current, page: delivered });
@@ -366,7 +477,7 @@ export class FeedService {
 					if (trace) trace.parallel = { queries, last };
 					joined(latest);
 				});
-			});
+			}, leaveWaiting);
 		};
 		// A Redis probe needn't wait for the list reader's CPU, or vice
 		// versa. Without Redis the two readers prepare one SQL batch.
@@ -378,7 +489,7 @@ export class FeedService {
 
 	/** One measured DB round trip, shared by batched, parallel and serial reads. */
 	private query(packet: Packet, at: number, hits: number, fills: Map<number, number[]> | undefined, work: number,
-		finish: (at: number) => void) {
+		finish: (at: number) => void, failed: () => void) {
 		const { app, db, cache } = this.route;
 		const traffic = this.engine.traffic;
 		const start = at + (hits || fills?.size ? probeMs : 0);
@@ -388,12 +499,14 @@ export class FeedService {
 		}
 		traffic.count(app + '>' + db);
 		traffic.leg(packet, app, db, start, start + hop);
+		if (this.dropped(packet, app, db, start + hop)) { failed(); return; }
 		const stay = traffic.stay(packet, db, start + hop, Infinity, Infinity);
 		const enqueue = () => this.queries.enqueue(0, work, false, () => {
 			const end = this.engine.now + 10;
 			traffic.settle(stay, end - work * 10, end);
 			traffic.countReply(app + '>' + db);
 			traffic.leg(packet, app, db, end, end + hop, true);
+			if (this.dropped(packet, db, app, end + hop)) { failed(); return; }
 			if (cache && fills?.size)
 				this.engine.schedule(end + hop, { resume: () => this.refill(cache, fills, at + hop) });
 			finish(end + hop);
@@ -410,7 +523,7 @@ export class FeedService {
 			const current = () => (this.invalidated.get(author) ?? -Infinity) <= probed;
 			if (!current()) continue;
 			const packet = {id: ++this.sequence, kind: 'edit', key: author} as const;
-			this.engine.traffic.trip(packet, [this.route.app, cache.id], now, cacheMs);
+			if (this.cacheTrip(packet, cache.id, now, cacheMs) === 'request') continue;
 			this.engine.schedule(available, { resume: () => {
 				if (!current()) return;
 				const copy = {ids, available, expires: available + cache.ttl};
@@ -432,7 +545,7 @@ export class FeedService {
 		const wave = Math.floor((at - first) / spacing);
 		if (wave >= 0 && wave < this.load.writers.length) {
 			const offset = at - first - wave * spacing;
-			if (!offset) this.publish(this.load.writers[wave], this.load.audiences.length + wave + 1, at);
+			if (!offset && !this.load.linkLoss?.length) this.publish(this.load.writers[wave], this.load.audiences.length + wave + 1, at);
 			if (offset === visitsAfter || (this.load.refreshAfter && offset === visitsAfter + this.load.refreshAfter)) {
 				this.eventsDue.push({
 					at: at / 1000,
@@ -450,8 +563,24 @@ export class FeedService {
 					traffic.stay(job, queue, job.eligible, at, at);
 					traffic.count(queue + '>' + worker);
 					traffic.leg(job, queue, worker, at, at + hop);
+					if (this.dropped(job, queue, worker, at + hop)) {
+						this.engine.schedule(at + hop, { resume: () => this.workers.interrupt(at + hop, candidate => {
+							if (candidate !== job) return false;
+							this.broker.drop(job);
+							return true;
+						}) });
+						return hop + 1;
+					}
 					traffic.count(worker + '>' + db);
 					traffic.leg(job, worker, db, at + hop, at + 2 * hop);
+					if (this.dropped(job, worker, db, at + 2 * hop)) {
+						this.engine.schedule(at + 2 * hop, { resume: () => this.workers.interrupt(at + 2 * hop, candidate => {
+							if (candidate !== job) return false;
+							this.broker.drop(job);
+							return true;
+						}) });
+						return 2 * hop + 1;
+					}
 					traffic.stay(job, db, at + 2 * hop, at + 2 * hop, at + this.insertMs);
 					return this.insertMs;
 				},
@@ -468,6 +597,13 @@ export class FeedService {
 	}
 	advanceTo(ms: number) {
 		this.engine.advanceTo(ms);
+		if (this.engine.done) {
+			for (const visit of this.openVisits.values()) visit.close(this.engine.now);
+			this.openVisits.clear();
+		}
+	}
+	readerRecord(reader: number) {
+		return this.clients.get(reader)?.record;
 	}
 	events() {
 		return this.eventsDue.splice(0);

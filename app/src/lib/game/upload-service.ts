@@ -8,6 +8,7 @@ import type { ServiceState } from './engine/kernel';
 import { steadyService } from './engine/service';
 import { serveInTurn, serveProcessor, serviceRate } from './stations/processor';
 import { BrokerQueue, QueueLine, type Delivery } from './resources/broker';
+import { ClientAgent, type ClientProfile, type ClientVisit } from './resources/client';
 import { WorkerSlots } from './resources/workers';
 import { StateRows, type StateRecord, type StorageMode } from './resources/state-rows';
 import { messageHopMs } from './traffic';
@@ -15,6 +16,10 @@ import { fifo } from './work-queue';
 import type { PlayableModel } from './model-run';
 
 export interface UploadFile {
+	/** Reuse the same observer or group across files. Each viewer keeps their own slot. */
+	clientId?: string;
+	clientName?: string;
+	profile?: ClientProfile;
 	name: string;
 	size: number;
 	start: number;
@@ -23,6 +28,7 @@ export interface UploadFile {
 	work: number;
 }
 export interface UploadPlan {
+	readonly linkLoss?: readonly import('./engine/link-loss').LinkLoss[];
 	/** Omit for existing profiles where arrivals already include upstream travel. */
 	hopMs?: number;
 	statusStorage?: StorageMode;
@@ -31,6 +37,8 @@ export interface UploadPlan {
 	deadline: number;
 	ackMs: number;
 	delayMs: number;
+	maxGapMs?: number;
+	maxReplyMs?: number;
 	duration: number;
 	memoryLimit?: number;
 	queryWork: number;
@@ -90,6 +98,7 @@ export interface Poll {
 }
 export type StatusRow = StateRecord<State>;
 export interface Job extends UploadFile {
+	readonly clients: ClientVisit[];
 	transfer?: number;
 	queued?: number;
 	enqueued?: number;
@@ -154,8 +163,10 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 	const replyMs = hop || messageHopMs;
 	const rows = new StateRows<State>(p.statusStorage);
 	const line = new QueueLine();
+	const people = new Map<string, ClientAgent>();
 	const jobs: Job[] = p.files.map((file, i) => ({
 		...file,
+		clients: [],
 		id: i + 1,
 		get records() {
 			return rows.records(i + 1);
@@ -187,7 +198,7 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 			handle: (at, event) => event.run(at),
 		},
 		p.seed ?? 7143,
-		{ durationMs: p.duration },
+		{ durationMs: p.duration, linkLoss: p.linkLoss },
 	);
 	const traffic = engine.traffic;
 	const service = steadyService(engine);
@@ -235,7 +246,7 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 		read: boolean,
 		from: string,
 		node: Machine,
-		done: (end: number, ok: boolean, visit: PollVisit) => void,
+		done: (end: number, ok: boolean, visit: PollVisit, replied?: boolean) => void,
 	) {
 		const trace: Trace = {
 			id: !read && node === p.api && job.transfer !== undefined ? job.transfer : ++sequence,
@@ -253,7 +264,10 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 		// Schedule arrivals at send time so rendering never has to infer a trip retroactively.
 		if (hop && (read || !api)) {
 			traffic.leg(trace, from, node.id, at, at + hop);
-			schedule(at + hop, admit);
+			if (engine.linkLoss.drops(from, node.id)) {
+				traffic.count(cable);
+				schedule(at + hop, time => traffic.end(trace.id, time, true));
+			} else schedule(at + hop, admit);
 		} else {
 			if (!hop) traffic.leg(trace, from, node.id, api && !read ? job.start : Math.max(0, at - messageHopMs), at);
 			admit(at);
@@ -312,6 +326,12 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 				if (!api) {
 					traffic.countReply(cable);
 					traffic.leg(trace, from, node.id, end, end + replyMs, true);
+					if (engine.linkLoss.drops(node.id, from)) {
+						schedule(end + replyMs, time => traffic.end(trace.id, time, true));
+						if (read) return;
+						done(end, true, visit, false);
+						return;
+					}
 				}
 				traffic.end(trace.id, end + replyMs, false);
 				done(end, true, visit);
@@ -319,7 +339,7 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 		}
 	}
 	function update(job: Job, state: State, from: string, at: number, next?: (time: number) => void) {
-		const save = (end: number, ok: boolean) => {
+		const save = (end: number, ok: boolean, _slot?: PollVisit, replied = true) => {
 			if (!ok) {
 				job.error = 'PostgreSQL could not save ' + state + ' before the query timed out.';
 				return;
@@ -328,7 +348,7 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 			if (state === 'Queued') job.queued = end;
 			if (state === 'Running') job.running = end;
 			if (state === 'Completed') job.done = end;
-			if (next) {
+			if (next && replied) {
 				if (hop && p.db) schedule(end + hop, next);
 				else next(end);
 			}
@@ -336,14 +356,26 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 		if (p.db) request(job, at, false, from, p.db, save);
 		else save(at, true);
 	}
-	function watch(job: Job, index: number, at: number) {
-		let stopped = false,
-			pending = 0,
-			nextAt = at;
+	function startClients(job: Job, at: number) {
+		for (let i = 0; i < Math.max(1, p.clients); i++) {
+			const id = i === 0 && job.clientId !== undefined ? job.clientId : JSON.stringify([job.clientId ?? job.id, i]);
+			let person = people.get(id);
+			if (!person) people.set(id, person = new ClientAgent(id, job.profile));
+			job.clients.push(person.begin(at, {
+				due: p.deadline, maxReceiptMs: p.ackMs, maxGapMs: p.maxGapMs, maxReplyMs: p.maxReplyMs, maxDiscoveryMs: p.delayMs,
+			}));
+		}
+	}
+	function watch(job: Job, index: number, ack: number) {
+		const client = job.clients[index];
+		const at = ack + index * p.stagger;
+		client.accept(job.id, ack, index * p.stagger);
 		function answer(response: Poll) {
-			pending--;
-			if (stopped) return;
 			const { reply: time, state: status } = response;
+			if (client.closed) return;
+			const known = status !== '503' && status !== '404';
+			const accepted = client.receive(response.at, time, known ? status : undefined,
+				response.recordedAt, status === '404' ? 'incorrect' : 'refused');
 			if (index === 0) {
 				job.latest = response;
 				if (job.pollLog.length < 512) job.pollLog.push(response);
@@ -353,31 +385,26 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 				}
 				if (job.history.length < 100) job.history.push(ms(time) + ' · ' + status);
 			}
-			if (status === '404') {
-				job.unknown = true;
-				stopped = true;
-			}
-			if (status === 'Completed') {
+			if (status === '404') job.unknown = true;
+			if (accepted && status === 'Completed') {
 				job.seen++;
 				job.observed = Math.max(job.observed ?? 0, time);
 				// Keep the same observation if this is also the sampled client's poll.
 				job.lastSeen = response;
-				stopped = true;
-			}
-			if (!p.clients) stopped = true;
-			if (!stopped && status === 'Queued' && p.backoff) {
-				nextAt = time + 1500;
-				schedule(nextAt, poll);
+				client.finish(time, true, job.ready);
+			} else if (!p.clients || status === '404') {
+				client.finish(time, accepted);
+			} else if (accepted && status === 'Queued' && p.backoff) {
+				client.defer(time + 1500);
+				schedule(time + 1500, poll);
 			}
 		}
 		function poll(time: number) {
-			if (stopped || time !== nextAt) return;
-			if (p.clients) {
-				nextAt = time + p.interval;
-				schedule(nextAt, poll);
-			}
-			if (pending >= 4) return;
-			pending++;
+			const ticket = client.ticket;
+			if (ticket === undefined || time !== client.nextCheck) return;
+			const send = client.check(time, p.clients ? p.interval : undefined);
+			if (client.nextCheck !== undefined) schedule(client.nextCheck, poll);
+			if (!send) return;
 			job.polls++;
 			request(job, time, true, p.fiber, p.api, (end, ok, api) => {
 				let db: PollVisit | undefined;
@@ -389,7 +416,7 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 				const read = (t: number, success: boolean, visit?: PollVisit) => {
 					db = visit;
 					// Capture the committed value at lookup, even if a later write wins during the reply.
-					const row = success ? rows.lookup(job.id).found[0] : undefined;
+					const row = success ? rows.lookup(ticket).found[0] : undefined;
 					const status = row?.state ?? (success ? '404' : '503');
 					if (hop && p.db && success) schedule(t + hop, (arrival) => respond(arrival, status, row?.at));
 					else respond(t, status, row?.at, success ? undefined : p.db?.id);
@@ -399,6 +426,10 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 					const reply = { id: ++sequence, kind: 'read' as const, key: job.id };
 					traffic.countReply(p.fiber + '>' + p.api.id);
 					traffic.leg(reply, p.fiber, p.api.id, t, t + replyMs, true);
+					if (engine.linkLoss.drops(p.api.id, p.fiber)) {
+						schedule(t + replyMs, time => traffic.end(reply.id, time, true));
+						return;
+					}
 					traffic.end(reply.id, t + replyMs, false);
 					schedule(t + replyMs, (arrival) =>
 						answer({ at: time, responded: t, reply: arrival, state: status, recordedAt, refusedBy, api, db }),
@@ -414,10 +445,14 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 		const reply = { id: ++sequence, kind: 'edit' as const, key: job.id };
 		traffic.countReply(p.fiber + '>' + p.api.id);
 		traffic.leg(reply, p.fiber, p.api.id, at, at + replyMs, true);
+		if (engine.linkLoss.drops(p.api.id, p.fiber)) {
+			schedule(at + replyMs, time => traffic.end(reply.id, time, true));
+			return;
+		}
 		traffic.end(reply.id, at + replyMs, false);
 		schedule(at + replyMs, (time) => {
 			job.ack = time;
-			for (let i = 0; i < Math.max(1, p.clients); i++) watch(job, i, time + i * p.stagger);
+			for (let i = 0; i < job.clients.length; i++) watch(job, i, time);
 		});
 	}
 	function dispatch(at: number) {
@@ -447,12 +482,23 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 					job.startWork = start;
 					if (writers.has(slot.node)) update(job, 'Running', slot.node, start);
 				};
-				if (hop) schedule(start, begin);
-				else begin();
 				const packet = { id: ++sequence, kind: 'job' as const, key: job.id };
 				const source = p.broker ?? p.api.id;
 				traffic.count(source + '>' + slot.node);
 				traffic.leg(packet, source, slot.node, at, start);
+				if (engine.linkLoss.drops(source, slot.node)) {
+					schedule(start, time => {
+						traffic.end(packet.id, time, true);
+						workers.interrupt(time, candidate => candidate === task);
+						queue.fail(task, time);
+						busy--;
+						job.error = 'The worker never received the upload job.';
+						dispatch(time);
+					});
+					return hop + 1;
+				}
+				if (hop) schedule(start, begin);
+				else begin();
 				traffic.stay(packet, slot.node, start, start, start + job.work);
 				traffic.end(packet.id, start + job.work, false);
 				schedule(start + job.work, dispatch);
@@ -472,6 +518,12 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 			if (p.broker) {
 				traffic.count(p.api.id + '>' + p.broker);
 				traffic.leg({ id: ++sequence, kind: 'job', key: job.id }, p.api.id, p.broker, hop ? end : time, arrival);
+				if (engine.linkLoss.drops(p.api.id, p.broker)) {
+					const id = sequence;
+					schedule(arrival, time => traffic.end(id, time, true));
+					job.error = 'The broker never received the upload job.';
+					return;
+				}
 				traffic.end(sequence, arrival, false);
 			}
 			const admit = (now: number) => {
@@ -496,10 +548,12 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 	}
 	function submit(job: Job, time: number) {
 		job.final = time;
+		for (const client of job.clients) client.expectReceipt(time);
 		request(job, time, false, p.fiber, p.api, (at, ok, visit) => {
 			if (!ok) {
 				job.submission = visit;
 				job.rejected = true;
+				for (const client of job.clients) client.close(at, 'rejected');
 				const reason = visit.apiFull !== undefined
 					? 'API intake full (' + visit.apiFull + ').'
 					: 'The API queue exceeded the ' + p.maxWait + ' ms wait limit.';
@@ -521,7 +575,7 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 		const body = bodies[job.id - 1];
 		const cleanup = operation === 'delete';
 		if (!cleanup) body.pending += size;
-		function commit(end: number, ok: boolean, slot: PollVisit) {
+		function commit(end: number, ok: boolean, slot: PollVisit, replied = true) {
 			if (ok) {
 				if (cleanup) job.staged = 0;
 				else {
@@ -534,6 +588,11 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 			}
 			job.staging.push({ ...slot, sent, operation, size, stored: job.staged, refused: !ok });
 			if (cleanup) return;
+			if (!replied) {
+				body.failed = true;
+				job.error = 'The staged data was not confirmed to Node.js.';
+				return;
+			}
 			const finish = (at: number) => {
 				body.pending -= size;
 				job.buffer -= size;
@@ -553,17 +612,28 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 	}
 	// All chunks arriving together occupy memory before any flush.
 	const rounds = new Set<number>();
+	const lostBodies = new Set<number>();
 	for (const job of jobs)
 		for (let i = 0; i < (job.cancelAt ?? job.size) / p.chunk; i++) rounds.add(job.start + i * p.tick);
 	for (const at of rounds)
 		schedule(at, (time) => {
 			let held = 0;
 			for (const job of jobs) {
-				if (!job.aborted && job.final === undefined && time >= job.start && (time - job.start) % p.tick === 0) {
+				if (!job.aborted && !lostBodies.has(job.id) && job.final === undefined && time >= job.start && (time - job.start) % p.tick === 0) {
+					if (!job.bytes) startClients(job, time);
 					if (!job.bytes && hop) {
 						job.transfer = ++sequence;
 						const final = time + (Math.ceil((job.cancelAt ?? job.size) / p.chunk) - 1) * p.tick;
 						traffic.leg({ id: job.transfer, kind: 'edit', key: job.id }, p.fiber, p.api.id, time, final);
+						if (engine.linkLoss.drops(p.fiber, p.api.id)) {
+							const id = job.transfer;
+							lostBodies.add(job.id);
+							schedule(final, at => {
+								traffic.end(id, at, true);
+								job.error = 'The upload packet was lost before intake.';
+							});
+							continue;
+						}
 					}
 					if (!job.bytes && p.early) acknowledge(job, time);
 					const bytes = Math.min(p.chunk, (job.cancelAt ?? job.size) - job.bytes);
@@ -591,6 +661,7 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 					if (job.transfer !== undefined) traffic.end(job.transfer, time, true);
 					job.aborted = true;
 					job.abortedAt = time;
+					for (const client of job.clients) client.close(time, 'disconnected');
 					if (!p.stream) {
 						job.buffer = 0;
 						job.stagedAtDisconnect = 0;
@@ -652,7 +723,11 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 			{ at: p.deadline / 1000, label: 'Preview deadline' },
 		],
 		timing: { pace: 1, speeds: [1, 2, 4] },
-		advanceTo: (ms) => engine.advanceTo(ms),
+		advanceTo: (ms) => {
+			if (engine.done) return;
+			engine.advanceTo(ms);
+			if (engine.done) for (const job of jobs) for (const client of job.clients) client.close(engine.now);
+		},
 		metrics,
 		evidence,
 		visuals: () => [

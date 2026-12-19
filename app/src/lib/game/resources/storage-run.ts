@@ -9,11 +9,9 @@ export interface Access {
 	valid: boolean;
 	write?: boolean;
 }
-interface Step {
-	index: number;
-	latency?: number;
-}
+type Step = { index: number } | { request: Packet; index: number; began: number; leg: number; lost?: boolean };
 export interface RequestSchedule {
+	readonly linkLoss?: readonly import('../engine/link-loss').LinkLoss[];
 	waves: readonly number[];
 	count: number;
 	spacing: number;
@@ -41,38 +39,50 @@ export class StorageRun {
 	) {
 		const { waves, count, spacing, deadline, duration, interval } = schedule;
 		this.planned = waves.map((at) => ({ at: at / 1000, label: 'Request burst' }));
+		const cross = (event: Extract<Step, { request: Packet }>, from: string, to: string, at: number, reply = false) => {
+			const { traffic, linkLoss } = this.engine;
+			const cable = from + '>' + to;
+			if (reply) traffic.countReply(cable);
+			else traffic.count(cable);
+			traffic.leg(event.request, from, to, at, at + 4, reply);
+			this.engine.schedule(at + 4, { ...event, leg: event.leg + 1,
+				lost: linkLoss.drops(reply ? to : from, reply ? from : to) });
+		};
 		this.engine = new Engine<Step>(
 			{
 				open() {},
 				close: () => this.engine.traffic.roll(),
-				handle: (at, { index, latency }) => {
+				handle: (at, event) => {
+					const { index } = event;
 					const req = requests[index % requests.length];
 					const store = req.store;
-					if (latency !== undefined) {
+					if (!('request' in event)) {
+						this.offered++;
+						this.pending.set(store, this.depth(store) + 1);
+						const request: Packet = { id: this.engine.allocateId(), key: req.request, kind: req.write ? 'edit' : 'read' };
+						return cross({ request, index, began: at, leg: 0 }, input, app, at);
+					}
+					if (event.lost || event.leg === 5) {
 						this.pending.set(store, this.depth(store) - 1);
+						this.engine.traffic.end(event.request.id, at, !!event.lost);
+						if (event.lost) return;
+						const latency = at - event.began;
 						if (req.valid && latency <= deadline) this.good++;
 						this.longest = Math.max(this.longest, latency);
-						for (const key of [input + '>' + app, app + '>' + store]) this.engine.traffic.countReply(key);
 						return;
 					}
-					this.offered++;
-					this.pending.set(store, this.depth(store) + 1);
-					const p: Packet = { id: this.engine.allocateId(), key: req.request, kind: req.write ? 'edit' : 'read' };
-					const start = this.lanes.reserve(store, at + 8, req.work),
-						end = start + req.work;
-
-					const t = this.engine.traffic;
-					t.leg(p, input, app, at, at + 4);
-					t.leg(p, app, store, at + 4, at + 8);
-					t.stay(p, store, at + 8, start, end);
-					t.leg(p, app, store, end, end + 4, true);
-					t.leg(p, input, app, end + 4, end + 8, true);
-					for (const key of [input + '>' + app, app + '>' + store]) t.count(key);
-					this.engine.schedule(end + 8, { index, latency: end + 8 - at });
+					if (event.leg === 1) return cross(event, app, store, at);
+					if (event.leg === 2) {
+						const start = this.lanes.reserve(store, at, req.work), end = start + req.work;
+						this.engine.traffic.stay(event.request, store, at, start, end);
+						return this.engine.schedule(end, { ...event, leg: 3 });
+					}
+					if (event.leg === 3) return cross(event, app, store, at, true);
+					cross(event, input, app, at, true);
 				},
 			},
 			seed,
-			{ intervalMs: interval, durationMs: duration },
+			{ intervalMs: interval, durationMs: duration, linkLoss: schedule.linkLoss },
 		);
 		waves.forEach((at, i) => {
 			for (let j = 0; j < count; j++) this.engine.schedule(at + j * spacing, { index: i * count + j });

@@ -5,7 +5,7 @@ import { PieceBins } from '../../game/resources/piece-bins';
 import { inspectOrder, requestSlip, type Piece, type RequestSlip } from '../../game/resources/order';
 import type { Mark } from './types';
 import { messageHopMs } from '../../game/traffic';
-import { workClass, type Batch, type StationPlan, type Tape, type Work } from './line-core';
+import { workClass, type Batch, type Signal, type StationPlan, type Tape, type Work } from './line-core';
 
 export const ms = (duration: number) => Math.round(duration * 100) / 100;
 
@@ -25,7 +25,7 @@ export class Effects {
 	private readonly latest = new Map<number, Mark>();
 	private readonly prior = new Map<number, Mark>();
 	private readonly shared = new PieceBins<string>();
-	private readonly required = new ConfirmationJoin(true, ['Payment', 'Stock']);
+	private readonly required?: ConfirmationJoin;
 	private readonly cleared = new Set<number>();
 	private serial = 0;
 	constructor(
@@ -33,7 +33,10 @@ export class Effects {
 		private readonly plan: StationPlan,
 		private readonly tape: Tape,
 	) {
-		if (plan.fields.length) this.confirmations = new ConfirmationJoin(plan.durable, plan.fields);
+		if (batch.signals) {
+			this.required = new ConfirmationJoin(true, batch.signals.required);
+			if (plan.fields.length) this.confirmations = new ConfirmationJoin(plan.durable, plan.fields);
+		}
 		for (const item of batch.shelf ?? []) this.shelf.put(item.key, item);
 		for (const { key, item } of batch.saved ?? []) this.boxes.put(key, item);
 	}
@@ -41,10 +44,15 @@ export class Effects {
 	/** The intake, broker and worker all refer to the same original.
 	 * Separate jobs may reuse a key, so never join them by key alone. */
 	inputFor(job: Work) {
-		if (!job.product || !job.box) return;
+		if ((!job.product && !this.plan.producer) || !job.box) return;
 		const known = this.inputs.get(job);
 		if (known) return known;
-		const slip = requestSlip(job.at, 'Create', 'Package', String(job.key), job.box.payload);
+		const slip: RequestSlip = {
+			...requestSlip(job.at, 'Create', 'Package', String(job.key), job.box.payload),
+			...(this.plan.producer && job.operation === 'produce' && {
+				rendition: { media: this.batch.publish === undefined ? 'model' : 'film' },
+			}),
+		};
 		this.inputs.set(job, slip);
 		return slip;
 	}
@@ -79,11 +87,11 @@ export class Effects {
 		}
 	}
 
-	arrive(key: number, field: string, at: number, item?: Piece) {
-		const mark = this.tape.record(at, 0, 'read', key, field + ' arrived · #' + key);
+	arrive({ key, label, item }: Signal, at: number) {
+		const mark = this.tape.record(at, 0, 'read', key, label + ' arrived · #' + key);
 		if (item && mark) {
 			mark.stage = 'Incoming';
-			mark.request = requestSlip(at, 'Create', 'Receipt', key + ' · ' + field, [item]);
+			mark.request = requestSlip(at, 'Create', 'Receipt', key + ' · ' + label, [item]);
 			mark.order = mark.request.order;
 		}
 	}
@@ -115,7 +123,7 @@ export class Effects {
 		}
 	}
 
-	private productionMiss(job: Work, mark: Mark) {
+	productionMiss(job: Work, mark: Mark) {
 		if (workClass(job) === this.batch.priority) {
 			this.tape.sample('priority', mark);
 			this.tape.sample('quickRate', mark);
@@ -163,8 +171,8 @@ export class Effects {
 		const contents = this.boxes.clone(job.key);
 		const result = inspectOrder(job.box.wanted, contents, this.batch.duration, job.expiry);
 		const missing = result.order.wells.find((w) => !w.fits)?.wanted;
-		const signal = this.batch.signals?.find((s) => s.key === job.key && s.item?.part === missing?.part);
-		const reason = (signal?.field ?? 'Receipt') + ' missing at close';
+		const signal = this.batch.signals?.arrivals.find((s) => s.key === job.key && s.item?.part === missing?.part);
+		const reason = (signal?.label ?? 'Receipt') + ' missing at close';
 		const mark = this.tape.record(this.batch.duration, 0, 'drop', job.key, 'Held #' + job.key + ' · ' + reason);
 		if (mark) {
 			mark.stage = 'Held';
@@ -172,10 +180,10 @@ export class Effects {
 		}
 	}
 
-	remember(signal: NonNullable<Batch['signals']>[number], at: number, waiting: boolean) {
-		const { key, field, item, at: sent } = signal;
+	remember(signal: Signal, at: number, waiting: boolean) {
+		const { key, field, label, item, at: sent } = signal;
 		if (item) this.boxes.put(key, item);
-		else if (this.required.commit({ key, field })) this.cleared.add(key);
+		else if (this.required?.commit({ key, field })) this.cleared.add(key);
 		const release = this.confirmations?.commit({ key, field }) && waiting;
 		const status = !this.confirmations
 			? 'skipped gate'
@@ -190,13 +198,13 @@ export class Effects {
 			this.plan.durable ? 4 : 0,
 			'write',
 			key,
-			medium + ' · ' + field + ' for #' + key + ' · ' + status,
+			medium + ' · ' + label + ' for #' + key + ' · ' + status,
 			this.plan.durable ? 0 : undefined,
 		);
 		if (item && mark) {
 			const contents = this.boxes.clone(key);
 			mark.stage = 'Ledger';
-			mark.request = requestSlip(sent, 'Create', 'Receipt', key + ' · ' + field, [item]);
+			mark.request = requestSlip(sent, 'Create', 'Receipt', key + ' · ' + label, [item]);
 			mark.order = inspectOrder(contents, contents).order;
 			this.latest.set(key, mark);
 		}
@@ -277,6 +285,7 @@ export class Effects {
 	) {
 		const { key, kind } = job;
 		const label = kind + ' #' + key;
+		const encoder = pad === 2 ? 'A' : 'B';
 		const box = job.box;
 		const result = box && inspectOrder(box.wanted, box.payload, at - job.at, (job.expiry ?? Infinity) - job.at);
 		const correct = result?.slip.complete ?? true;
@@ -295,10 +304,11 @@ export class Effects {
 				output.product = job.product;
 				if (cpu !== undefined) output.cpu = cpu;
 			}
-			if (this.batch.host) output.roundTripMs = at - job.at;
+			const intake = this.batch.host || this.plan.producer;
+			if (intake) output.roundTripMs = at - job.at;
 			const wait = started - job.at;
 			const work = at - started;
-			const timing = ms(wait) + (this.batch.host ? ' ms before service + ' : ' ms queued + ') + ms(work) + ' ms work';
+			const timing = ms(wait) + (intake ? ' ms before service + ' : ' ms queued + ') + ms(work) + ' ms work';
 			output.text += ' · ' + timing;
 			if (!correct || !onTime) this.productionMiss(job, output);
 			if (correct && !onTime) {
@@ -309,7 +319,7 @@ export class Effects {
 			if (this.batch.publish !== undefined) {
 				output.stage = 'Encoded';
 				output.product = 'encoded';
-				output.text += ' · ' + (pad === 2 ? 'Encoder A' : 'Encoder B');
+				output.text += ' · Encoder ' + encoder;
 			} else if (this.plan.discipline === 'fifo') output.stage = 'Result';
 		}
 		if (!this.batch.publish) return;
@@ -321,12 +331,13 @@ export class Effects {
 				pad,
 				'drop',
 				key,
-				label + ' · No private route to S3' + (box ? ' from ' + (pad === 2 ? 'A' : 'B') : ''),
+				label + (box ? ' · Local on ' + encoder : '') + ' · No private route to S3',
 			);
 			if (missed && box) {
 				this.trace(job, missed, inspectOrder(box.wanted, []));
 				missed.stage = 'Blocked';
 				missed.input = local;
+				this.tape.sample('published', missed);
 			}
 			return;
 		}
@@ -335,15 +346,22 @@ export class Effects {
 			schedule(at + messageHopMs, (time) => {
 				for (const item of box.payload) this.shared.put(path, item);
 				const copy = inspectOrder(box.wanted, this.shared.clone(path), time, job.expiry);
-				const mark = this.tape.record(time, 4, 'write', key, 'Published ' + label + ' to S3', pad);
+				// An on-time local copy may miss the deadline on its last hop.
+				// Keep the S3 observation distinct from the encode verdict.
+				const { complete, late, lateByMs } = copy.slip;
+				const caption = label + ' · Stored in S3' + (complete ? '' : ' · Wrong parts') +
+					(lateByMs ? ' · ' + (lateByMs < 0.01 ? '<0.01' : ms(lateByMs)) + ' ms late' : '');
+				const mark = this.tape.record(time, 4, 'write', key, caption, pad);
 				if (mark) {
 					this.trace(job, mark, copy);
 					mark.stage = 'Stored';
 					mark.product = 'encoded';
 					mark.input = local;
+					mark.deliverySummary = caption;
+					if (!complete || late) this.tape.sample('published', mark);
 					this.tape.review = { box: mark };
 				}
-				if (copy.slip.complete && !copy.slip.late) this.tape.count('published');
+				if (complete && !late) this.tape.count('published');
 			});
 			return;
 		}

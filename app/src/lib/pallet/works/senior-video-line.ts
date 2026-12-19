@@ -1,11 +1,13 @@
+import { BatchJournal } from '../../game/resources/batch-journal';
 import { attach, install, makeInstallation, type Tool } from '../../campaign/equipment';
 import { videoMetrics as m, type VideoAct } from '../../campaign/video-acts';
-import { videoPlan } from '../../campaign/video-plan';
+import { drillOutages, videoPlan } from '../../campaign/video-plan';
 import { slotsPerLevel } from '../../factory/media-jobs';
 import { fit } from './fitting';
 import { Slip, type Fixture } from './fleet-model';
 import { ArchiveOrders } from './senior-video-orders';
-import type { Receipt } from './types';
+import { archiveDispatch } from './archive-dispatch';
+import type { Application, Receipt } from './types';
 
 export interface InstallationParts {
 	edge: boolean;
@@ -47,7 +49,7 @@ export function assemble(p: InstallationParts) {
 		const node = install(board, tool, 0, 0);
 		node.level = level;
 		if (b) node.settings.site = 'Site B';
-		if (tool === 'app') node.label += b ? ' B' : ' A';
+		if (tool === 'app' && b) node.label += ' 2';
 		return node;
 	};
 	const entry = p.edge ? add('cdn') : p.spare ? add('gateway') : fiber;
@@ -94,18 +96,20 @@ const labels: Record<string, [string, string?]> = {
 	[m.cost]: ['Hourly bill', '$'],
 	[m.monthly]: ['Monthly bill', '$'],
 };
-export function runArchive(card: ArchiveCard, pins: readonly number[], seed: number): Receipt {
+export function runArchive(card: Application<ArchiveCard>, pins: readonly number[], seed: number): Receipt {
 	const p = fit(defaults, card.sockets, pins);
 	const board = assemble(p);
 	const load = {
 		...card.load,
 		classes: card.load.classes.map((c) => (c.op === 'upload' ? { ...c, sizeMB: card.raw.length * 40 } : c)),
 	};
-	const orders = new ArchiveOrders();
-	const { model, duration } = videoPlan(load, board, seed, orders.observe);
+	const log = board.nodes.find(n => n.tool === 'log');
+	const batches = log || p.report ? new BatchJournal(log?.id, p.report) : undefined;
+	const orders = new ArchiveOrders(batches);
+	const { model, duration } = videoPlan(load, board, seed, orders.observe, batches, orders);
 	orders.follow(
 		model.floor?.()?.traffic,
-		board.nodes.find((n) => n.tool === 'encode')?.id,
+		p.queue,
 		board.nodes.find((n) => n.tool === 'app' && n.settings.site === 'Site B')?.id,
 	);
 	model.advanceTo(duration);
@@ -129,10 +133,14 @@ export function runArchive(card: ArchiveCard, pins: readonly number[], seed: num
 				encoder: { slots: p.workers * slotsPerLevel, archive: true },
 				activity,
 			},
-			{ offline: !p.log && !p.report },
+			{ offline: !batches, batches },
 			{ tier: p.spare, offline: !p.spare, activity },
+			{ offline: !(p.spare && !p.edge) },
 		],
 	);
+	const counter = load.targets.findIndex(t => t.metric === m.countDelay);
+	if (counter >= 0) receipt.checks[counter].resource = 'counter';
+	orders.bind(activity);
 	for (const mark of receipt.marks) {
 		if (
 			mark.pad === 1 || mark.pad === 6 ||
@@ -144,5 +152,19 @@ export function runArchive(card: ArchiveCard, pins: readonly number[], seed: num
 		}
 	}
 	activity.sort((a, b) => a.at - b.at);
+	orders.bind(receipt.marks);
+	receipt.dispatch = archiveDispatch(card, orders);
+	// A combined pad can host tools in both sites. Keep the power
+	// indication on the fitted control for each affected tool.
+	receipt.dispatch.cuts = drillOutages(load, board).map(({ start, end, site, machines }) => {
+		const slots = new Set<number>();
+		for (const n of board.nodes) {
+			if (!machines.has(n.id)) continue;
+			const part = n.tool === 'db' ? 'writer' : n.tool === 'replica' ? 'reader' :
+				n.tool === 'cache' ? 'redis' : n.tool === 'app' ? (n.settings.site === 'Site B' ? 'spare' : 'app') : undefined;
+			if (part) slots.add(card.sockets.findIndex(s => part in s.parts[0]));
+		}
+		return { start, end, site, slots: [...slots] };
+	});
 	return receipt;
 }

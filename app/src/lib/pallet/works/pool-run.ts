@@ -1,4 +1,4 @@
-import { Engine } from '../../game/engine/engine';
+import { FiniteRun } from '../../game/engine/finite-run';
 import { Wakes } from '../../game/engine/wakes';
 import { BrokerQueue, type Delivery } from '../../game/resources/broker';
 import { packPage } from '../../game/resources/packing-slip';
@@ -6,7 +6,7 @@ import { WorkerSlots, type WorkerSlot } from '../../game/resources/workers';
 import { serveProcessor } from '../../game/stations/processor';
 import { messageHopMs } from '../../game/traffic';
 import { fifo } from '../../game/work-queue';
-import type { Check, Fitted, Mark, OrderCard, Receipt } from './types';
+import type { Application, Check, Fitted, Mark, OrderCard, Receipt } from './types';
 
 interface Worker {
 	pad: number;
@@ -46,7 +46,6 @@ interface Job extends Delivery {
 
 type Queue = BrokerQueue<Job>;
 type Slot = WorkerSlot<Job, Queue>;
-type Event = { run: (at: number) => void };
 
 // Keep one delivery identity through a borrowed slot. An output belongs to
 // the source batch even when a different room's store accepted the write.
@@ -58,14 +57,9 @@ function record(job: Job, entry: Omit<Mark, 'key' | 'deliveryId'>) {
 
 /** All pools share one clock. Dispatch uses the mounted cables, never
  * the count of requests needed to clear a goal or the location on screen. */
-export function runPool(card: PoolCard, pins: readonly number[], seed: number): Receipt {
-	const engine = new Engine<Event>({
-		open() {}, close() {},
-		handle(at, event) { event.run(at); },
-	}, seed);
-	const schedule = (at: number, run: Event['run']) => {
-		if (at <= card.duration) engine.schedule(at, { run });
-	};
+export function runPool(card: Application<PoolCard>, pins: readonly number[], seed: number): Receipt {
+	const run = new FiniteRun(seed, card.duration);
+	const { engine, schedule } = run;
 	const wake = new Wakes((at) => schedule(at, dispatch));
 	const jobs: Job[] = [];
 	const fitted: Fitted[] = card.pads.map(() => ({}));
@@ -185,13 +179,13 @@ export function runPool(card: PoolCard, pins: readonly number[], seed: number): 
 	});
 	// The shared clock excludes its right endpoint. Include a commit on
 	// the last allowed millisecond, with no events scheduled past the bell.
-	engine.advanceTo(card.duration + 1);
+	run.finish();
 	return report(card, fitted, jobs, workers.slots.length, extraLanes, subscriptions);
 }
 
 /** Grade each original submission exactly once. Changing the promise
  * cannot affect the queues, reservations, dispatch or store contents. */
-function report(card: PoolCard, fitted: Fitted[], jobs: Job[], leases: number, extraLanes: number, subscriptions: number): Receipt {
+function report(card: Application<PoolCard>, fitted: Fitted[], jobs: Job[], leases: number, extraLanes: number, subscriptions: number): Receipt {
 	const rooms = card.pools.map(({ queue }, i) => ({
 		pad: queue, missing: 0, waves: card.waves.map(({ counts }) => ({ sent: counts[i], onTime: 0 })),
 	}));

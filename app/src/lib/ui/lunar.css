@@ -1,3 +1,7 @@
+@import '98.css' layer(win98);
+@import './theme.css';
+@import './controls.css';
+
 @font-face {
 	font-family: 'Super Pixel Bitmap';
 	src: url('/fonts/SuperPixelBitmap-Regular.woff2') format('woff2');
@@ -35,25 +39,27 @@
 	--mono: var(--lunar-pixel);
 	--display: var(--lunar-pixel);
 	--body: var(--lunar-pixel);
-	/* Space and nebula tones, from recessed controls to raised window chrome. */
-	--lunar-night: #101820;
-	--lunar-inset: #14212b;
-	--lunar-panel: #1b2b36;
-	--lunar-raised: #253a46;
-	--lunar-track: #344c5a;
-	--lunar-edge: #496170;
-	--lunar-rim: #758b9b;
-	--lunar-stone: #99aab8;
-	--lunar-muted: #b2c1ce;
-	--lunar-text: #d4dce2;
-	--lunar-light: #f2efe6;
-	/* The lit face of the moon and the blue-gray lettering on the title. */
-	--lunar-sand: #f1e5c7;
-	--lunar-clay: #d4cab3;
-	--lunar-cyan: #c3cdd7;
-	--lunar-mint: #a3dfad;
-	--lunar-amber: #f2c276;
-	--lunar-coral: #ff9b91;
+	/* Charcoal instrument cases, nickel edges and ivory key caps. */
+	--lunar-night: var(--primary);
+	--lunar-inset: #1b1c1c;
+	--lunar-panel: #262728;
+	--lunar-raised: #343536;
+	--lunar-track: #494a49;
+	--lunar-edge: #636462;
+	--lunar-rim: #888985;
+	--lunar-stone: #a8a8a1;
+	--lunar-muted: #c3c2bb;
+	--lunar-text: #e2e0d8;
+	--lunar-light: #faf8ef;
+	--lunar-sand: #f2e8cc;
+	--lunar-clay: #d5cdb9;
+	--lunar-cyan: #d1d2cd;
+	--lunar-glass: color-mix(in srgb, var(--lunar-panel) 96%, transparent);
+	--lunar-selected: #4b4a43;
+	/* Signal lamps stay distinct from neutral controls. */
+	--lunar-mint: #b5d8b3;
+	--lunar-amber: #efc27e;
+	--lunar-coral: #ffa18a;
 	--lunar-pixel: 'Super Pixel Bitmap', 'Pixelify Sans', sans-serif;
 	font-family: var(--lunar-pixel);
 }
@@ -89,16 +95,9 @@ dialog.frame-backdrop::backdrop {
 	padding: 0;
 }
 
-.game-window :is(input, select, textarea) {
-	font: var(--game-label);
-	color: var(--lunar-light);
-	background: var(--lunar-inset);
-	border: 1px solid var(--lunar-rim);
-	padding: 5px 7px;
-}
 .game-window :is(input, select, textarea, button, a):focus-visible {
-	outline: 2px solid var(--lunar-cyan);
-	outline-offset: 2px;
+	outline: 2px dotted currentColor;
+	outline-offset: -3px;
 }
 
 /* Goal-to-goal navigation holds the old board until the new one is ready, then crossfades. */

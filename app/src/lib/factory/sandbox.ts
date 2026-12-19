@@ -48,7 +48,7 @@ export class Sandbox {
 	private test?: { role: string; count: number };
 	/** Preparation time not yet counted as a whole second. */
 	private preparedMs = 0;
-	constructor(seed: number, saved?: Save) {
+	constructor(seed: number, saved?: Save, linkLoss?: readonly import('../game/engine/link-loss').LinkLoss[]) {
 		this.state = saved ?? freshState(seed);
 		this.monitor = new CustomerMonitor(this.state.monitor);
 		this.economy = new WaveEconomy(this.state, text => this.note(text));
@@ -59,9 +59,9 @@ export class Sandbox {
 				if (event.kind === 'click') this.clicks?.receive(at);
 				else this.network.handle(at, event);
 			},
-		}, seed);
+		}, seed, { linkLoss });
 		this.network = new ServiceNetwork(this.state.network, {
-			schedule: (at, event) => this.engine.schedule(at, event), traffic: this.engine.traffic,
+			schedule: (at, event) => this.engine.schedule(at, event), traffic: this.engine.traffic, linkLoss: this.engine.linkLoss,
 		});
 		if (this.state.clock) {
 			this.engine.restore(this.state.clock, new Map());

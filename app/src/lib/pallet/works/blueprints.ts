@@ -10,7 +10,7 @@ import { messageHopMs as hop } from '../../game/traffic';
 import { packPage } from '../../game/resources/packing-slip';
 import type { ModelTray } from '../../game/packet-mark';
 import { fit, socket, deck, type Port } from './fitting';
-import type { OrderCard, Line } from './types';
+import type { Application, OrderCard, Line } from './types';
 import { Trial, type Goal } from './records-core';
 
 interface Card extends OrderCard {
@@ -54,7 +54,7 @@ const orange: Card = {
 	goal: 4,
 	title: 'The orange order',
 	cargo: 'models',
-	pads: deck(['client', 'Launch dock'], ['app', 'Node.js'], ['store', 'PostgreSQL'], ['store', 'Parts table']),
+	pads: deck(['client', 'Launch dock'], ['app', 'Node.js', 'nodejs'], ['store', 'PostgreSQL', 'postgresql'], ['store', 'Parts table']),
 	sockets,
 	start: [0, 0, 0],
 	brief:
@@ -95,7 +95,7 @@ const recall: Card = {
 	editLabel: 'Green singles become violet twins',
 };
 export const blueprints: Line<Card> = { cards: [orange], extra: new Map([[orange, recall]]), run };
-function run(c: Card, pins: readonly number[], seed: number) {
+function run(c: Application<Card>, pins: readonly number[], seed: number) {
 	const layout = fit<Layout>({ left: 'copy', right: 'copy', index: 'none' }, c.sockets, pins);
 	const catalog = new ComponentCatalog(layout, c.recipes, c.initial);
 	const trial = new Trial(seed);

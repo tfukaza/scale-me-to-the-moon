@@ -1,3 +1,4 @@
+import { modemClearance } from '../factory/desk-modem';
 import { gridMachine, platformAt } from '../factory/topology';
 import { cablePaths, project } from '../factory/isometric';
 import { machineSprite } from '../factory/machine-sprites';
@@ -6,7 +7,8 @@ import { polylineLength } from '../game/polyline';
 import { install, makeInstallation } from './equipment';
 import type { StoryDiagram } from './guided-scripts';
 
-export function diagramFloor(diagram: StoryDiagram, selected: number): FloorFrame {
+/** A stop highlights one node before any outbound cable is used. */
+export function diagramFloor(diagram: StoryDiagram, selected: number | { stop: string }): FloorFrame {
 	const board = makeInstallation();
 	for (const n of diagram.nodes) {
 		const node = install(board, n.tool, n.x, n.y, n.id);
@@ -31,10 +33,10 @@ export function diagramFloor(diagram: StoryDiagram, selected: number): FloorFram
 	]);
 	const xs = corners.map(p => p.x), ys = corners.map(p => p.y);
 	// Include the cantilevered modem pad and the lifted body above each platform.
-	const left = Math.min(Math.min(...xs) - 14, ...grid.map(n => project(n).x - (n.tool === 'fiber' ? 98 : 73)));
-	const top = Math.min(Math.min(...ys) - 50, ...grid.map(n => project(n).y - (n.tool === 'fiber' ? 116 : 109)));
+	const left = Math.min(Math.min(...xs) - 14, ...grid.map(n => project(n).x - (n.tool === 'fiber' ? 24 + modemClearance.x : 73)));
+	const top = Math.min(Math.min(...ys) - 50, ...grid.map(n => project(n).y - (n.tool === 'fiber' ? 14 + modemClearance.y : 109)));
 	const paths = cablePaths(board.links, new Map(grid.map(n => [n.id, n])), deck);
-	const { path } = diagram.routes[selected];
+	const path = typeof selected === 'number' ? diagram.routes[selected].path : [selected.stop];
 	const active = new Set(path.slice(1).map((to, i) => path[i] + '>' + to));
 	return {
 		deck, platforms, fibers: [], paused: true, speed: 1, flow: new Map(), replyFlow: new Map(),

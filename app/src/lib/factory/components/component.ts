@@ -36,6 +36,7 @@ export interface WorkSource {
  * simulated ms.
  */
 export interface PartHost<I extends string, O extends string> {
+	readonly linkLoss?: import('../../game/engine/link-loss').LinkLosses;
 	readonly now: number;
 	/** How long work takes to cross to this part from the part that holds it. */
 	readonly hopMs: number;

@@ -67,7 +67,7 @@ const marketParts = [
 const market = {
 	cargo: 'order',
 	id: 'public-market',
-	pads: deck(['client', 'Visitors'], ['app', 'NGINX'], ['app', 'Node.js'], ['store', 'PostgreSQL']),
+	pads: deck(['client', 'Visitors'], ['app', 'NGINX', 'nginx'], ['app', 'Node.js', 'nodejs'], ['store', 'PostgreSQL', 'postgresql']),
 	sockets: [
 		sorter(
 			1,
@@ -144,13 +144,13 @@ const publicDesk: StampCard[] = [
 const night = {
 	cargo: 'order',
 	id: 'night',
-	pads: deck(['client', 'Crews'], ['app', 'NGINX'], ['app', 'Node.js A'], ['app', 'Node.js B']),
+	pads: deck(['client', 'Crews'], ['app', 'NGINX', 'nginx'], ['app', 'Node.js', 'nodejs'], ['app', 'Node.js 2', 'nodejs']),
 	sockets: [
 		sorter(
 			1,
 			'split',
-			'Send to B',
-			'Send the selected shapes to B. All other trays go to A. Each app can clone just its own plan.',
+			'Send to Node.js 2',
+			'NGINX sends the selected shapes to the second Node.js platform. All other trays go to the first. Each platform can clone just its own plan.',
 			[
 				{ name: 'Cone', part: cone.part, reach: 4 },
 				{ name: 'Nozzle', part: nozzle.part, reach: 4 },
@@ -161,8 +161,8 @@ const night = {
 			part(
 				3,
 				'second',
-				'Service B',
-				'This Node.js counter supplies nozzle plans.',
+				'Node.js 2',
+				'This second Node.js platform supplies nozzle plans.',
 				['Unplugged', false],
 				['Connected', true],
 			),
@@ -219,7 +219,7 @@ const nightDesk: StampCard[] = [
 		goal: 1,
 		title: 'Two counters',
 		brief:
-			'Node.js A stocks cone plans. B stocks nozzles. NGINX sees the requested shape on each tray. Get all eight crews the plan they ordered.',
+			'The first Node.js platform stocks cone plans. Node.js 2 stocks nozzles. NGINX sees the requested shape on each tray. Get all eight crews the plan they ordered.',
 		lesson:
 			'The shape stands for an endpoint. A routing rule needs a live destination, and an extra service needs the right traffic.',
 		start: [0, 0, 0, 0, 3],
@@ -245,7 +245,7 @@ const nightDesk: StampCard[] = [
 		title: 'Address rush',
 		promise: '30 redirects · 18 cones in 200 ms each',
 		brief:
-			'Each second 41 redirects reach A before two cone orders go through the sorter. Over ten waves, deliver 30 address capsules and 18 cones within 200 ms each. Keep routing and permissions intact.',
+			'Each second 41 redirects reach the first Node.js platform before two cone orders go through the sorter. Over ten waves, deliver 30 address capsules and 18 cones within 200 ms each. Keep routing and permissions intact.',
 		lesson:
 			'Rate limiting protects capacity before the shared queue. A very tight limit denies too many readers the address they need.',
 		start: [2, 1, 1, 1, 3],
@@ -267,14 +267,25 @@ const pickup: StampCard = {
 		'Ada and Bo race for nozzle A1. Hold capsules reserve it until expiry. Bo must use H3 at another counter after Ada leaves. Cy reaches tank B7 exactly at expiry, too late. Answer all eight in 200 ms each.',
 	lesson:
 		'An atomic hold checks availability in the write. A pickup needs the matching buyer and hold before expiry. The same part can have several reservations over time.',
-	pads: deck(['client', 'Crews'], ['app', 'Node.js'], ['store', 'MySQL']),
+	pads: deck(['client', 'Crews'], ['app', 'Node.js', 'nodejs'], ['store', 'MySQL', 'mysql']),
 	sockets: [
-		{ ...checkpoint(2), title: 'Hold if free' },
+		{
+			...checkpoint(2), title: 'Reserve',
+			ruleEditor: {
+				input: { label: 'Hold request', icon: 'FileText' },
+				action: 'Check availability',
+				output: { label: 'Hold or refuse', icon: 'Receipt' },
+				choices: [
+					{ label: 'Check on read', detail: 'Use the earlier availability result.', icon: 'Clock3' },
+					{ label: 'Check on write', detail: 'Check the current row while saving the hold.', icon: 'Database' },
+				],
+			},
+		},
 		{
 			...filter(
 				2,
 				'proofs',
-				'Pickup stamps',
+				'Pickup checks',
 				'Compare each chosen stamp at pickup. Buyers can switch counters. A capsule identifies one visit.',
 				Array.from({ length: 1 << proofs.length }, (_, bits) => {
 					const fields = proofs.filter((_, i) => bits & (1 << i));
@@ -282,6 +293,17 @@ const pickup: StampCard = {
 				}),
 			),
 			toggles: proofs,
+			ruleEditor: {
+				input: { label: 'Hold capsule', icon: 'Receipt' },
+				action: 'Require at pickup',
+				output: { label: 'Part or refusal', icon: 'Boxes' },
+				choices: [
+					{ label: 'Same buyer', detail: 'Matches the buyer on the hold.', icon: 'Users' },
+					{ label: 'Matching hold ID', detail: 'Matches the code on the saved hold.', icon: 'Tag' },
+					{ label: 'Before expiry', detail: 'MySQL records pickup before the hold expires.', icon: 'Timer' },
+					{ label: 'Same counter', detail: 'Pickup uses the counter that placed the hold.', icon: 'Pin' },
+				],
+			},
 		},
 	],
 	start: [0, 0],
@@ -296,7 +318,7 @@ export const kitStamps: Line<StampCard> = {
 	cards: [...publicDesk, ...nightDesk, pickup],
 	run(card, pins, seed) {
 		const p = fit<Plan>({}, card.sockets, pins);
-		if (card.load.mode === 'reservations') return claim(card.load, p.when ?? 'read', p.proofs ?? 0, card.goals);
+		if (card.load.mode === 'reservations') return claim(card.load, p.when ?? 'read', p.proofs ?? 0, card.goals, seed);
 		return serve(card.load, p, seed, card.goals);
 	},
 };

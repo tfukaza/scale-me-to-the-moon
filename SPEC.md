@@ -12,7 +12,7 @@ The full specification is split into focused documents:
 | [Gameplay](docs/game/gameplay.md) | Scenarios, progression (no tech tree), metrics & scoring, components catalog, multiplayer |
 | [Infrastructure](docs/game/infrastructure.md) | Compute model (vHz), server architecture (actions, cron, embedded DB), scaling & economy, traffic, database design |
 | [Security & Observability](docs/game/security-observability.md) | Threats, network segmentation, firewalls, monitoring progression arc |
-| [User System](docs/game/user-system.md) | Agent engine, satisfaction & player-facing UX, blog scenario worked example, satisfaction math |
+| [User System](docs/game/user-system.md) | Personal expectations, client memory, ground truth, status checks and newsletter delivery |
 | [Rendering Framework](docs/game/rendering-framework.md) | Unified node + connection rendering: design (what/why) and phased implementation plan |
 | [Design System](DESIGN.md) | Visual language, typography, colors, canvas styling |
 | [POC Scope](POC.md) | Current proof-of-concept implementation boundaries |

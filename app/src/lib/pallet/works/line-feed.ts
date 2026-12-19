@@ -9,10 +9,10 @@ import { bench, fit, type Feed, type Goal, type LineCard, type StationPlan, type
 
 const desks = bench(
 	['client', 'Readers'],
-	['app', 'Node.js'],
-	['queue', 'RabbitMQ'],
-	['worker', 'Celery'],
-	['store', 'PostgreSQL'],
+	['app', 'Node.js', 'nodejs'],
+	['queue', 'RabbitMQ', 'rabbitmq'],
+	['worker', 'Node.js worker', 'nodejs'],
+	['store', 'PostgreSQL', 'postgresql'],
 );
 const readList = fit(
 	1,
@@ -108,9 +108,9 @@ function edition(
 		pads: cache
 			? bench(
 					['client', 'Readers'],
-					['app', 'Node.js'],
-					['queue', 'RabbitMQ'],
-					['worker', 'Celery'],
+					['app', 'Node.js', 'nodejs'],
+					['queue', 'RabbitMQ', 'rabbitmq'],
+					['worker', 'Node.js worker', 'nodejs'],
 					['store', 'SQL + Redis'],
 				)
 			: desks,
@@ -493,6 +493,7 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 	// An input may have two readers or return on a later traffic window.
 	// Keep the original visit ID even when a branch uses a new SQL packet.
 	const cpu = new Map<number, ReaderSpan[]>();
+	const visits: { reader: number; visit: import('../../game/resources/client').ClientVisit }[] = [];
 	const model = new FeedService(
 		{ nodes: [], links: [], authorPrimary: false, replicaShare: 0 },
 		{
@@ -540,6 +541,7 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 			spans.push({ source: source === 'list' ? 'clone' : 'filter', phase, arrive, start, end });
 			cpu.set(packet.id, spans);
 		},
+		(reader, visit) => visits.push({ reader, visit }),
 	);
 	const traffic = model.floor().traffic;
 	const requests = new Map<number, Mark>();
@@ -851,6 +853,11 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 			if (!missed) tape.sample('onTime', held);
 		}
 	}
+	const request = stock ? 'my complete kit' : launchOrders ? 'the latest ten launch receipts' : 'my current reading list';
+	tape.clients = visits.map(({ reader, visit }) => visit.reading(
+		(stock || batch.orders ? 'Crew ' : 'Reader ') + (reader + 1),
+		'Send me ' + request + ' within ' + deadline + ' ms.',
+	));
 	const result = model.metrics();
 	if (batch.orders) {
 		const box = tape.marks.findLast((m) => m.slip && m.request);

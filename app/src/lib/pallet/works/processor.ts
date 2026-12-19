@@ -1,11 +1,11 @@
+import { gridLoad, renditionFrame } from './grid-cargo';
 import { stamp, tray, packet, box } from '../cargo';
 import { elapsedFrames } from '../../ui/animation-frames';
 import type { Mark } from './types';
 import { claim } from '../status-art';
-import { racks, work, seats, die, idle, breathe, jam, pitch } from './processor.json';
+import housing, { racks, seats, die, pitch } from './processor.json';
 
 export const processorArt = '/machines/pallet-processor.png';
-
 // Outages dim the assembled machine without revealing the steel cap or
 // cables behind the housing. One reusable native buffer fits
 // the widest rack (82 px) and the highest crank (128 px above the anchor).
@@ -35,9 +35,11 @@ export function processor(
 	progress: number | undefined,
 	failed: boolean,
 	reduced: boolean,
-	mark: Pick<Mark, 'op' | 'stage' | 'key' | 'stockKey' | 'version' | 'request'> | undefined,
+	mark: Pick<Mark, 'op' | 'stage' | 'key' | 'stockKey' | 'version' | 'kitPart' | 'request' | 'inFlight'> | undefined,
 	paper: HTMLImageElement,
+	cargo: HTMLImageElement,
 ) {
+	const { idle, breathe, jam, work } = housing;
 	const stack = Math.min(racks.length, Math.max(1, tier)) - 1;
 	const c = failed && target.globalAlpha < 1 ? outageLayer() : target;
 	const u = c === target ? x : c.canvas.width / 2;
@@ -65,7 +67,10 @@ export function processor(
 			c.lineTo(u + 18, top - 39);
 			c.lineTo(u - 6, top - 39);
 			c.clip();
-			if (mark.stage === 'Save receipt') claim(c, paper, u + dx, foot, Math.abs(key) % 2);
+			const load = renditionFrame(mark.inFlight);
+			if (load !== undefined) gridLoad(c, cargo, load, u + dx, foot);
+			else if (mark.kitPart !== undefined) box(c, u + dx, foot + 7, key, mark.version ?? 1, false, mark.kitPart);
+			else if (mark.stage === 'Save receipt') claim(c, paper, u + dx, foot, Math.abs(key) % 2);
 			else if (mark.op === 'read') tray(c, u + dx, foot + 7, key, mark.version ?? 1, false, false);
 			else if (mark.op === 'write' || mark.op === 'copy' || mark.op === 'reply')
 				box(c, u + dx, foot + 7, key, mark.version ?? 1);

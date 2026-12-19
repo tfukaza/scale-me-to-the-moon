@@ -9,12 +9,13 @@ import type { Line } from './types';
 // follow the player's installation through all six loads.
 const pads = deck(
 	['client', 'Crews'],
-	['app', 'Node.js A'],
-	['store', 'PostgreSQL'],
-	['queue', 'RabbitMQ'],
-	['worker', 'FFmpeg + S3'],
+	['app', 'Node.js', 'nodejs'],
+	['store', 'PostgreSQL', 'postgresql'],
+	['queue', 'RabbitMQ', 'rabbitmq'],
+	['worker', 'FFmpeg + S3', 'encoding-station'],
 	['store', 'Receipts'],
-	['app', 'Node.js B'],
+	['app', 'Node.js 2', 'nodejs'],
+	['app', 'Load balancer', 'nginx'],
 );
 pads[6].routesFrom = 1; // Same build policy, independent speed and power.
 const pin = mount<InstallationParts>();
@@ -32,17 +33,17 @@ const sockets = [
 	pin(
 		1,
 		'app',
-		'Site A',
-		'Node.js in A handles both reads and builds. Each level rents more processing power for $8/hr.',
+		'Node.js',
+		'Node.js in site A handles both reads and builds. Each level rents more processing power for $8/hr.',
 		positions([1, 2, 3], '× A'),
 	),
-	wired(0, pin(
+	wired(7, pin(
 		6,
 		'spare',
-		'Site B',
-		'Fiber to Crews starts the $8/hr rental. Each CPU level adds $8/hr. A second host shares the routes and tools. Without CDN, NGINX in A adds $4/hr.',
-		[['No B', 0], ...positions([1, 2, 3], '× B')],
-	), 'source'),
+		'Node.js 2',
+		'A second Node.js platform in site B. Fiber from the load balancer starts the $8/hr rental. Each CPU level adds $8/hr. It shares the routes and tools. Without CDN, the NGINX load balancer in site A alternates requests between the platforms for $4/hr.',
+		[['Off', 0], ...positions([1, 2, 3], '× B')],
+	), 'both'),
 	pin(
 		2,
 		'writer',
@@ -215,6 +216,11 @@ export const seniorVideo: Line<ArchiveCard> = {
 		pads,
 		previousPadCount: 6,
 		sockets,
+		// The gateway stands between Crews and both platforms whenever
+		// Node.js 2 is rented without a CDN; offline ends hide their links.
+		links: [[0, 7], [7, 1], [7, 6]],
+		// Left to right: Crews, gateway, both platforms, storage, workers.
+		aisles: [[0], [7], [1, 6], [2, 3], [4, 5]],
 		cargo: 'order',
 	})),
 	run: runArchive,

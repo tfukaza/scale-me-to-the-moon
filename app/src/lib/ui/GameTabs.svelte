@@ -23,31 +23,14 @@
 
 <div class="tabs" role="tablist" aria-label={label}>
 	{#each items as item, index (item.id)}
-		<button type="button" role="tab" id={item.id} aria-controls={panelId}
+		<button class="game-key" type="button" role="tab" id={item.id} aria-controls={panelId}
 			aria-selected={active === item.value} tabindex={active === item.value ? 0 : -1}
 			onclick={() => { active = item.value; }} onkeydown={event => move(event, index)}>{item.label}</button>
 	{/each}
 </div>
 
 <style>
-	.tabs { display: flex; gap: 4px; }
-	button {
-		flex: 1 1 0;
-		min-width: 0;
-		min-height: 44px;
-		margin-bottom: -1px;
-		padding: 4px 3px;
-		border: 1px solid var(--lunar-edge);
-		background: var(--lunar-raised);
-		color: var(--lunar-text);
-		font: var(--game-label);
-		overflow-wrap: anywhere;
-	}
-	button[aria-selected='true'] {
-		border-top: 2px solid var(--lunar-sand);
-		border-bottom-color: var(--lunar-panel);
-		background: var(--lunar-panel);
-		color: var(--lunar-sand);
-	}
-	button:focus-visible { outline: 2px solid var(--lunar-cyan); outline-offset: 1px; }
+	.tabs { display: flex; gap: var(--ui-seam); }
+	button { flex: 1 1 0; min-width: 0; min-height: var(--ui-key-height); overflow-wrap: anywhere; }
+	@media (pointer: coarse) { button { min-height: 44px; } }
 </style>

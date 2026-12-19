@@ -3,7 +3,7 @@ import { raisedCable } from '../../factory/floor-cable';
 import type { FiberRun } from '../fiber';
 import type { Point } from '../../game/polyline';
 import { fiberPitchLimit } from './cable-key';
-import { groundOffset, halfTile } from './workshop-camera';
+import { groundOffset, halfTile } from '../../factory/deck-grid';
 
 export { fiberColors } from '../fiber-material';
 
@@ -17,6 +17,7 @@ interface Rail {
 	readonly side: number;
 	readonly order: number;
 	readonly terminal: boolean;
+	readonly pitches: number;
 	offset: number;
 	shared: boolean;
 }
@@ -59,11 +60,14 @@ function pack(row: Rail[], level: number, banks: Bank[]) {
 		}
 		const bank: Bank = { level, rails: row.slice(begin, i), above: [], lift: 0 };
 		banks.push(bank);
+		const widths = slots.map(slot => Math.max(...slot.map(r => r.pitches)));
+		let edge = -widths.reduce((sum, width) => sum + width, 0) / 2;
 		for (const [k, slot] of slots.entries()) {
 			for (const rail of slot) {
 				rail.shared = slots.length > 1;
-				rail.offset = Math.round((k - (slots.length - 1) / 2) * fiberPitch);
+				rail.offset = Math.round((edge + widths[k] / 2) * fiberPitch);
 			}
+			edge += widths[k];
 		}
 	}
 }
@@ -81,7 +85,8 @@ function separate(banks: Bank[]) {
 			let separation = -Infinity;
 			for (const a of upper.rails) for (const b of lower.rails) {
 				if (b.left >= a.right || a.left >= b.right) continue;
-				separation = Math.max(separation, upper.level + a.offset + fiberPitch - lower.level - b.offset);
+				const spacing = (a.pitches + b.pitches) / 2 * fiberPitch;
+				separation = Math.max(separation, upper.level + a.offset + spacing - lower.level - b.offset);
 			}
 			if (separation > -fiberPitch) lower.above.push({ bank: upper, separation });
 		}
@@ -159,13 +164,13 @@ function supportedRun(path: Point[], rails: Rail[], plugs: Map<string, number>):
 	for (let i = 1; i < last; i++) points.push(corners[i]);
 	lead(last, last - 1);
 	points.push(corners[last]);
-	return { mounts: points, pts: cableCurve(points, true) };
+	return { mounts: points, pts: cableCurve(points) };
 }
 
 /** Plan once per wiring edit. Crossings use different axes. Reserve
  * the lane through recoloring, preview and a timed break. Only
  * unassigned routes without a jacket sit outside the rack. */
-export function planFibers(runs: Point[][], jackets: readonly (string | undefined)[], ids?: readonly number[]) {
+export function planFibers(runs: Point[][], jackets: readonly (string | undefined)[], ids?: readonly number[], widths?: readonly number[]) {
 	const rows = new Map<number, Rail[]>();
 	const plugs = new Map<string, number>();
 	for (const [k, path] of runs.entries()) {
@@ -193,7 +198,7 @@ export function planFibers(runs: Point[][], jackets: readonly (string | undefine
 			const id = ids?.[k] ?? k;
 			const order = id * Math.sign(b.x - a.x) * sign;
 			const terminal = (i === 1 && unique(mounts[0])) || (i === path.length - 1 && unique(mounts[i]));
-			const rail = { id, order, terminal, left: left.x, right: right.x, side, offset: 0, shared: false };
+			const rail = { id, order, terminal, left: left.x, right: right.x, side, offset: 0, shared: false, pitches: widths?.[k] ?? 1 };
 			rails.push(rail);
 			if (left.x === right.x || intercept(a) !== intercept(b)) continue;
 			const row = intercept(left) * 2 + Number(rise > 0);

@@ -46,8 +46,8 @@ export function fit<T extends object>(defaults: T, sockets: readonly Port<T>[], 
 	return settings;
 }
 
-export function deck(...pads: [Machine, string][]): Pad[] {
-	return pads.map(([kind, name]) => ({ kind, name }));
+export function deck(...pads: [Machine, string, Pad['equipment']?][]): Pad[] {
+	return pads.map(([kind, name, equipment]) => ({ kind, name, equipment }));
 }
 
 export function socket<T>() {

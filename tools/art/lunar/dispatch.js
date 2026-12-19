@@ -3,7 +3,7 @@ import { iron, dark, nickel, pewter, ivory, mint, ice, tau, lamp, ease, panel } 
 
 // A forged C-frame forms the worker's silhouette. Three fluted lift rods
 // emerge from a celery-green ram. A job rides between two elevator wells.
-export function celery(m, phase, { idle = 0, shake = 0, clearance = 0 } = {}) {
+export function celery(m, phase, { idle = 0, shake = 0, clearance = 0, shoe, inset = 0 } = {}) {
 	const {
 		profile,
 		block,
@@ -57,7 +57,14 @@ export function celery(m, phase, { idle = 0, shake = 0, clearance = 0 } = {}) {
 		side.lineTo(-25, 22);
 		side.closePath();
 		profile(side, x, 0, 0, 7, enamel, true);
-		profile(side, x + 7, 0, 0, 1, green, true);
+		const skin = profile(side, x + 7, 0, 0, 1, green, true);
+		// Inset the enamel cover about the middle of the cheek. The
+		// steel edge stays exposed instead of sharing a depth with it.
+		if (inset) {
+			const scale = 1 - inset / 30;
+			skin.scale.set(scale, scale, 1);
+			skin.position.y += 38 * (1 - scale);
+		}
 		for (const z of [-23, 22]) smallScrew(x + 8.3, z, 55, true);
 	}
 	// Closed arch over a die bed. The center rod and paired return springs
@@ -79,6 +86,7 @@ export function celery(m, phase, { idle = 0, shake = 0, clearance = 0 } = {}) {
 	casting(-20, 5, slider - 6, 40, 5, 22, 1.3, enamel);
 	block(0, 19, ram - 2, 25, 17, 4, iron);
 	block(0, 19, ram - 3, 22, 15, 1.2, nickel);
+	shoe?.(m, ram - 3, down);
 
 	post(0, 16, slider - 1, 6, 22, nickel);
 	for (const [h, r, d, c] of [
@@ -93,7 +101,7 @@ export function celery(m, phase, { idle = 0, shake = 0, clearance = 0 } = {}) {
 	const rebound = ease((phase - 13) / 3) - ease((phase - 16) / 4);
 	for (const x of [-5, 0, 5]) {
 		const head = slider + 45 + 4 * shake - Math.abs(x) + 9 * charge + 5 * rebound;
-		post(x, 16, 75, 2.45, head - 75, x ? edge : green);
+		post(x, 16, 75, 2.45, head - 75 - inset, x ? edge : green);
 		post(x, 16, head - 1.8, 2.55, 1.8, shade);
 		post(x, 16, head, 1.75, 0.5, enamel);
 		post(x, 16, head + 0.5, 0.9, 0.35, iron);
@@ -143,7 +151,7 @@ export function celery(m, phase, { idle = 0, shake = 0, clearance = 0 } = {}) {
 	const pinY = slider - 10;
 	const pinZ = -12 - 7 * Math.sin(a);
 	wheel(24.6, -12, 36, 11.9, 22, 0xb48360, Math.PI / 2 - a, true);
-	for (const dy of [-2, 2]) block(28.9, -12, pinY + dy - 0.55, 1.6, 19.4, 1.1, nickel);
+	for (const dy of [-2, 2]) block(28.9, -12, pinY + dy - 0.55, 1.6, 19.4 - 2 * inset, 1.1, nickel);
 	for (const z of [-21.55, -2.45]) block(28.9, z, pinY - 2.55, 1.6, 1.2, 5.1, pewter);
 	shaft(28.5, pinZ, pinY, 1.35, 4.2, iron, true);
 	shaft(30, pinZ, pinY, 1.92, 0.85, nickel, true);
@@ -171,7 +179,7 @@ export function celery(m, phase, { idle = 0, shake = 0, clearance = 0 } = {}) {
 	const lift = ease((phase - 2) / 4) - ease((phase - 7) / 4);
 	if (lift > 0) {
 		const deck = 7 + 16.4 * lift;
-		post(-40, 20, 7, 2.7, deck - 7, nickel);
+		post(-40, 20, 7, 2.7, Math.max(0.1, deck - 7 - inset), nickel);
 		block(-40, 20, Math.max(7, deck - 2), 14, 14, Math.min(2, deck - 7), pewter);
 		block(-40, 27, deck - 0.75, 13, 0.78, 0.75, edge);
 	}

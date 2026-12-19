@@ -1,3 +1,5 @@
+import { ClientAgent, type ClientReading } from '../../game/resources/client';
+import { missedDeadline } from '../../game/resources/deadline';
 import {
 	PacketLine,
 	stockRoute,
@@ -6,24 +8,23 @@ import {
 	type Route,
 } from '../../game/resources/packet-line';
 import { fit, wired, type Port } from './fitting';
+import { programFor, programReplay, type Roof, type TicketHolder } from './roof-program';
+import { explainExitHold } from './roof-hold';
 import { modulePins } from './modules';
-import type { Line, Mark, OrderCard, Pad, Check, Receipt } from './types';
+import type { Application, Line, Mark, OrderCard, Pad, Check, Receipt } from './types';
 
-export type StampTool = 'empty' | 'filter' | 'router';
-export interface PathSettings extends Route {
-	leftTool?: StampTool;
-	rightTool?: StampTool;
-	ownerLead?: 'open' | 'right' | 'left';
-}
+export type PathSettings = Route;
 type Part = Port<PathSettings>;
 type Limit = { metric: keyof typeof measures; target: number; max?: boolean };
 export interface PathCard extends OrderCard {
+	roof?: Roof;
 	sockets: readonly Part[];
 	fixed: Partial<Route>;
 	load: PathLoad;
-	/** Milliseconds per executed local operation. A disconnected machine
-	 * can still forward to the default owner without running a Router. */
-	moduleMs?: Readonly<Record<'forward' | 'filter' | 'router', number>>;
+	/** Explicit sender for each order. A data key can be shared by several people. */
+	callers?: readonly ({ id: string; name: string; subject: string; withinMs?: number; replicated?: boolean; refusal?: boolean } | undefined)[];
+	openReturn?: boolean;
+	startWithCache?: boolean;
 	limit: number;
 	/** Follow the final revisit on both sides of the cache comparison. */
 	revisit?: boolean;
@@ -40,6 +41,7 @@ const measures = {
 	budget: 'Lease credits',
 	pool: 'Peak connections',
 	declined: 'Rejected before commit',
+	refusals: 'Refusals on time',
 	lost: 'Confirmed edits lost',
 	unsafe: 'Overlapping leases',
 	timeout: 'Commit timeouts',
@@ -50,50 +52,14 @@ const measures = {
 	worst: 'Worst wave on time',
 };
 
-/** A Filter can tag a tray even when its output goes nowhere. Only an
- * intact path from the Filter's output to the Router can select an owner. */
-function stampCircuit(
-	{ leftTool: left, rightTool: right, ownerLead, shards }: PathSettings,
-	sockets: readonly Part[],
-): { via?: Mark['routeVia']; fault?: Mark['routeFault']; reason?: string } | undefined {
-	if (left === undefined || right === undefined) return;
-	const lead = sockets.find((s) => s.parts[0].ownerLead !== undefined);
-	if (!lead?.patch) throw new Error('Stamp bays require a local lead');
-	const via: Mark['routeVia'] = left === 'filter' || right === 'filter' ? 'filter' : undefined;
-	const fault = (kind: NonNullable<Mark['routeFault']>['kind'], reason: string, output?: number) => ({
-		via,
-		reason,
-		fault: { kind, pad: lead.pad, output },
-	});
-	if (left === 'empty' && right === 'empty') return fault('missing', 'No modules');
-	if (left === 'router' && right === 'router') return fault('duplicate', 'Two Routers');
-	if (!via) return fault('missing', 'No Filter');
-	if (left === 'filter' && right === 'filter') return fault('duplicate', 'Two Filters');
-	if (left === 'empty' || right === 'empty') return fault('missing', 'No Router');
-	if (!ownerLead || ownerLead === 'open') return fault('unwired', 'Filter isolated');
-	const destination = ownerLead === 'right' ? right : left;
-	if (destination !== 'router')
-		return fault('reversed', 'Router first', ownerLead === 'right' ? lead.patch.from : lead.patch.to);
-	if (shards === 1) return { ...fault('owner', 'B disconnected'), via: 'filter-router' };
-	return { via: 'filter-router' };
-}
-
 export function measurePath(
-	c: PathCard,
+	c: Application<PathCard>,
 	pins: readonly number[],
 	seed: number,
 	inspect?: (run: PacketLine) => ReadonlySet<Demand>,
 ) {
 	const p = fit<PathSettings>({ ...stockRoute, ...c.fixed }, c.sockets, modulePins(c.sockets, pins));
-	const circuit = stampCircuit(p, c.sockets);
-	if (circuit) {
-		const costs = c.moduleMs;
-		if (!costs) throw new Error('Stamp bays require local service costs');
-		const stages = [{ serviceMs: circuit.via ? costs.filter : costs.forward }];
-		if (circuit.via === 'filter-router') stages.push({ serviceMs: costs.router });
-		else p.writeToB = p.readToB = 0;
-		p.localStages = stages;
-	}
+	if (c.roof) p.program = programFor(c.roof, pins);
 	const hosts = c.load.hostPads;
 	if (hosts) {
 		p.hostSlots = hosts.map((pad) => {
@@ -103,23 +69,88 @@ export function measurePath(
 	}
 	const trial = new PacketLine(c.load, p, seed).finish();
 	const { stats: s, received, marks } = trial;
-	const judge = (line: PacketLine) => {
+	const clients: ClientReading[] = [];
+	let lastCutoff = 0;
+	const holders = new Map<Demand, TicketHolder>();
+	const callers = new Map(c.load.requests.map((d, i) => [d, c.callers?.[i]]));
+	const due = (d: Demand) => d.at + (callers.get(d)?.withinMs ?? c.limit);
+	const judge = (line: PacketLine, offset = 0) => {
 		const complete = inspect?.(line);
-		if (circuit?.via) {
-			for (const m of line.marks) if (m.routeTo !== undefined) m.routeVia = circuit.via;
-		}
-		if (circuit?.fault) {
-			for (const { mark, at, demand, origin } of line.received) {
-				if (!mark.slip?.late) continue;
-				mark.routeFault = { ...circuit.fault, destination: origin };
-				mark.routeStamp = demand.parcel?.stamp;
-				mark.text = circuit.reason + ' · A only · ' + (at - demand.at) + ' ms · late';
+		if (p.program) for (const trace of line.traces) explainExitHold(trace, p.program.grid);
+		const correct = ({ demand: d, version, row }: (typeof received)[number]) => {
+			const caller = callers.get(d);
+			if (caller?.refusal || (complete && !complete.has(d))) return false;
+			if (caller?.replicated && !line.matchesReplica(d, row)) return false;
+			return d.put === undefined && d.expect === undefined ? version > 0 : version === (d.put ?? d.expect);
+		};
+		if (c.callers) {
+			const people = new Map<string, ClientAgent>();
+			const deliveries = new Map(line.received.map(reply => [reply.demand, reply]));
+			for (const [i, demand] of c.load.requests.entries()) {
+				const caller = c.callers[i];
+				if (!caller) continue;
+				let person = people.get(caller.id);
+				if (!person) {
+					person = new ClientAgent(caller.id);
+					people.set(caller.id, person);
+				}
+				const at = demand.at + offset;
+				const limit = caller.withinMs ?? c.limit;
+				if (line === trial && line.pair && p.program) holders.set(demand, {
+					customer: { id: caller.id, name: caller.name },
+					due: at + limit,
+					expectsRefusal: !!caller.refusal,
+					expectsReplica: !!caller.replicated,
+				});
+				const dispatch = line.sends.get(demand);
+				if (dispatch?.adapter) dispatch.responseDueAt = at + limit;
+				const visit = person.begin(at, { due: at + limit });
+				const reply = deliveries.get(demand);
+				const refusal = line.refusals.get(demand);
+				const blocked = line.blocked.get(demand);
+				const terminal = reply?.mark ?? refusal ?? blocked;
+				// A pickup and an edit can share both the caller and the timestamp.
+				// Use the offer ordinal even when admission never allocated a trace.
+				const identity = { id: caller.id, start: at, submission: i };
+				if (dispatch) dispatch.visit = identity;
+				if (terminal) terminal.visit = identity;
+				const contacts = line.contacts.get(demand);
+				if (contacts) for (const contact of contacts) contact.visit = identity;
+				const unsent = !dispatch && blocked?.pad === 0;
+				if (reply) visit.finish(reply.at + offset, correct(reply));
+				else if (refusal) visit.finish(refusal.at + offset, !!caller.refusal);
+				else if (unsent) visit.close(blocked.at + offset, 'rejected');
+				else {
+					// A silent drop sends no refusal back to the customer. Their own
+					// deadline ends the wait, independently of the last machine event.
+					const cutoff = Number.isFinite(limit) ? at + limit : line.now + offset;
+					visit.close(cutoff);
+					lastCutoff = Math.max(lastCutoff, cutoff);
+				}
+				const action = caller.refusal ? 'Refuse the change to ' : demand.put !== undefined ? 'Confirm my change to ' : 'Send my copy of ';
+				const expectation = action + caller.subject + ' within ' + limit + ' ms.';
+				let result: string | undefined, missed: string | undefined;
+				if (unsent) {
+					missed = blocked.bufferFull === 'sender' ? 'The send buffer was full.' : 'I could not send my request.';
+				} else if (refusal) {
+					if (!caller.refusal) missed = 'My save was refused.';
+					else if (missedDeadline(refusal.at, due(demand))) missed = 'My refusal arrived late.';
+					else result = 'My edit was refused before saving.';
+				} else if (caller.refusal) {
+					missed = reply?.row && !reply.echoed
+						? 'I got a receipt for an edit that should have been refused.' : 'I never got a refusal.';
+				} else if (caller.replicated && reply?.row && !reply.echoed) {
+					if (!line.matchesReplica(demand, reply.row)) missed = 'The second site lacked my change when I got the receipt.';
+					else if (missedDeadline(reply.at, due(demand))) missed = 'Both sites saved it, but the receipt was late.';
+					else result = 'Both sites had my change when I got the receipt.';
+				} else if (reply?.row && !reply.echoed && demand.expect !== undefined && reply.version !== demand.expect) {
+					missed = 'I got v' + reply.version + ' instead of v' + demand.expect + '.';
+				}
+				clients.push({ ...visit.reading(caller.name, expectation, result, missed), submission: i });
 			}
 		}
-		return ({ at, demand: d, version }: (typeof received)[number]) =>
-			at - d.at <= c.limit &&
-			(!complete || complete.has(d)) &&
-			(d.put === undefined && d.expect === undefined ? version > 0 : version === (d.put ?? d.expect));
+		return (reply: (typeof received)[number]) =>
+			!missedDeadline(reply.at, due(reply.demand)) && correct(reply);
 	};
 	const good = judge(trial);
 	const count = received.filter(good).length;
@@ -128,17 +159,18 @@ export function measurePath(
 	const waves: string[] = [];
 	if (c.load.down !== undefined) {
 		const summarize = (down: number, served: number) =>
-			waves.push(String.fromCharCode(65 + down) + ' off · ' + served + '/' + c.load.requests.length);
+			waves.push('Host ' + (down + 1) + ' off · ' + served + '/' + c.load.requests.length);
 		summarize(c.load.down, count);
 		let waveStart = 0;
+		let traceId = trial.traces.reduce((n, trace) => Math.max(n, trace.id), 0);
 		for (let down = 0; down < (hosts?.length ?? 2); down++) {
 			if (down === c.load.down) continue;
 			const other = new PacketLine({ ...c.load, down }, p, seed).finish();
-			const result = other.received.filter(judge(other)).length;
+			const offset = (marks.at(-1)?.at ?? 0) + 50;
+			const result = other.received.filter(judge(other, offset)).length;
 			summarize(down, result);
 			if (result < worst) worstStart = marks.length;
 			worst = Math.min(worst, result);
-			const offset = (marks.at(-1)?.at ?? 0) + 50;
 			// Each replay is a fresh outage. Restore the old host before the
 			// next dispatch, even when it has no work in the new wave.
 			for (let i = waveStart; i < marks.length; i++) {
@@ -151,9 +183,15 @@ export function measurePath(
 				pad: 0,
 				op: 'work',
 				key: 0,
-				text: 'Repeat the same crowd with host ' + String.fromCharCode(65 + down) + ' offline.',
+				text: 'Repeat the same crowd with host ' + (down + 1) + ' offline.',
 			});
-			for (const m of other.marks)
+			// Offset both ends of a dispatch together. Simultaneous requests
+			// for the same key still have distinct tickets in this wave.
+			const tickets = new Map<NonNullable<Mark['request']>, NonNullable<Mark['request']>>();
+			const copied = new Map<Mark, Mark>();
+			for (const m of other.marks) {
+				if (m.request && !tickets.has(m.request))
+					tickets.set(m.request, { ...m.request, at: m.request.at + offset });
 				marks.push({
 					...m,
 					at: m.at + offset,
@@ -169,15 +207,38 @@ export function measurePath(
 					},
 					until: m.until === undefined ? undefined : m.until + offset,
 					localWork: m.localWork?.map(({ start, end }) => ({ start: start + offset, end: end + offset })),
-					request: m.request && { ...m.request, at: m.request.at + offset },
+					request: m.request && tickets.get(m.request),
+					responseDueAt: m.responseDueAt === undefined ? undefined : m.responseDueAt + offset,
 				});
+				copied.set(m, marks[marks.length - 1]);
+			}
+			// The roof and service view must describe the same outage wave.
+			for (const trace of other.traces) {
+				trial.traces.push({
+					...trace, id: ++traceId, at: trace.at + offset, entered: trace.entered + offset,
+					end: trace.end + offset, outcome: trace.outcome && copied.get(trace.outcome),
+					steps: trace.steps.map(step => {
+						const { call, unanswered, blockedAt } = step;
+						return {
+							...step, arrive: step.arrive + offset, start: step.start + offset, end: step.end + offset,
+							blockedAt: blockedAt === undefined ? undefined : blockedAt + offset,
+							belt: step.belt?.map(m => ({ start: m.start + offset, end: m.end + offset })),
+							unanswered: unanswered && { ...unanswered,
+								depart: unanswered.depart + offset, arrive: unanswered.arrive + offset },
+							call: call && {
+								...call, depart: call.depart + offset, arrive: call.arrive + offset,
+								start: call.start + offset, end: call.end + offset, returned: call.returned + offset,
+								liftAt: call.liftAt + offset, resume: call.resume + offset,
+								cleared: call.cleared === undefined ? undefined : call.cleared + offset,
+							},
+						};
+					}),
+				});
+			}
 		}
 	}
-	const synced = inspect
-		? received.filter((v) => {
-				const applied = trial.appliedAtReply.get(v.demand);
-				return good(v) && !!applied && applied.version === v.version && applied.contents === v.row?.contents;
-			}).length
+	const synced = inspect || c.callers
+		? received.filter((v) => good(v) && trial.matchesReplica(v.demand, v.row)).length
 		: s.synced;
 	// The run pays for installed capacity, including idle equipment.
 	// Keep each amount next to the computation used for the grade.
@@ -199,6 +260,8 @@ export function measurePath(
 		writes: trial.confirmed.length,
 		synced,
 		declined: s.declined,
+		refusals: Array.from(trial.refusals).filter(([d, mark]) =>
+			(!c.callers || callers.get(d)?.refusal) && !missedDeadline(mark.at, due(d))).length,
 		lost: s.lost,
 		unsafe: s.unsafe,
 		timeout: s.timedOut,
@@ -211,6 +274,7 @@ export function measurePath(
 	};
 	const checks: Check[] = c.check.map(({ metric, target, max }) => ({
 		name: measures[metric],
+		resource: metric === 'fetches' ? 'origin' : undefined,
 		value: values[metric],
 		target,
 		max,
@@ -233,6 +297,16 @@ export function measurePath(
 	// A busy app can reject an earlier pallet than the sender does.
 	// Trace the event that actually contributed to the selected count.
 	for (const [i, { metric }] of c.check.entries()) {
+		if (metric === 'refusals') {
+			for (const [d, caller] of callers) {
+				if (!caller?.refusal) continue;
+				const refusal = trial.refusals.get(d);
+				if (refusal && !missedDeadline(refusal.at, due(d))) continue;
+				const actual = refusal ?? trial.blocked.get(d) ?? received.find(r => r.demand === d)?.mark;
+				if (actual) checks[i].focus = marks.indexOf(actual);
+				break;
+			}
+		}
 		if (metric === 'unsafe' && trial.unsafePromotion) {
 			const promotion = trial.unsafePromotion;
 			promotion.diagnosis = { pad: promotion.pad, summary: 'Promoted at ' + promotion.at + ' ms · old lease still active' };
@@ -243,29 +317,19 @@ export function measurePath(
 		const first = marks.findIndex((m) => m.bufferFull === buffer);
 		if (first >= 0) checks[i].focus = first;
 	}
-	const writes = c.load.requests.some((d) => d.put !== undefined);
-	const reads = c.load.requests.some((d) => d.put === undefined);
-	const bank = (count: number, fixed?: boolean) => ({
-		fixed,
-		stackOnly: c.sockets.some(s => s.stackOnly) || undefined,
-		count,
-		tool: writes ? (reads ? ('both' as const) : ('store' as const)) : ('clone' as const),
-		rack: c.sockets.some((s) => s.waitingRack) ? p.buffer : undefined,
-	});
 	const fitted = c.pads.map((pad, i) => {
 		if (i === 0 && p.transfer && p.sendSlots) return { sendSlots: p.sendSlots };
 		const host = hosts?.indexOf(i) ?? -1;
-		if (host >= 0 && p.hostSlots) return { tier: p.hostSlots[host], cores: bank(p.hostSlots[host]), offline: !p.hostSlots[host] };
+		if (host >= 0 && p.hostSlots) return {
+			tier: p.hostSlots[host], offline: !p.hostSlots[host],
+			initialShelf: p.embedded ? trial.initialShelves[host] : undefined,
+		};
+		if (i === c.load.balancer) return { offline: !p.balanced };
 		if (i === 1 || i === c.load.double) {
-			const adjustable = c.sockets.some((s) => s.pad === i && s.coreSizes);
-			// A fixed processor occupies the same chamber as an adjustable
-			// one. A local mount or player-built circuit owns its own deck.
-			const fixed = !adjustable && pad.kind === 'app' && c.cargo === 'order'
-				&& (p.api === 1 || p.api === 2 || p.api === 4) && !c.sockets.some(s => s.local || s.module);
 			return {
 				tier: p.api,
-				cores: adjustable || fixed ? bank(p.api, fixed) : undefined,
 				offline: i !== 1 && p.apps === 1,
+				initialShelf: p.embedded ? trial.initialShelves[i === 1 ? 0 : 1] : undefined,
 			};
 		}
 		if (i === 2)
@@ -311,7 +375,7 @@ export function measurePath(
 			}
 			const box = unprotected ?? local[0];
 			if (box)
-				return { box: box.mark, note: synced + '/' + local.length + ' confirmed in time with both copies' };
+				return { box: box.mark, onlyHere: true, note: synced + '/' + local.length + ' confirmed in time with both copies' };
 		}
 		const editor = received.find((r) => r.demand.editor);
 		if (editor) return { box: editor.mark };
@@ -322,15 +386,17 @@ export function measurePath(
 			: save
 				? received.find((r) => !r.demand.put && r.demand.at > save.at)
 				: received.find((r) => r.via === 'cache');
-		const box = sample ?? received[0];
+		// A stale pickup can return before the save receipt. Show the
+		// actual failed visit even if the next scan already sees the edit.
+		const box = received.find((r) => !good(r)) ?? sample ?? received[0];
 		if (!box) return;
 		if (c.revisit) {
 			const index = c.check.findIndex((c) => c.metric === 'hits');
 			if (index >= 0) checks[index].focus = marks.indexOf(box.mark);
 		}
 		const originCap = checks[c.check.findIndex((v) => v.metric === 'fetches')];
-		if (originCap && !c.revisit) {
-			const repeated = received.find((r) => !r.demand.put && r.via !== 'cache' && r.demand.at > 0);
+		if (originCap) {
+			const repeated = c.revisit ? box : received.find((r) => !r.demand.put && r.via !== 'cache' && r.demand.at > 0);
 			if (repeated) originCap.focus = marks.indexOf(repeated.mark);
 		}
 		const purge = marks.find((m) => m.purge);
@@ -344,10 +410,15 @@ export function measurePath(
 		return { box: box.mark, note: (purge ? purge.text + ' · ' : '') + counts };
 	})();
 	return {
+		...(c.roof && p.program && {
+			program: programReplay(c.roof, p.program, p, trial,
+				c.pads.flatMap((pad, i) => pad.kind === 'app' && i !== c.load.balancer && !fitted[i].offline ? [i] : []), holders),
+		}),
+		...(clients.length && { clients }),
 		marks,
 		checks,
 		fitted,
-		duration: Math.ceil(marks.at(-1)!.at + 35),
+		duration: Math.ceil(Math.max(marks.at(-1)!.at + 35, lastCutoff)),
 		review,
 	};
 }
@@ -356,12 +427,12 @@ const max = (metric: Limit['metric'], target: number): Limit => ({ metric, targe
 const all = (n: number) => min('good', n);
 const lease = (n: number) => max('budget', n);
 const client: Pad = { name: 'Customers', kind: 'client' },
-	app: Pad = { name: 'Node.js', kind: 'app' },
-	db: Pad = { name: 'PostgreSQL', kind: 'store' },
-	other: Pad = { name: 'PostgreSQL B', kind: 'store' },
-	copy: Pad = { name: 'Replica', kind: 'replica' },
+	app: Pad = { name: 'Node.js', kind: 'app', equipment: 'nodejs' as const },
+	db: Pad = { name: 'PostgreSQL', kind: 'store', equipment: 'postgresql' as const },
+	other: Pad = { name: 'PostgreSQL B', kind: 'store', equipment: 'postgresql' as const },
+	copy: Pad = { name: 'Replica', kind: 'replica', equipment: 'postgresql-replica' as const },
 	edge: Pad = { name: 'CDN', kind: 'cache' },
-	redis: Pad = { name: 'Redis', kind: 'cache' };
+	redis: Pad = { name: 'Redis', kind: 'cache', equipment: 'redis' as const };
 const pads = [client, app, db];
 const part = (pad: number, title: string, help: string, choices: Record<string, Partial<Route>>): Part => ({
 	pad,
@@ -462,8 +533,8 @@ const lock = part(3, 'Write lease', 'The old lease has 60 ms left when contact f
 	Ignore: { fence: false },
 	'Wait for expiry': { fence: true },
 });
-const switcher = part(3, 'After loss', 'Allow the surviving database to take writes.', {
-	'Read only': { promote: false },
+const switcher = part(3, 'After loss', 'Promotion sends writer traffic to the surviving database, including reads.', {
+	'No takeover': { promote: false },
 	Promote: { promote: true },
 });
 const line = part(
@@ -572,12 +643,12 @@ launch(
 );
 launch(
 	'Every shopper at once',
-	'Serve twenty simultaneous lookups in 185 ms. Hold at most ten connections.',
+	'Serve twenty simultaneous lookups in 200 ms. Hold at most six connections.',
 	'A pool shifts waiting upstream. Too few connections can also leave lanes idle.',
 	[2, 0],
 	wave(20, 0),
-	185,
-	[all(20), max('pool', 10)],
+	200,
+	[all(20), max('pool', 6)],
 );
 batch(
 	'guestbook',
@@ -699,19 +770,22 @@ viral(
 	90,
 	[all(5), min('hits', 2)],
 );
+// A load balancer takes turns between the live Node.js platforms. A
+// second platform is a separate instance that survives the first.
+const balancer: Pad = { name: 'Load balancer', kind: 'app', equipment: 'nginx' };
 const outage = batch(
 	'app-outages',
-	[...pads, { name: 'Node.js B', kind: 'app' }],
+	[...pads, { name: 'Node.js 2', kind: 'app', equipment: 'nodejs' as const }, balancer],
 	[
-		part(3, 'Instances', 'Route to healthy processes. One app is offline in each wave.', {
+		part(3, 'Instances', 'The load balancer routes to healthy platforms. One platform is offline in each wave.', {
 			One: { apps: 1 },
 			Pair: { apps: 2 },
 		}),
 		cores,
 		disks,
 	],
-	{},
-	{ double: 3, down: 0, appMs: 30 },
+	{ balanced: true, balancedFirst: true },
+	{ double: 3, down: 0, appMs: 30, balancer: 4 },
 );
 outage(
 	'One outage at a time',
@@ -724,11 +798,11 @@ outage(
 );
 outage(
 	'Opening rush',
-	'Survive either outage when twelve fans arrive 10 ms apart. Meet 100 ms per request.',
+	'Survive either outage when twelve fans arrive 10 ms apart. Meet 130 ms per request.',
 	'Both the remaining app and the shared database need room for the full crowd.',
 	[1, 0, 0],
 	wave(12, 10),
-	100,
+	130,
 	[min('worst', 12)],
 );
 const news = batch(
@@ -805,11 +879,11 @@ const sale = batch(
 );
 sale(
 	'Full catalog',
-	'Twenty visitors each want a different product within 190 ms. Keep peak connections at ten or fewer.',
+	'Twenty visitors each want a different product within 210 ms. Keep peak connections at ten or fewer.',
 	'The wide set never hit the shelf. Disk lanes and a bounded pool handled the cold burst.',
 	[0, 0, 1, 0],
 	wave(20, 0),
-	190,
+	210,
 	[all(20), max('pool', 10)],
 );
 sale(
@@ -842,11 +916,11 @@ const mixedTraffic = [...hot, ...wave(7, 16, 7, 70).map((d) => wr(d.at, d.key + 
 );
 popular(
 	'One busy code',
-	'A hot link changes destination while seven other codes publish. Meet 90 ms and three origin reads. Spend 14 credits including 6 for the app, 3 per disk lane and 2 for Redis.',
+	'A hot link changes destination while seven other codes publish. Meet 95 ms and three origin reads. Spend 14 credits including 6 for the app, 3 per disk lane and 2 for Redis.',
 	'One hot key still maps to one owner. Copies help if they follow the edit.',
 	[1, 0, 0, 0],
 	mixedTraffic,
-	90,
+	95,
 	[all(mixedTraffic.length), max('fetches', 3), lease(14)],
 );
 const call = batch('on-call', pads, [cores, disks], {});
@@ -870,4 +944,17 @@ call(
 	[all(10), lease(8)],
 	{ appMs: 7, diskMs: 30 },
 );
+// The dock feeds the load balancer, which is wired to both platforms.
+// Lay the floor out left to right in the same order: dock, balancer,
+// the platforms, then the database.
+for (const [i, card] of cards.entries()) {
+	const gate = card.load.balancer;
+	if (gate === undefined) continue;
+	const second = card.load.double ?? 3;
+	cards[i] = {
+		...card,
+		links: card.links ?? [[0, gate], [gate, 1], [gate, second]],
+		aisles: card.aisles ?? (card.pads.length === 5 ? [[0], [gate], [1, second], [2]] : undefined),
+	};
+}
 export const path: Line<PathCard> = { cards, run: measurePath };

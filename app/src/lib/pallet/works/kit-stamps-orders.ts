@@ -205,8 +205,8 @@ function route(t: Trial, p: Plan, { counters, requests }: NonNullable<Desk['serv
 			const actual = missing ? [] : bins.clone(key);
 			const kit = inspectOrder([requested], actual);
 			const detail = missing
-				? 'B is unplugged'
-				: 'Counter ' + (machine === service ? 'A' : 'B') + ' sent ' + (actual[0]?.key ?? 'nothing');
+				? 'Node.js 2 is unplugged'
+				: (machine === service ? 'Node.js' : 'Node.js 2') + ' sent ' + (actual[0]?.key ?? 'nothing');
 			if (!missing) {
 				t.mark(t.now, machine, 'read', requested.part, detail, gateway);
 				t.mark(t.now + hop, gateway, 'reply', requested.part, detail, machine).gate = 'return';
@@ -288,9 +288,9 @@ function rush(t: Trial, p: Plan, wave: NonNullable<Desk['wave']>, bins: Inventor
 				const kit = inspectOrder([item], missing ? [] : bins.clone(key), elapsed, 200);
 				t.count(redirect ? 'redirects' : 'orders', Number(kit.slip.complete && !kit.slip.late));
 				if (!sampled) return;
-				const source = machine === service ? 'A' : 'B';
+				const source = machine === service ? 'Node.js' : 'Node.js 2';
 				const detail = missing
-					? 'B is unplugged'
+					? 'Node.js 2 is unplugged'
 					: (redirect
 							? 'Redirect capsule'
 							: 'Ordered ' + item.key + ' · ' + source + ' sent ' + (kit.order.actual[0]?.key ?? 'nothing')) +

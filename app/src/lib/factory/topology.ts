@@ -147,6 +147,16 @@ export function serviceCapacity(machine: Machine) {
 	return (machine.baseCapacity ?? machines[machine.kind].capacity) * machine.level;
 }
 export interface Machine {
+	/** The mounted deck dimensions in board units. */
+	span?: { width: number; height: number };
+	/** An installed handler can be inspected without replacing the machine. */
+	program?: {
+		readonly grid: import('../game/resources/module-grid').Grid;
+		readonly width: number;
+		readonly traces: readonly import('../game/resources/module-grid').Trace[];
+		readonly storeys?: number;
+		readonly floorStates?: readonly { ready: boolean; traces: readonly import('../game/resources/module-grid').Trace[] }[];
+	};
 	region?: string;
 	baseCapacity?: number;
 	id: string;
@@ -207,6 +217,8 @@ export const machineArt = (kind: Kind) =>
 		: kind === 'olap' ? 'primary' : kind;
 export interface PlatformBounds {x:number; y:number; width:number; height:number}
 export interface Board {
+	/** Show a topology through physical patch panels. Listed links are WAN trunks. */
+	fabricWAN?: readonly string[];
 	infrastructure?: import('../game/infrastructure/plan').Infrastructure;
 	publicIngress?: { id: string; next?: string; status: '' | 'Offline' | 'Cable offline' | 'Disconnected' };
 	platforms?: PlatformBounds[];
@@ -321,14 +333,18 @@ export function fiberSocket(slot = 0) {
 
 export const tileSize = 32;
 export const machineRadius = 1.5 * tileSize;
+export const platformRadius = 2 * tileSize;
 export function footprintRadius(kind: Kind, art?: string) {
+	if (art === 'nodejs' || art === 'app' || (!art && kind === 'app')) return platformRadius;
 	return kind === 'client' && (!art || art === 'client') ? tileSize / 2 : machineRadius;
 }
 // Legacy installations store free positions. Resolve the displayed footprint,
 // input targets and routing against the same tile centers, without moving saves.
 // The edge intake occupies the first cell. Its two outer rows cantilever west.
 export function gridMachine<T extends Machine>(node: T, deck: { x: number; y: number }): T {
-	const x = tileCenter(node.x, deck.x), y = tileCenter(node.y, deck.y);
+	const radius = footprintRadius(node.kind, node.art);
+	const x = tileCenter(node.x, deck.x, node.span ? node.span.width / 2 : radius);
+	const y = tileCenter(node.y, deck.y, node.span ? node.span.height / 2 : radius);
 	return x === node.x && y === node.y ? node : { ...node, x, y };
 }
 
@@ -341,19 +357,27 @@ export function machineGrid(board: Board) {
 	return board.nodes.map(n => gridMachine(n, platformAt(board.platforms, n) ?? deck));
 }
 
-export function footprintOccupied(board: Board, target: { x: number; y: number }, except?: string) {
-	return occupiedAt(machineGrid(board), target, except);
+export function footprintOccupied(board: Board, target: { x: number; y: number }, except?: string, radius = machineRadius) {
+	return occupiedAt(machineGrid(board), target, except, radius);
 }
 
-export function occupiedAt(nodes: readonly Machine[], target: { x: number; y: number }, except?: string) {
+export function occupiedAt(nodes: readonly Machine[], target: { x: number; y: number }, except?: string, radius: number | NonNullable<Machine['span']> = machineRadius) {
+	const width = typeof radius === 'number' ? radius * 2 : radius.width;
+	const height = typeof radius === 'number' ? radius * 2 : radius.height;
 	return nodes.some(n => {
-		const distance = machineRadius + footprintRadius(n.kind, n.art);
-		return n.id !== except && Math.abs(n.x - target.x) < distance && Math.abs(n.y - target.y) < distance;
+		const span = n.span ?? squareSpan(footprintRadius(n.kind, n.art));
+		return n.id !== except && Math.abs(n.x - target.x) * 2 < span.width + width &&
+			Math.abs(n.y - target.y) * 2 < span.height + height;
 	});
 }
 
+export const squareSpan = (radius: number) => ({ width: radius * 2, height: radius * 2 });
+
 // Tile centers are measured from the deck edge, before isometric projection.
-export function tileCenter(value: number, edge = 0) {
+export function tileCenter(value: number, edge = 0, radius = machineRadius) {
+	// Even-width decks straddle an intersection. Odd-width equipment
+	// straddles a tile centre. Both have their walls on grid lines.
+	if (radius % tileSize === 0) return edge + Math.round((value - edge) / tileSize) * tileSize;
 	return edge + (Math.floor((value - edge) / tileSize) + 0.5) * tileSize;
 }
 
@@ -376,15 +400,15 @@ export function deckBounds(board: Board) {
 	return { x: 0, y: fiberMount.y - height / 2, width, height, base };
 }
 
-export function nearestOpenTile(board: Board, preferred: { x: number; y: number }) {
+export function nearestOpenTile(board: Board, preferred: { x: number; y: number }, radius = machineRadius) {
 	const { width, y, height } = deckBounds(board);
 	const nodes = machineGrid(board);
 	let nearest: { x: number; y: number } | undefined;
 	let distance = Infinity;
-	for (let x = machineRadius; x <= width - machineRadius; x += tileSize) {
-		for (let row = y + machineRadius; row <= y + height - machineRadius; row += tileSize) {
+	for (let x = radius; x <= width - radius; x += tileSize) {
+		for (let row = y + radius; row <= y + height - radius; row += tileSize) {
 			const candidateDistance = Math.hypot(x - preferred.x, row - preferred.y);
-			if (candidateDistance >= distance || occupiedAt(nodes, { x, y: row })) continue;
+			if (candidateDistance >= distance || occupiedAt(nodes, { x, y: row }, undefined, radius)) continue;
 			nearest = { x, y: row };
 			distance = candidateDistance;
 		}
@@ -567,8 +591,8 @@ export function place(b: Board, kind: Kind, x: number, y: number) {
 		id: kind + i,
 		kind,
 		label: machines[kind].name + ' ' + String(i).padStart(2, '0'),
-		x: tileCenter(x),
-		y: tileCenter(y, deckBounds(b).y),
+		x: tileCenter(x, 0, footprintRadius(kind)),
+		y: tileCenter(y, deckBounds(b).y, footprintRadius(kind)),
 		level: 1,
 	};
 	if (kind === 'replica') n.sourceId = b.nodes.find(m => m.kind === 'primary')?.id;
@@ -604,8 +628,9 @@ export function identifyInstallations(board: Board) {
 }
 export function moveMachine(node: Machine, x: number, y: number, top = 0) {
 	if (node.kind === 'client') return;
-	node.x = tileCenter(x);
-	node.y = tileCenter(y, top);
+	const radius = footprintRadius(node.kind, node.art);
+	node.x = tileCenter(x, 0, radius);
+	node.y = tileCenter(y, top, radius);
 }
 
 export function resizeMachine(node: Machine, amount: number) {

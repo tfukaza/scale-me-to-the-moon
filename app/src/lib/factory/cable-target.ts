@@ -1,5 +1,5 @@
 import type { Point } from '$lib/game/polyline';
-import { project, rimEdge } from './isometric';
+import { project, rimEdge, unproject } from './isometric';
 import { cableDirection, cableMismatch, footprintRadius, type Connection, type Machine } from './topology';
 
 export interface CablePolicy {
@@ -30,6 +30,20 @@ const [across, down] = rimEdge(1, 'right');
 /** Distance to the projected footprint, in native scene pixels. */
 function footprintDistance(node: Machine, point: Point) {
 	const center = project(node);
+	if (node.span) {
+		const p = unproject(point);
+		const halfX = node.span.width / 2, halfY = node.span.height / 2;
+		if (Math.abs(p.x - node.x) <= halfX && Math.abs(p.y - node.y) <= halfY) return 0;
+		let nearest = Infinity;
+		for (const side of ['right', 'bottom', 'left', 'top'] as const) {
+			const [from, to] = rimEdge(halfX, side, halfY);
+			const x = point.x - center.x - from.x, y = point.y - center.y - from.y;
+			const dx = to.x - from.x, dy = to.y - from.y;
+			const t = Math.max(0, Math.min(1, (x * dx + y * dy) / (dx * dx + dy * dy)));
+			nearest = Math.min(nearest, Math.hypot(x - t * dx, y - t * dy));
+		}
+		return nearest;
+	}
 	const x = Math.abs(point.x - center.x), y = Math.abs(point.y - center.y);
 	const radius = footprintRadius(node.kind, node.art);
 	const width = across.x * radius, height = down.y * radius;

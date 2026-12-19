@@ -10,6 +10,7 @@ const campaigns = {
 
  'agent-platform':['celery','rabbitmq'],
  'knowledge-assistant':['elasticsearch','nodejs'],
+ 'returns-desk':['parcel','celery'],
  'llm-serving':['node-server','rabbitmq'],
 	'growing-pains': ['pod','postgresql'],
 	'overnight-farm': ['ffmpeg','node-server'],
@@ -81,4 +82,32 @@ export function scenarioArt({ type, id }: Scenario) {
 export function scenarioMachine({ type, id }: Scenario) {
 	if (type !== 'Tutorial') return campaign(id)[1];
 	return Object.hasOwn(tutorials, id) ? tutorials[id as keyof typeof tutorials] : 'nodejs';
+}
+
+// One thumbnail per campaign stage, chosen from the machinery it teaches.
+const stages = {
+	'blueprint-depot': 'search',
+	'launch-crews': 'mongodb',
+	'museum-tickets': 'redis',
+	'launch-replays': 'ffmpeg',
+	'launch-uplink': 'acknowledgement',
+	'review-room': 'blender',
+	'two-launch-sites': 'junction',
+	'fifth-disk': 'cassandra',
+	'assembly-shift': 'pod',
+	'launch-control': 'node-cloud',
+	'recovery-line': 'recovery',
+	'launch-archive': 's3',
+	'launch-screenings': 'film',
+	'mission-relay': 'cloudflare',
+	'nozzle-reservations': 'parcel',
+	'control-room': 'celery',
+	'flight-computer': 'node-server',
+	'fleet-contract': 'ledger',
+	moonshot: 'waves',
+	'sky-prints': 'frames',
+} as const satisfies Record<string, Exhibit>;
+
+export function stageArt(id: string): Exhibit {
+	return Object.hasOwn(stages, id) ? stages[id as keyof typeof stages] : 'workshop-cap';
 }

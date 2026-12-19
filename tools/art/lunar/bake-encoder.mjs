@@ -21,10 +21,12 @@ try {
 		body: 3,
 		transport: 13,
 		shoe: 12,
+		transfer: 13,
+		locker: 6,
 		lip: 1,
 		out: 6,
 		cap: 4,
-		ports: 16,
+		ports: 24,
 		drawer: 8,
 	})) {
 		const row = (frames[id] = []);
@@ -64,6 +66,8 @@ function loaded(layer, [dx, dy], sx) {
 	}
 	return copy;
 }
+assert.deepEqual(frames.mounts.feed[0], frames.mounts.input.at(-1), 'Transfer misses the last stop');
+assert(layers.transfer[0].data.equals(layers.shoe.at(-1).data), 'Transfer changes the carriage');
 for (const sx of [0, 132]) {
 	for (const [i, shoe] of layers.shoe.entries()) {
 		const load = loaded(shoe, frames.mounts.input[i], sx);

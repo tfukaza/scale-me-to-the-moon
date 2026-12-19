@@ -66,3 +66,51 @@ export function fittingFrame(index, axisZ, reverse) {
 		6,
 	).data;
 }
+
+// Indexed at the roller plane. Two shutters retract under the casting,
+// then the moving shoe grips the tray between its front and rear jaws.
+export function hoist({ box, post }, pose) {
+	const ink = 0x101922;
+	if (pose <= 6) {
+		const gap = pose * 1.5;
+		box(0, 0, -1, 20, 20, 0.9, ink);
+		for (const side of [-1, 1]) {
+			const edge = side * 9.5;
+			box(0, edge, -0.1, 20, 1, 0.8, steel);
+			box(edge, 0, -0.1, 1, 18, 0.8, nickel);
+			if (gap < 9) {
+				const span = 9 - gap;
+				box(side * (gap + span / 2), 0, 0, span, 17, 0.7, graphite);
+				box(side * (gap + 0.65), 0, 0.7, 1.1, 15, 0.6, steel);
+			}
+			// The near wall can hide a rear fiber plug. An illuminated
+			// keeper rises on the far guide as the hatch unlocks.
+			const lift = Math.min(2, pose);
+			box(side * 5.6, -11, 0.7, 8, 3.5, 2.4 + lift, graphite);
+			box(side * 5.6, -11, 3.1 + lift, 7, 3.2, 1.6, live);
+		}
+		return;
+	}
+	const front = pose >= 10;
+	const jaw = pose - (front ? 10 : 7);
+	const v = (front ? 1 : -1) * (10.5 - 0.7 * jaw);
+	if (!front) {
+		box(0, 0, -2.3, 17, 17, 1.6, ink);
+		box(0, 0, -0.7, 17, 17, 0.7, steel);
+	}
+	box(0, v, -1, 15, 2, 2.8, graphite);
+	for (const side of [-1, 1]) {
+		box(side * 5, v, 1.8, 4.6, 2.5, 1.5 + jaw, 0xd59954);
+		post(side * 5, v, 3.3 + jaw, 1.1, 0.6, nickel);
+	}
+	box(0, v, 1.8, 4, 2, 1, jaw === 2 ? live : steel);
+}
+
+export function hoistFrame(pose, axisZ, reverse) {
+	return releaseFrame((m, first, move, scene) => {
+		const start = first();
+		hoist(atAxis(m, axisZ), pose);
+		for (let i = start; i < scene.children.length; i++)
+			scene.children[i].renderOrder = reverse ? scene.children.length - i : i;
+	}, 36, 36, 18, 18, 6).data;
+}

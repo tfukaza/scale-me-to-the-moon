@@ -141,13 +141,14 @@
 	a,
 	select {
 		border: 2px solid var(--lunar-edge);
-		background: var(--lunar-raised);
+		background-color: var(--lunar-raised);
 		color: var(--lunar-light);
 		padding: 9px 11px;
 		cursor: pointer;
 		text-decoration: none;
 		font: var(--game-label);
 	}
+	select { padding-inline-end: var(--ui-select-arrow); }
 	main :global(.chosen) {
 		border-color: var(--lunar-sand);
 		color: var(--lunar-sand);

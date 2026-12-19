@@ -6,7 +6,7 @@ An embedded SQLite file lives with Node.js. PostgreSQL sits across the fiber. Ke
 
 ## Extra shift · The second host
 
-Run the very same two orders. Both machines start with the fins kit. Node.js A handles the evening save and Node.js B fills the morning tray. Will the crew get fins or a nozzle? Compare the save receipt with the delivery. Both operations still have 70 ms each. The lease cap has lifted.
+Run the very same two orders. Both machines start with the fins kit. The load balancer sends the evening save to Node.js and the morning tray to Node.js 2. Will the crew get fins or a nozzle? Compare the save receipt with the delivery. Both operations still have 70 ms each. The lease cap has lifted.
 
 Try restoring the rental alone. Which file does each host actually open? Both crews need a route to the updated record. Change the storage policy at either Node.js host. The policy applies to both hosts. Each host can use its own SQLite file, or both can reach one PostgreSQL row. The receipt locates the save. Look for the same part at pickup.
 

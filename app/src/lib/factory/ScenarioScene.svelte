@@ -9,53 +9,49 @@
 </script>
 
 <span aria-hidden="true" data-art={id}>
-	<i style:--col={cells[id][0]} style:--row={cells[id][1]}></i>
-	<i style:--col={cells[machine][0]} style:--row={cells[machine][1]}></i>
+	<!-- Clip both subjects and the sky in one coordinate space. The overscan
+	     keeps the sky behind tall cards when their descriptions wrap. -->
+	<svg class="pair" viewBox="0 0 210 630">
+		<image width="960" height="640" href="/orbital-sky.webp" />
+		{#each [cells[id], cells[machine]] as [col, row], index}
+			<svg x={index * 90} y="263" width="90" height="105" viewBox={`${col * 90} ${row * 105} 90 105`}>
+				<image width="720" height="525" href="/lunar/scenarios-large.png" />
+			</svg>
+		{/each}
+	</svg>
 </span>
 
 <style>
-	/* Each subject and host is baked once per size in lunar/bake-scenarios.mjs. */
 	span {
-		--width: calc(90 * var(--art-unit, 1px));
-		--height: calc(105 * var(--art-unit, 1px));
+		--pitch: var(--art-unit, 1px);
+		position: relative;
+		overflow: hidden;
+		width: calc(180 * var(--pitch));
+		min-height: calc(105 * var(--pitch));
 		display: flex;
 		align-self: stretch;
 		align-items: center;
-		justify-content: center;
-		background: var(--orbital-scene);
-		image-rendering: pixelated;
+		background: var(--lunar-inset);
 	}
-	i {
-		flex: none;
-		width: var(--width);
-		height: var(--height);
-		overflow: hidden;
-	}
-	/* Translate the complete atlas by whole cells. Cropping with fractional
-	   CSS background offsets can steal a physical pixel from one edge. */
-	i::before {
-		content: '';
+	.pair {
+		position: absolute;
 		display: block;
-		width: calc(8 * var(--width));
-		height: calc(5 * var(--height));
-		background: url('/lunar/scenarios-large.png') 0 0 / 100% 100% no-repeat;
-		transform: translate(calc(-1 * var(--col) * var(--width)), calc(-1 * var(--row) * var(--height)));
+		width: calc(210 * var(--pitch));
+		height: calc(630 * var(--pitch));
 	}
+	image { image-rendering: pixelated; }
 	@media (max-width: 680px), (min-height: 1240px) {
 		span {
-			--width: calc(48 * var(--art-unit, 1px));
-			--height: calc(56 * var(--art-unit, 1px));
+			--pixel: var(--physical-pixel, 1px);
+			--pitch: max(var(--pixel), round(nearest, var(--art-unit, 1px) / 2, var(--pixel)));
 		}
-		i::before { background-image: url('/lunar/scenarios.png'); }
 	}
 	@media (max-width: 680px) {
-		span { flex-direction: column; }
-	}
-	@media (max-width: 360px) {
 		span {
-			--width: calc(36 * var(--art-unit, 1px));
-			--height: calc(42 * var(--art-unit, 1px));
+			width: calc(90 * var(--pitch));
+			min-height: calc(210 * var(--pitch));
 		}
-		i::before { background-image: url('/lunar/scenarios-small.png'); }
+		.pair svg { transform: translateY(-53px); }
+		.pair svg:last-child { transform: translate(-90px, 52px); }
 	}
 </style>

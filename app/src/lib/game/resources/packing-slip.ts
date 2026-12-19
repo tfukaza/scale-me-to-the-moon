@@ -1,3 +1,5 @@
+import { missedDeadline } from './deadline';
+
 /** The customer's requested order, independent of where each record was obtained.
  * Each position represents a requested key. Unexpected rows never fill a missing slot. */
 export type Supply = 'primary' | 'secondary' | 'cache';
@@ -29,12 +31,13 @@ export function packPage(
 	});
 	const extras: number[] = [];
 	for (const [id, n] of remaining) for (let i = 0; i < n; i++) extras.push(id);
+	const late = missedDeadline(latency, deadline);
 	return {
 		bays,
 		extras,
 		matched,
 		complete: requested.length === received.length && requested.every((v, i) => v === received[i]),
-		late: latency > deadline,
-		lateByMs: latency > deadline ? latency - deadline : undefined,
+		late,
+		lateByMs: late ? latency - deadline : undefined,
 	};
 }

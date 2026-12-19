@@ -1,10 +1,11 @@
+import { installedLanes, processingRoof, type ServiceLane } from './service-lanes';
 import { ModuleHost } from '../../game/resources/module-host';
 import { inspectOrder, requestSlip, type Piece, type RequestSlip } from '../../game/resources/order';
 import { pairBy } from '../../game/resources/package-store';
 import { messageHopMs as hop } from '../../game/traffic';
 import { deck, fit, socket, type Port } from './fitting';
 import { Trial, type Goal } from './records-core';
-import type { Mark, OrderCard, Receipt, Socket } from './types';
+import type { Application, Mark, OrderCard, Receipt, Socket } from './types';
 import { names } from './packages';
 import { restoreAccess } from './access-layout';
 
@@ -45,9 +46,9 @@ const route = (subject: Subject) =>
 		1,
 		subject,
 		subject,
-		'Fit a Router and wire one or both hosts. It alternates between live hosts, even if a host lacks the right module.',
-		['A', 'a'],
-		['B', 'b'],
+		'Wire the load balancer to one or both Node.js platforms. It alternates between live platforms, even if one lacks the right module.',
+		['Node.js', 'a'],
+		['Node.js 2', 'b'],
 		['Both', 'both'],
 		['Empty', 'empty'],
 		['Disconnected', 'unwired'],
@@ -64,27 +65,15 @@ const slot = (host: Host, index: number) =>
 	);
 export const platforms = deck(
 	['client', 'Crews'],
-	['app', 'NGINX router'],
-	['app', 'Node.js A'],
-	['app', 'Node.js B'],
+	['app', 'Load balancer', 'nginx'],
+	['app', 'Node.js', 'nodejs'],
+	['app', 'Node.js 2', 'nodejs'],
 );
-function mount(port: Port<Wiring>, input: 'blueprint' | 'package' | 'cpu'): Port<Wiring> {
-	return {
-		...port,
-		module: {
-			input,
-			outputs: input === 'cpu' ? undefined : engines,
-			parts: port.options,
-			sprites: input === 'cpu' ? [0, 1, 5] : [1, 2, 4, 0, 3],
-		},
-	};
-}
 const engines = [2, 3] as const;
-const inputs = [mount(route('Blueprint'), 'blueprint'), mount(route('Package'), 'package')];
-const workers = engines.flatMap((pad) => bays[pad].map((_, index) => mount(slot(pad, index), 'cpu')));
-const outputs = engines.flatMap((pad, host) =>
+const inputs = [route('Blueprint'), route('Package')].map(port => ({ ...port, destinations: engines }));
+const workers = engines.flatMap((pad) => bays[pad].map((_, index) => slot(pad, index)));
+const outputs = engines.flatMap((pad) =>
 	bays[pad].map((bay, cpu): Port<Wiring> => {
-		const first = inputs.length + host * bays[pad].length;
 		const peer = 1 - cpu;
 		return {
 			...pin(
@@ -96,7 +85,6 @@ const outputs = engines.flatMap((pad, host) =>
 				['CPU ' + (peer + 1), peer],
 				['Disconnected', 'open'],
 			),
-			patch: { from: first + cpu, to: first + peer },
 			legacyPin: 0,
 		};
 	}),
@@ -138,7 +126,7 @@ export function modulePins(sockets: readonly Socket[], pins: readonly number[]):
 }
 
 const same = (a: Reference, b: Reference) => a.key === b.key && a.part === b.part;
-const hostName = (pad: Host) => (pad === 2 ? 'A' : 'B');
+const hostName = (pad: Host) => (pad === 2 ? 'Node.js' : 'Node.js 2');
 function read(order: Visit) {
 	if (order.subject === 'Blueprint') {
 		return requestSlip(
@@ -161,7 +149,7 @@ interface OutputTray {
 	 * accidentally include a row the Filter did not select. */
 	blueprints?: ModuleCard['rows'];
 }
-function filter(card: ModuleCard, stamp: Piece): OutputTray {
+function filter(card: Application<ModuleCard>, stamp: Piece): OutputTray {
 	const blueprints = card.rows.filter((row) => row.refs.some((ref) => same(ref, stamp)));
 	const candidates = card.rows.map((row) => row.id);
 	return {
@@ -183,7 +171,7 @@ function filter(card: ModuleCard, stamp: Piece): OutputTray {
 	};
 }
 
-function assemble(card: ModuleCard, rows: ModuleCard['rows']): OutputTray {
+function assemble(card: Application<ModuleCard>, rows: ModuleCard['rows']): OutputTray {
 	const ids = rows.map((row) => row.id);
 	const refs = rows.flatMap((row) => row.refs);
 	const actual = pairBy(
@@ -234,7 +222,7 @@ function contents(tray: OutputTray) {
 	return count + (tray.blueprints ? ' blueprint' : ' part') + (count === 1 ? '' : 's');
 }
 
-function execute(card: ModuleCard, order: Visit, link?: Handoff) {
+function execute(card: Application<ModuleCard>, order: Visit, link?: Handoff) {
 	if (link) return assemble(card, link.blueprints);
 	if (order.subject === 'Blueprint') return filter(card, order.stamp);
 	const row = card.rows.find((row) => row.id.key === order.key);
@@ -243,10 +231,15 @@ function execute(card: ModuleCard, order: Visit, link?: Handoff) {
 
 /** NGINX dispatches only once. The selected host follows the physical
  * outputs and shares the same CPU lanes for local and external arrivals. */
-function install(t: Trial, card: ModuleCard, wiring: Wiring, pad: Host) {
+function install(t: Trial, card: Application<ModuleCard>, wiring: Wiring, pad: Host) {
 	const width = bays[pad].length;
+	const lane = (bay: Bay): ServiceLane => {
+		const output = wiring[`${bay}Out`] ?? 'reply';
+		return { tool: wiring[bay], output: typeof output === 'number' ? 'peer' : output };
+	};
+	const roof = processingRoof([lane(bays[pad][0]), lane(bays[pad][1])]);
 	const host = new ModuleHost(
-		bays[pad].map((bay) => (wiring[bay] === 'empty' ? undefined : wiring[bay])),
+		roof.slots,
 		card.outages.filter((e) => e.pad === pad),
 		pad === 2 ? wiring.aFloors : wiring.bFloors,
 	);
@@ -316,9 +309,9 @@ function install(t: Trial, card: ModuleCard, wiring: Wiring, pad: Host) {
 			t.at(finish, () => {
 				if (interrupted) return send(worker + ' · interrupted');
 				const bay = cpu % width;
-				const out = wiring[`${bays[pad][bay]}Out`] ?? 'reply';
 				const waited = (link?.waited ?? 0) + start - arrival;
 				const result = execute(card, order, link);
+				const out = roof.forward(bay, result.actual.length > 0);
 				if (out === 'reply') return send(worker, result, waited);
 				const output = inspectOrder(result.actual, result.actual).order;
 				if (out === 'open') return refuse(worker + ' · Output disconnected', output);
@@ -331,10 +324,10 @@ function install(t: Trial, card: ModuleCard, wiring: Wiring, pad: Host) {
 		}
 		process();
 	}
-	return { size: host.size, down: (at: number) => host.down(at), serve };
+	return { roof, size: host.size, down: (at: number) => host.down(at), serve };
 }
 
-export function runModules(card: ModuleCard, pins: readonly number[], seed: number): Receipt {
+export function runModules(card: Application<ModuleCard>, pins: readonly number[], seed: number): Receipt {
 	const t = new Trial(seed);
 	const wiring = fit<Wiring>(
 		{ Blueprint: 'a', Package: 'a', a1: 'empty', a2: 'empty', b1: 'empty', b2: 'empty', aFloors: 1, bFloors: 1 },
@@ -417,7 +410,8 @@ export function runModules(card: ModuleCard, pins: readonly number[], seed: numb
 		if (first) receipt.checks[i].focus = receipt.marks.indexOf(first);
 	}
 	receipt.fitted = [{}, {}, ...engines.map((pad) => ({ tier: hosts[pad].size, offline: !hosts[pad].size }))];
+	receipt.installedPrograms = engines.map(pad => installedLanes(receipt, pad, hosts[pad].roof));
 	if (review)
-		receipt.review = { box: review, note: 'A · ' + hosts[2].size + ' CPU · B · ' + hosts[3].size + ' CPU' };
+		receipt.review = { box: review, note: 'Node.js · ' + hosts[2].size + ' CPU · Node.js 2 · ' + hosts[3].size + ' CPU' };
 	return receipt;
 }

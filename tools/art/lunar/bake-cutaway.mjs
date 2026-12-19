@@ -167,15 +167,15 @@ export async function cutawaySheets(page, dim, fixedStock, checkHead) {
 	return { sheets, motion };
 }
 
-async function supportSheet(page, dim) {
-	const sheet = new PNG({ width: 512, height: 512 });
-	for (const front of [false, true]) {
-		const y = front ? 256 : 0;
+export async function supportSheet(page, dim) {
+	const sheet = new PNG({ width: 512, height: 1024 });
+	for (const compact of [false, true]) for (const front of [false, true]) {
+		const y = (Number(compact) * 2 + Number(front)) * 256;
 		const frame = await stableFrame(
 			page,
 			(args) => import('/pallet-support.js').then((m) => m.supportFrame(...args)),
-			[front],
-			'Node support ' + (front ? 'front' : 'rear'),
+			[front, compact],
+			'Node support ' + (compact ? 'compact ' : '') + (front ? 'front' : 'rear'),
 		);
 		PNG.bitblt(frame, sheet, 0, 0, 256, 256, 0, y);
 		dim(0, y, 256, 256, 256, y, sheet);
@@ -220,8 +220,17 @@ export async function stableFrame(page, render, args, label, checkDepth = true) 
 }
 
 async function fittingSheet(page, dim) {
-	const sheet = new PNG({ width: 72 * 16, height: 56 * 4 });
+	const sheet = new PNG({ width: 72 * 16, height: 56 * 4 + 36 });
 	for (const axisZ of [false, true]) {
+		const hoists = [];
+		for (let pose = 0; pose <= 12; pose++) {
+			const frame = await stableFrame(page,
+				(args) => import('/pallet-fittings.js').then((m) => m.hoistFrame(...args)),
+				[pose, axisZ], 'Hoist ' + pose);
+			assert.ok(!hoists.some(p => p.equals(frame.data)), 'Missing hoist stroke ' + pose);
+			hoists.push(frame.data);
+			PNG.bitblt(frame, sheet, 0, 0, 36, 36, (Number(axisZ) * 16 + pose) * 36, 56 * 4);
+		}
 		const faces = [];
 		for (let index = 0; index < 32; index++) {
 			const x = (index % 16) * 72;

@@ -30,6 +30,8 @@ export interface Pose {
 	exhaust?: Exhaust;
 	handoff?: Handoff;
 	strokeStart?: number;
+	sentAt?: number;
+	returnedAt?: number;
 	strokeFrame: number;
 	read?: boolean;
 	pods?: Map<number, PodPose>;

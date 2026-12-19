@@ -1,3 +1,5 @@
+import type { BatchJournal } from '../game/resources/batch-journal';
+import type { Trace } from './workload';
 import { LockReservations } from '../game/resources/locks';
 
 /** Simulated ms one view increment holds its video's row lock: the UPDATE and its commit. */
@@ -20,6 +22,7 @@ interface Pending {
 export class ViewCounts {
 	private readonly pending = new Map<string, Pending>();
 	private readonly rows = new LockReservations();
+	journals?: ReadonlyMap<string, BatchJournal>;
 
 	constructor(readonly allocate: () => number) {}
 
@@ -36,6 +39,7 @@ export class ViewCounts {
 		let pending = this.pending.get(log);
 		if (!pending) this.pending.set(log, pending = { count: 0, oldest: at, keys: new Set(), flushing: false });
 		if (!pending.count) pending.oldest = at;
+		this.journals?.get(log)?.append(log, at);
 		pending.count++;
 		pending.keys.add(key);
 		if (pending.flushing) return false;
@@ -45,12 +49,19 @@ export class ViewCounts {
 	/** Hands over every view `log` holds, with the time the oldest arrived and how many videos they touch. */
 	take(log: string) {
 		const pending = this.pending.get(log);
-		if (!pending) return { count: 0, oldest: 0, videos: 0 };
-		const batch = { count: pending.count, oldest: pending.oldest, videos: pending.keys.size };
+		if (!pending?.count) return;
+		const batch = { id: this.allocate(), count: pending.count, oldest: pending.oldest, videos: pending.keys.size };
+		this.journals?.get(log)?.dispatch(batch.id);
 		pending.count = 0;
 		pending.keys.clear();
 		pending.flushing = false;
 		return batch;
+	}
+
+	/** Only the destination serving a batch may advance the total. */
+	counted(t: Trace, at: number) {
+		const source = t.steps[0]?.node;
+		if (source && t.batch) this.journals?.get(source)?.commit(source, t.id, t.start, at, t.batch);
 	}
 
 	/** Views `log` holds that no batch has carried yet. */

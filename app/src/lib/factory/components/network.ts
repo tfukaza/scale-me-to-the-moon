@@ -158,6 +158,7 @@ export const servingSites = component(
 		// The sites schedule their own steps on the floor's clock: each is kept here until its moment comes.
 		const steps = new Map<number, NetworkEvent>();
 		const sites = new ServiceNetwork(emptyNetwork(), {
+			linkLoss: host.linkLoss,
 			schedule(at, event) {
 				steps.set(issued, event);
 				host.wake(at, issued++);

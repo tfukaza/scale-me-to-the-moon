@@ -39,7 +39,7 @@ const loads: Record<string, ClusterOrder[]> = {
 	'recover-data': [
 		[
 			'Find package 17',
-			'Save a capsule and solar array at 2 s. Read package 17 at 6 and 10 s. The database container restarts in its Pod at 4 s. Kubernetes replaces the Pod at 7 s. Only H1 is installed.',
+			'Save a capsule and solar array as package 17 at 2 s. Read it at 6 and 10 s. PostgreSQL restarts at 4 s. Kubernetes replaces its Pod at 7 s.',
 			disk,
 		],
 		[
@@ -72,7 +72,7 @@ function cluster(card: ClusterCard): ClusterCard {
 		shipment,
 		cargo: 'order',
 		pads: card.pads.map((pad, i) => {
-			if (assembly && i === 1) return { ...pad, name: 'Assembler' };
+			if (assembly && i === 1) return { ...pad, name: 'Assembler', equipment: 'celery' as const };
 			if (!assembly && !i) return { ...pad, name: 'Crews' };
 			return pad;
 		}),

@@ -1,8 +1,9 @@
 import { drawFiber } from './fiber-material';
-import { cableJackFacing, jackSprite, jackOrigin, cableSheet } from '../factory/ethernet-jack';
+import { cableJackFacing, jackSprite, jackOrigin, cableSheet, lightContact } from '../factory/ethernet-jack';
 import type { Point } from '../game/polyline';
 import { messageHopMs } from '../game/traffic';
 import { raisedCable } from '../factory/floor-cable';
+import { cablePulse, type LightSample } from '../factory/cable-pulse';
 import { project, unproject, rimPoint, floorAspectRatio } from '../factory/isometric';
 import { machineRadius, type RimPort } from '../factory/topology';
 import type { Board } from './scene';
@@ -49,7 +50,7 @@ export function wiring(b: Board, loadingBay = true) {
 }
 type Pen = CanvasRenderingContext2D;
 // A bend and a straight run have different numbers of control points.
-// Sample the actual centerline once so a parcel travels evenly through both.
+// Sample the actual centerline once so light travels evenly through both.
 export function cableSamples(curve: readonly Point[]) {
 	const samples: Point[] = [];
 	for (let i = 1; i < curve.length; i++) {
@@ -66,7 +67,7 @@ export function cableSamples(curve: readonly Point[]) {
 }
 
 // The jacket is five pixels wide. Resolve two opposing two-pixel beams
-// inside it. Follow the local normal through elbows and hanging spans.
+// inside it. Follow the local normal through elbows and straight spans.
 // These are top-left pixels. Reflect about each sample's pixel centre.
 function strands(samples: readonly Point[]) {
 	const forward: Point[] = [],
@@ -86,8 +87,7 @@ function strands(samples: readonly Point[]) {
 	return { forward, back };
 }
 
-/** A rigidly supported route has the same plugs, elbows and enamel as
- * a hanging cable. Its pulse follows the installed lane, including jogs. */
+/** A packed route moves elbows and glass together, retaining both plugs. */
 export interface FiberRun {
 	readonly mounts: Point[];
 	readonly pts: Point[];
@@ -95,6 +95,10 @@ export interface FiberRun {
 type Path = readonly Point[] | FiberRun;
 function resolved(path: Path) {
 	return 'pts' in path ? path : raisedCable(path);
+}
+
+function afterglow(elapsed: number) {
+	return elapsed > messageHopMs ? Math.max(0, 1 - (elapsed - messageHopMs) / 6) : 1;
 }
 
 /** The geometry only determines where to draw the optical core. */
@@ -105,6 +109,7 @@ export function fiber(
 	path: Path,
 	duplex = false,
 	trunk?: { path: Path; first: boolean },
+	publicEnd?: { first: boolean; strand: (plug: Point, pose: number, incoming: boolean) => LightSample[] },
 ) {
 	const { mounts: points, pts: curve } = resolved(path);
 	// The branch owns the physical plugs and cut handle. Light traverses
@@ -114,34 +119,67 @@ export function fiber(
 		? trunk.first ? [...lead, ...curve] : [...curve, ...lead.slice().reverse()]
 		: curve);
 	const branch = trunk ? cableSamples(curve) : samples;
+	const innerLead = lead?.[lead.length - 1];
+	const innerBranch = curve[trunk?.first ? 0 : curve.length - 1];
+	const span = innerLead ? Math.ceil(Math.hypot(innerLead.x - innerBranch.x, innerLead.y - innerBranch.y)) : 0;
+	const seam = trunk?.first ? samples.length - branch.length - span : branch.length;
 	const pair = duplex ? strands(samples) : undefined;
+	// Assemble the two directions once per pose. The floor pass and
+	// the raised glass pass sample the same head, tail and interruption.
+	const lanes: LightSample[][] = [];
+	let pose = 0;
+	function strand(reply: boolean) {
+		const base = pair ? (reply ? pair.back : pair.forward) : samples;
+		if (!publicEnd) return base;
+		const index = 2 * pose + Number(reply);
+		if (lanes[index]) return lanes[index];
+		const { first } = publicEnd;
+		const extra = publicEnd.strand(base[first ? 0 : base.length - 1], pose, first !== reply);
+		return lanes[index] = first ? extra.reverse().concat(base) : base.concat(extra);
+	}
 	const middle = Math.floor(samples.length / 2);
 	const tips = [middle - 11, middle + 11];
+	const facingStart = cableJackFacing(points, false), facingEnd = cableJackFacing(points, true);
+	function contact(ctx: Pen, end: boolean, color: string, alpha: number) {
+		lightContact(ctx, end ? facingEnd : facingStart, points[end ? points.length - 1 : 0], color, alpha);
+	}
 	function plug(end: boolean, ctx = c, frontOnly = false) {
 		const p = points[end ? points.length - 1 : 0];
-		const facing = cableJackFacing(points, end);
+		const facing = end ? facingEnd : facingStart;
 		if (frontOnly && facing !== 'right' && facing !== 'bottom') return;
 		ctx.drawImage(images[jackSprite(facing, false)], p.x - jackOrigin.x, p.y - jackOrigin.y);
+		return true;
 	}
-	function install(ctx = c, color = jacket) {
-		drawFiber(ctx, images[cableSheet], points, color, 'pts' in path);
+	function install(ctx = c, color = jacket, profile: 'fiber' | 'fabric' = 'fiber', focus?: 'ready' | 'cut') {
+		drawFiber(ctx, images[cableSheet], points, color, profile, focus);
 		plug(false, ctx);
 		plug(true, ctx);
 	}
 	return {
+		setPose(value: number) { pose = value; },
+		/** Position through the hardware covered by the panel housing. */
+		panelDistance(elapsed: number, reverse: boolean) {
+			if (!trunk) return Infinity;
+			const length = strand(reverse).length;
+			const front = Math.min(length - 1, Math.round(elapsed * length / messageHopMs));
+			const index = reverse ? length - 1 - front : front;
+			const origin = publicEnd?.first ? length - samples.length : 0;
+			return Math.abs(index - origin - seam - span / 2) / (span / 2 + 13);
+		},
 		midpoint: samples[middle],
 		branch,
 		// Wide platforms cover the rear jacks, but a jack on the apron
 		// belongs in front of the base, like the plug on a rackmount.
-		frontPlug(ctx: Pen, end: boolean) {
-			plug(end, ctx, true);
+		frontPlug(ctx: Pen, end: boolean, color?: string, elapsed = 0) {
+			if (plug(end, ctx, true) && color && elapsed >= messageHopMs)
+				contact(ctx, end, color, afterglow(elapsed));
 		},
 		install,
 		/** A broken jacket exposes its sending tip. If power failed in
 		 * transit on intact glass, use the last position of that pulse. */
 		impact(reverse: boolean, progress?: number) {
 			if (progress === undefined) return samples[samples.length >= 32 ? tips[Number(reverse)] : middle];
-			const lane = pair ? (reverse ? pair.back : pair.forward) : samples;
+			const lane = strand(reverse);
 			const head = Math.min(lane.length - 1, Math.max(0, Math.round(progress * lane.length)));
 			return lane[reverse ? lane.length - 1 - head : head];
 		},
@@ -150,14 +188,14 @@ export function fiber(
 		switchable() {
 			const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
 			const x = Math.min(...xs) - 32, y = Math.min(...ys) - 32;
-			function layer(broken: boolean) {
+			function layer(broken: boolean, focus?: 'ready' | 'cut') {
 				const plane = document.createElement('canvas');
 				plane.width = Math.max(...xs) - x + 32;
 				plane.height = Math.max(...ys) - y + 32;
 				const pen = plane.getContext('2d')!;
 				pen.imageSmoothingEnabled = false;
 				pen.translate(-x, -y);
-				install(pen, broken ? '#dc5e52' : jacket);
+				install(pen, broken ? '#dc5e52' : jacket, 'fiber', focus);
 				if (broken && samples.length >= 32) {
 					// Remove a short sleeve along the same curve used by the pulses.
 					for (let i = middle - 5; i <= middle + 5; i++)
@@ -175,63 +213,35 @@ export function fiber(
 				return plane;
 			}
 			const intact = layer(false), severed = layer(true);
-			return (ctx: Pen, cut: boolean) => ctx.drawImage(cut ? severed : intact, x, y);
+			let focusedCut: HTMLCanvasElement | undefined;
+			return (ctx: Pen, cut: boolean, focused = false) => {
+				if (!focused) ctx.drawImage(cut ? severed : intact, x, y);
+				else if (cut) ctx.drawImage(focusedCut ??= layer(true, 'cut'), x, y);
+				else install(ctx, jacket, 'fiber', 'ready');
+			};
 		},
 		pulse(
 			ctx: Pen,
 			elapsed: number,
 			reply = false,
-			color = reply ? '#7ecbff' : '#6bffd5',
+			color = reply ? '#7ecbff' : '#fff5dc',
 			trailFraction = 0,
 			replyTail?: string,
+			following = false,
+			raised = false,
 		) {
 			if (elapsed < 0 || elapsed > messageHopMs + 6) return;
-			const front = Math.min(samples.length - 1, Math.round((elapsed / messageHopMs) * samples.length));
-			const alpha = elapsed > messageHopMs ? 1 - (elapsed - messageHopMs) / 6 : 1;
-			if (pair) {
-				const lane = reply ? pair.back : pair.forward;
-				// In a burst, repeated white tips or full-width afterglows
-				// wash out the opposing signal. Keep the colour to the tip.
-				const tail = elapsed >= messageHopMs ? Math.round(front * Math.min(1, trailFraction)) : 0;
-				ctx.fillStyle = color;
-				for (let i = tail; i > 16; i -= 2) {
-					const p = lane[reply ? lane.length - 1 - front + i : front - i];
-					ctx.globalAlpha = alpha * (0.04 + 0.15 * (1 - i / tail));
-					ctx.fillRect(p.x, p.y, 2, 2);
-				}
-				for (let i = Math.min(front, 16); i >= 0; i--) {
-					const p = lane[reply ? lane.length - 1 - front + i : front - i];
-					if (replyTail) ctx.fillStyle = i < 6 ? color : replyTail;
-					ctx.globalAlpha = alpha * (1 - i / 17);
-					ctx.fillRect(p.x, p.y, 2, 2);
-				}
-				ctx.globalAlpha = 1;
-				return;
-			}
-			// A compressed hop may fit between frames. Leave a dim trace back from the receiving
-			// socket on the same optical core, without extending the flight or moving its tip.
-			if (elapsed >= messageHopMs && trailFraction > 0 && alpha > 0) {
-				const tail = Math.round(front * Math.min(1, trailFraction));
-				ctx.fillStyle = replyTail ?? color;
-				for (let i = 25; i <= tail; i += 2) {
-					const p = samples[reply ? i : front - i];
-					ctx.globalAlpha = alpha * (0.07 + 0.32 * (1 - i / tail));
-					ctx.fillRect(p.x - 1, p.y - 1, 3, 3);
-				}
-			}
-			for (let i = Math.min(front, 24); i >= 0; i--) {
-				const p = samples[reply ? samples.length - 1 - front + i : front - i];
-				// Keep the fault at the head and the simultaneous reply
-				// visible behind it without delaying either arrival.
-				ctx.fillStyle = replyTail && i >= 10 ? replyTail : color;
-				ctx.globalAlpha = (1 - i / 25) * alpha;
-				ctx.fillRect(p.x - 2, p.y - 2, 5, 5);
-				if (i < 7) {
-					ctx.fillStyle = '#fffce6';
-					ctx.fillRect(p.x - 1, p.y - 1, 3, 3);
-				}
-			}
-			ctx.globalAlpha = 1;
+			const lane = strand(reply);
+			const front = Math.min(lane.length - 1, Math.round((elapsed / messageHopMs) * lane.length));
+			const alpha = afterglow(elapsed);
+			// The orbital glass and the hidden side of a split run have
+			// their own receiving end beyond this physical branch.
+			if (!raised && elapsed >= messageHopMs && publicEnd?.first !== reply && trunk?.first !== reply)
+				contact(ctx, !reply, color, alpha);
+			// Following a request enlarges the beam on its own strand. Both
+			// views keep the head at the exact sample used for a broken lead.
+			const size = raised ? 'orbital' : following ? 'follow' : pair ? 'duplex' : 'single';
+			cablePulse(ctx, lane, front, reply, color, size, alpha, elapsed >= messageHopMs ? trailFraction : 0, replyTail);
 		},
 	};
 }

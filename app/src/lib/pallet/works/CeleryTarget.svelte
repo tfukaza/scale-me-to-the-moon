@@ -7,6 +7,8 @@
 	import { groundOffset, type Foundation, type WorkshopCamera } from './workshop-camera';
 	import SpriteTarget from './SpriteTarget.svelte';
 	import type { Playback } from './playback';
+	import { jobArt, jobFrame } from './job-cargo';
+	import { jobLoad, onPress } from './job-load';
 
 	let { camera, base, left, top, images, play, now, reduced }: {
 		camera: WorkshopCamera;
@@ -23,7 +25,7 @@
 	const press = $derived(registerCelery(camera, base));
 	const station = $derived(play.stations[base.pad]);
 	function jobAt(time: number) {
-		const mark = station.worker ? station.worker.active : station.work?.mark;
+		const mark = station.worker ? onPress(station.worker, play.jobFocus, play.jobMark) : station.work?.mark;
 		return mark && mark.at <= time ? mark : undefined;
 	}
 	const job = $derived(jobAt(now));
@@ -35,6 +37,7 @@
 		return [x, y, w, h, dx, dy + groundOffset];
 	});
 	const carton = $derived(cartons[Number((job?.version ?? 1) >= 2)]);
+	const load = $derived(jobLoad(play.jobs, job, play.payloads));
 </script>
 
 {#if base.tiles === 4}
@@ -43,6 +46,10 @@
 	<SpriteTarget {camera} {left} {top} art={images.foundation} frame={foundationPlate} {at} />
 {/if}
 <SpriteTarget {camera} {left} {top} art={images[dispatchArt]} frame={pose.frame} at={press.pivot} />
-{#if pose.seat}
+{#if pose.seat && load}
+	{@const frame = jobFrame(load)}
+	<SpriteTarget {camera} {left} {top} art={images[jobArt]}
+		frame={[frame[0], frame[1], frame[2], frame[3], frame[4], frame[5] + groundOffset]} at={pose.seat} />
+{:else if pose.seat}
 	<SpriteTarget {camera} {left} {top} art={images[cargoArt]} frame={carton} at={pose.seat} />
 {/if}

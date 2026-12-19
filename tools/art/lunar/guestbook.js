@@ -184,13 +184,45 @@ export function nodeLoop(m, phase, tier = 1, { idle = 0, shake = 0 } = {}) {
 }
 const greenSteel = 0x3b6556;
 
+const blue = 0x4193bf, pale = 0x93ddf1, marine = 0x265875;
+
+export function sqliteQuill({ profile, tube }, z, y, tilt, gap = 0) {
+	// Split vanes and a curved central spine cut from enamelled sheet.
+	const feather = new T.Shape();
+	feather.moveTo(0, 0);
+	feather.bezierCurveTo(2, 18, 3, 28, 27, 35);
+	feather.quadraticCurveTo(26, 29, 23, 24);
+	feather.lineTo(18, 21);
+	feather.lineTo(22, 22);
+	feather.lineTo(18, 15);
+	feather.lineTo(13, 13);
+	feather.lineTo(16, 13);
+	feather.quadraticCurveTo(12, 7, 4, 6);
+	feather.closePath();
+	// Hinge both vanes and the rib about the nib, keeping it on the page.
+	const axis = new T.Vector3(1, 0, 0);
+	profile(feather, 0, z, y, 2, marine, true).rotateOnWorldAxis(axis, tilt);
+	profile(feather, 2 + gap, z, y, 1.1, pale, true).rotateOnWorldAxis(axis, tilt);
+	tube(
+		[
+			[0, 0],
+			[5, 10],
+			[12, 20],
+			[25, 33],
+		].map(([u, v]) => {
+			const p = new T.Vector3(3.3 + gap, v, -u).applyAxisAngle(axis, tilt);
+			return [p.x, z + p.z, y + p.y];
+		}),
+		0.82,
+		blue,
+	);
+
+}
+
 // SQLite is a removable writing desk. All of its geometry is local to
 // the cartridge. A single attachment point works for every host height.
 export function sqlite(m, phase, read, { idle = 0, shake = 0 } = {}) {
-	const { block, post, shaft, profile, tube, box, strut } = m;
-	const blue = 0x4193bf,
-		pale = 0x93ddf1,
-		marine = 0x265875;
+	const { block, post, shaft, tube, box, strut } = m;
 	const t = phase / 12,
 		contact = ease(t * 5) - ease((t - 0.8) * 5);
 	const advance = ease((t - 0.15) / 0.65);
@@ -244,37 +276,7 @@ export function sqlite(m, phase, read, { idle = 0, shake = 0 } = {}) {
 	for (const i of [-1, 1]) block(-6, z + 2 * i, y - 2, 3.4, 1, 3, blue);
 	strut([-6, z, y], [1, z, y], 0.85, pewter);
 	shaft(-5, 0, 23, 1, 24, iron);
-	// Split vanes and a curved central spine cut from enamelled sheet.
-	const feather = new T.Shape();
-	feather.moveTo(0, 0);
-	feather.bezierCurveTo(2, 18, 3, 28, 27, 35);
-	feather.quadraticCurveTo(26, 29, 23, 24);
-	feather.lineTo(18, 21);
-	feather.lineTo(22, 22);
-	feather.lineTo(18, 15);
-	feather.lineTo(13, 13);
-	feather.lineTo(16, 13);
-	feather.quadraticCurveTo(12, 7, 4, 6);
-	feather.closePath();
-	// Hinge both vanes and the rib about the nib, keeping it on the page.
-	const tilt = (0.45 - 0.86 * sweep) * contact;
-	const axis = new T.Vector3(1, 0, 0);
-	profile(feather, 0, z, y, 2, marine, true).rotateOnWorldAxis(axis, tilt);
-	profile(feather, 2, z, y, 1.1, pale, true).rotateOnWorldAxis(axis, tilt);
-	tube(
-		[
-			[0, 0],
-			[5, 10],
-			[12, 20],
-			[25, 33],
-		].map(([u, v]) => {
-			const p = new T.Vector3(3.3, v, -u).applyAxisAngle(axis, tilt);
-			return [p.x, z + p.z, y + p.y];
-		}),
-		0.82,
-		blue,
-	);
-
+	sqliteQuill(m, z, y, (0.45 - 0.86 * sweep) * contact);
 	post(1, z, y, 1.45, 4, marine);
 	if (phase) box(1, z, 22.8, 9, 0.9, 0.4, lamp(read ? ice : mint));
 }

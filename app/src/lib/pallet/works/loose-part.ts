@@ -1,9 +1,22 @@
 import { stamp } from '../cargo';
+import type { Piece } from '../../game/resources/order';
+import { gridLoad, kitFrame } from './grid-cargo';
+import { groundOffset } from './workshop-camera';
 import { frames, tankBands } from './parts.json';
 
 const tank = 4;
 const bands = frames[tank].map(([, , w, h, x, y]) => [0, 0, w, h, x, y]);
 let enamel: HTMLCanvasElement | undefined;
+
+/** A packaged row keeps its own pallet all the way to the customer.
+ * Loose stock uses the station's lift, including its revision markings. */
+export function stampPiece(
+	c: CanvasRenderingContext2D, parts: HTMLImageElement, cargo: HTMLImageElement,
+	x: number, y: number, item: Piece, pose: number,
+) {
+	if (item.cargo === undefined) stampPart(c, parts, x, y, item.part, pose, item.revision);
+	else gridLoad(c, cargo, kitFrame(item.cargo), x, y - groundOffset);
+}
 
 // One light mask follows the tank skin. Its transparent pixels preserve
 // the steel straps, handwheel, lift and the original soft outline.

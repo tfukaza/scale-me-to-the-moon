@@ -5,11 +5,14 @@
 	import atlas from '../vault.json';
 	import type { ReplayScale } from '../../game/pace';
 	import { dispatchFrame, dispatchPose } from './replication-floor';
+	import { registerArt, registerFrame, switchFrame } from './vault-register';
+	import type { PairedTrace } from './paired-trace';
 	import type { StationView } from './playback';
 	import SpriteTarget from './SpriteTarget.svelte';
 	import type { Foundation, WorkshopCamera } from './workshop-camera';
 
-	let { camera, base, left, top, images, station, pace, now, reduced }: {
+	let { camera, base, left, top, images, station, pace, now, reduced, paired }: {
+		paired?: PairedTrace;
 		camera: WorkshopCamera;
 		base: Foundation;
 		left: number;
@@ -22,6 +25,10 @@
 	} = $props();
 
 	const mounts = $derived(registerVault(camera, base));
+	const key = $derived.by(() => {
+		void now;
+		return paired && switchFrame(paired, station.indexOnDeck);
+	});
 	const art = $derived(images[vaultArt]);
 	const replica = $derived(station.kind === 'replica');
 	// Playback updates the station in place. Sample it at the same
@@ -38,7 +45,7 @@
 		void now;
 		return contactSlot(station.exposedShelf, active?.tray, writing, !replica || copying || active?.mark.op === 'write');
 	});
-	const fork = $derived(forkPose(slot, writing, progress, reduced, true));
+	const fork = $derived(forkPose(slot, writing, progress, reduced, true, station.batchPhase !== undefined));
 	const outgoing = $derived(dispatchPose(station.outgoing, pace.screenAt(now), pace, reduced));
 	function drawer(lane: number, t: number) {
 		const job = station.drives[lane];
@@ -54,9 +61,7 @@
 <SpriteTarget {camera} {left} {top} {art} frame={driveFrame(slot >= 0, writing, progress, reduced)} at={mounts.pivot} />
 <!-- The alarm changes the light, leaving the front strut in place. -->
 <SpriteTarget {camera} {left} {top} {art} frame={atlas.attachments[11]} at={mounts.pivot} />
-{#if station.drives.length}
-	<SpriteTarget {camera} {left} {top} {art} frame={atlas.apron.frame} at={mounts.pivot} />
-{/if}
+<SpriteTarget {camera} {left} {top} {art} frame={atlas.register[0]} at={mounts.pivot} />
 {#if replica}
 	<SpriteTarget {camera} {left} {top} {art} frame={atlas.attachments[0]} at={mounts.pivot} />
 {/if}
@@ -66,6 +71,10 @@
 {/if}
 {#if station.hasOutbox}
 	<SpriteTarget {camera} {left} {top} {art} frame={dispatchFrame(outgoing)} at={mounts.pivot} />
+{/if}
+{#if key}
+	<SpriteTarget {camera} {left} {top} art={images[registerArt]} frame={key} at={mounts.pivot} />
+	<SpriteTarget {camera} {left} {top} art={images[registerArt]} frame={registerFrame} at={mounts.pivot} />
 {/if}
 {#each mounts.drawers as at, i}
 	{#if station.drives.length > i + 1}

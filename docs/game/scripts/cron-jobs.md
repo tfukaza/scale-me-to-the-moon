@@ -61,9 +61,4 @@ The [source](../../../app/src/lib/game/resources/cron.ts) can copy any existing 
 
 The browser review found three ambiguous explanations. A stamp appeared to carry a specific revision, a missing row did not say when it eventually arrived, and an over-budget run pointed to the first useful job. The replay now distinguishes stamps, publications and crew deliveries. The final review can look ahead from a missed pickup and report the actual later fill. A cost failure highlights a repeated batch when available. Select a time on either terminal to trace one parcel, or use the arrows to step through dispatch, publication and pickup.
 
-Reproduce from the isolated worktree with the study server on port 5197.
-
-```sh
-(cd app && npm run check && npx vitest run --maxWorkers=4)
-node tools/art/lunar/verify-cron-jobs.mjs
-```
+Run `npm run check` and `npm test` from `app/`. In the browser, replay each shift and step through dispatch, publication and pickup for a late parcel.

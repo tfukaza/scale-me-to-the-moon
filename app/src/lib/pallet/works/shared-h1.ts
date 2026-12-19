@@ -22,8 +22,8 @@ export const sharedHost: ClusterCard = {
 	promise: 'First by 8.1 s · both by 12 s · 99% of reads in 200 ms',
 	lesson: 'A faster Assembler keeps its slots even after shipping. A waiting reader needs its whole reservation before it can serve anyone. Compare the two kit times and the replies during peak demand.',
 	start: [3, 0],
-	pads: [...base.pads, { kind: 'app', name: 'Node.js' }, { kind: 'client', name: 'Crews' }],
-	links: [[0, 2], [1, 2], [2, 3], [3, 4]],
+	pads: [...base.pads, { kind: 'app', name: 'Node.js', equipment: 'nodejs' as const }, { kind: 'client', name: 'Crews' }],
+	links: [[0, 2], [1, 2], [2, 3], [2, 4]],
 	sockets: [
 		{ ...size, podGauge: { ...size.podGauge!, unitLabel: base.pads[copies.pad].name },
 			title: 'Assembler slots', help: 'Each Assembler Pod reserves this many slots on H1, even between jobs. Node.js always needs two per Pod.' },

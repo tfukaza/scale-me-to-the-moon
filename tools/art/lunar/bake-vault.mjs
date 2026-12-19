@@ -18,15 +18,15 @@ const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
 const info = { positions: [] };
 try {
 	const page = await artStudio(browser);
-	const apron = atlas.add(await stableFrame(
-		page,
-		async (args) => (await import('/pallet-vault.js')).apronFrame(...args),
-		[],
-		'Warehouse inlet',
-	));
-	apron[4] -= 24; // wider camera for the projecting intake shelf
-	const center = await page.evaluate(async () => (await import('/pallet-vault.js')).apronCenter);
-	info.apron = { frame: apron, center };
+	const shutters = [];
+	for (let step = 0; step <= 9; step++) {
+		const shutter = await stableFrame(page,
+			async (args) => (await import('/pallet-vault.js')).registerFrame(...args),
+			[step], 'Intake register ' + step);
+		assert(!shutters.some(frame => frame.data.equals(shutter.data)), 'Duplicate register step ' + step);
+		shutters.push(shutter);
+	}
+	info.register = shutters.map(frame => atlas.add(frame));
 	const drawer = async (write, step) =>
 		stableFrame(
 			page,

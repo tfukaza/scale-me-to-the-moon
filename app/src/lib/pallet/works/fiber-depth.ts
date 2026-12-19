@@ -49,7 +49,7 @@ export function crossingOrder(routes: readonly Route[], ids: readonly number[]) 
 type Pen = CanvasRenderingContext2D;
 type Paint = (ctx: Pen, broken: boolean) => void;
 
-// Read the actual opaque pixels, including the dip, clamp and exposed ends,
+// Read the actual opaque pixels, including the elbow, clamp and exposed ends,
 // once at installation. A cut through the front jacket uncovers the one
 // behind it. No readback, new canvases or path building during animation.
 export function crossingDepth(
@@ -99,8 +99,12 @@ export function crossingDepth(
 		for (let j = 0; j < size; j++) {
 			let from = -1;
 			for (let i = 0; i <= size; i++) {
-				const solid = i < size && pixels[(size * j + i) * 4 + 3] > 0 &&
-					!protectedPixel(left + i, top + j);
+				// Leave two pixels of deck around an overpass. A branch has
+				// a metal collar instead. Keep the actual cut opening clear.
+				const a = (size * j + i) * 4 + 3;
+				const rim = !broken && Math.abs(i - size / 2) < 10 && Math.abs(j - size / 2) < 10 &&
+					(pixels[a - size * 8] || pixels[a - size * 4] || pixels[a + size * 4] || pixels[a + size * 8]);
+				const solid = i < size && (pixels[a] || rim) && !protectedPixel(left + i, top + j);
 				if (solid && from < 0) from = i;
 				if (!solid && from >= 0) {
 					path.rect(left + from, top + j, i - from, 1);

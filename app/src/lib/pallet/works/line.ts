@@ -1,6 +1,6 @@
 import type { Line } from './types';
 import { Tape, configure, type LineCard } from './line-core';
-import { dispatch, fulfillment, premiere, renderFarm, receipts } from './line-cards';
+import { withServerPool, dispatch, fulfillment, premiere, renderFarm, receipts } from './line-cards';
 import { runJobs } from './line-jobs';
 import { runFeed, readingList, celebrity, growth } from './line-feed';
 import { runUpload, uploads } from './line-upload';
@@ -9,13 +9,13 @@ export type { LineCard };
 export const line: Line<LineCard> = {
 	extra: new Map([[celebrity[1], growth]]),
 	cards: [
-		dispatch,
-		...fulfillment,
+		withServerPool(dispatch),
+		...fulfillment.map(withServerPool),
 		...readingList,
 		...premiere,
 		...renderFarm,
 		...uploads,
-		...receipts,
+		...receipts.map(withServerPool),
 		...celebrity,
 	],
 	run(card, pins, seed) {

@@ -38,7 +38,7 @@ export function send(k: Kernel, cable: InstalledHop, at: number, message: (cable
 	const arrives = k.path.transport.transfer(cable, at, deadline);
 	if (arrives === null) return false;
 	k.sent?.(cable.from + '>' + cable.to);
-	k.schedule(arrives, message(cable));
+	k.schedule(arrives.due, { ...message(cable), dropped: arrives.dropped, droppedPacket: arrives.packet });
 	return true;
 }
 

@@ -70,14 +70,6 @@ The counts below are the number of winning settings out of every combination off
 - The floor samples busy runs. Uploads show changes from an observer and the last observed completion. Cluster and migration receipts sample real requests. Calendar trays show full lots from a representative hour for each day, with fractional counts in the text. Checks use the complete run. A percentage goal can clear even with some missed orders.
 - Separate reviewers played the record, worker and fleet boards, including direct phone entry, alternate designs and handoffs. The automated browser pass uses the normal controls through every goal at widths 1280 and 390. This verifies playability and feedback. A human study of enjoyment and learning is still open.
 
-With the study Vite server running on port 5197, run these from the worktree root. The browser scripts accept an alternate base URL through `YARD_URL`. Finish the type check before starting a browser pass so generated files do not reload the development page mid-game.
+From `app/`, run `npm run check` and `npm test` before starting a browser pass so generated files do not reload the development page mid-game. In the browser, compare a failed starter with a successful build, advance to the next goal and check carryover, packet playback, comparison, Undo and reload.
 
-```sh
-(cd app && npm run check && npx vitest run --maxWorkers=4)
-node tools/art/lunar/verify-junior-kits.mjs
-node tools/art/lunar/sweep-junior-kits.mjs
-node tools/art/lunar/verify-new-grad-kits.mjs
-node tools/art/lunar/verify-works.mjs
-```
-
-The [course tests](../../app/src/lib/pallet/works/__tests__/junior-course.test.ts) exercise both seeds 7143 and 4919. The [sweep](../../tools/art/lunar/sweep-junior-kits.mjs) enumerates main goals at seed 7143. It includes equivalent placements and settings that are inactive for one workload. The [browser script](../../tools/art/lunar/verify-junior-kits.mjs) exercises failed starters, compatible carryover, successful builds, packet playback, comparison, undo and reload. The example designs live under tests and supply no grading logic.
+The original study exercised both seeds 7143 and 4919. The sweep enumerated main goals at seed 7143, including equivalent placements and settings that were inactive for one workload. The example designs supplied no grading logic.

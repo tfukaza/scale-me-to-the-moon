@@ -35,3 +35,10 @@ export function stampShadow(
 ) {
 	ctx.drawImage(image, chassis ? 192 : 0, 0, 192, 128, Math.round(x) - 96, Math.round(y) - 76, 192, 128);
 }
+
+/** Two-tile mounts use the same painted contact tips one tile closer. */
+export function stampCompactShadow(ctx: CanvasRenderingContext2D, image: CanvasImageSource, x: number, y: number) {
+	const mid = Math.round(x), top = Math.round(y) - 76;
+	ctx.drawImage(image, 0, 0, 72, 128, mid - 72, top, 72, 128);
+	ctx.drawImage(image, 120, 0, 72, 128, mid, top, 72, 128);
+}

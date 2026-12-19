@@ -33,9 +33,14 @@ export interface Challenge {
 	demand: Demand;
 	targets: Targets;
 }
+/** An optional version for crews building on a shared installation.
+ * The original incident stays available as an independent board. */
+type ClusterGoal = Challenge & {
+	construction?: Pick<Challenge, 'starter'> & Partial<Pick<Challenge, 'story' | 'demand' | 'targets'>>;
+};
 export interface ClusterChapter extends Chapter {
 	type: ScenarioType;
-	goals: Challenge[];
+	goals: ClusterGoal[];
 	recap: string;
 }
 const region = (id: string): Region => ({ id, weight: 100, control: { x: 3, y: 3 }, managed: 0 });
@@ -63,7 +68,7 @@ function chapter(
 	title: string,
 	brief: string,
 	recap: string,
-	...goals: Challenge[]
+	...goals: ClusterGoal[]
 ): ClusterChapter {
 	return {
 		tier,
@@ -91,6 +96,15 @@ const both = () =>
 const rollout = () => floor([small()], [app('nodejs', { replicas: 2, rollAt: 5, nextVersion: 3 })]);
 const rush = () =>
 	floor([machine(1, 1, 1), machine(2, 3, 1, { purchase: 'on-demand', start: 'automatic' })], [app('nodejs')]);
+const masters = [{ ...batch(6, 4500), gpu: true }];
+const reels = [1, 6, 11, 16].map((at) => batch(1, 2000, at));
+const reclaim: NonNullable<Demand['faults']> = [{ kind: 'spot', target: 'West', at: 5, until: 8 }];
+const cut: NonNullable<Demand['faults']> = [{ at: 5, until: 12, kind: 'fiber', target: 'West' }];
+const outage: NonNullable<Demand['faults']> = [
+	{ at: 5, until: 8, kind: 'fiber', target: 'West' },
+	{ at: 10, until: 15, kind: 'region', target: 'West' },
+];
+const brokenLink: NonNullable<Demand['faults']> = [{ at: 8, until: 9, kind: 'link', target: 'West>East' }];
 export const clusterChapters: ClusterChapter[] = [
 	chapter(
 		'Junior',
@@ -265,12 +279,12 @@ export const clusterChapters: ClusterChapter[] = [
 				[small(), machine(2, 3, 1, { purchase: 'spot', gpu: true, pool: 'render', taint: 'NoSchedule' })],
 				[app('ffmpeg', { controller: 'Job', completions: 6, selector: 'render', gpu: true })],
 			),
-			demand: {
-				duration: 18,
-				jobs: [batch(6, 4500)].map((b) => ({ ...b, gpu: true })),
-				faults: [{ kind: 'spot', target: 'West', at: 5, until: 8 }],
-			},
+			demand: { duration: 18, jobs: masters, faults: reclaim },
 			targets: { completed: 6, cost: 8 },
+			construction: {
+				starter: floor([], []),
+				story: 'Six masters arrive at 1 s. Each requires a GPU for 4.5 s. Spot hosts disappear from 5 to 8 s. Finish every master before the screening.',
+			},
 		},
 		{
 			id: 'scheduled-export',
@@ -285,8 +299,19 @@ export const clusterChapters: ClusterChapter[] = [
 				[machine(1, 3, 2)],
 				[app('nodejs', { replicas: 3 }), app('ffmpeg', { controller: 'CronJob', every: 10 })],
 			),
-			demand: { duration: 20, requests: [web(200, 19)], jobs: [1, 6, 11, 16].map((at) => batch(1, 2000, at)) },
+			demand: { duration: 20, requests: [web(200, 19)], jobs: reels },
 			targets: { completed: 4, logged: 3350, service: 99, cost: 4.3 },
+			construction: {
+				starter: floor([], []),
+				story: 'Keep all six GPU masters running. Four additional reels arrive on the exports queue at 1, 6, 11 and 16 s. Log screening traffic while spot hosts disappear again.',
+				demand: {
+					duration: 20,
+					requests: [web(200, 19)],
+					jobs: [...masters, ...reels.map((job) => ({ ...job, service: 'exports' }))],
+					faults: reclaim,
+				},
+				targets: { completed: 10, logged: 3350, service: 99, cost: 10 },
+			},
 		},
 	),
 	chapter(
@@ -313,6 +338,7 @@ export const clusterChapters: ClusterChapter[] = [
 				],
 			},
 			targets: { service: 99, original: 410, updated: 1100, cost: 3 },
+			construction: { starter: floor([], []) },
 		},
 		{
 			id: 'canary-web',
@@ -327,6 +353,12 @@ export const clusterChapters: ClusterChapter[] = [
 			),
 			demand: { duration: 13, requests: [web(200, 12)] },
 			targets: { service: 99, canary: 200, cost: 3 },
+			construction: {
+				starter: floor([], []),
+				story: 'Start with v1 and v2 serving the same web endpoint. Only 10% of the first 2,000 visits may see v2. Then finish the rollout under load. From 16 s onward at least 1,100 visitors need v2.',
+				demand: { duration: 23, requests: [web(200, 12), { ...web(200, 22, 16), version: 2 }] },
+				targets: { service: 99, canary: 200, updated: 1100, cost: 4 },
+			},
 		},
 	),
 	chapter(
@@ -357,12 +389,18 @@ export const clusterChapters: ClusterChapter[] = [
 					app('nodejs', { id: 'backup', region: 'East', standalone: 'H2' }),
 				],
 			},
-			demand: {
-				duration: 18,
-				requests: [web(70, 17)],
-				faults: [{ at: 5, until: 12, kind: 'fiber', target: 'West' }],
-			},
+			demand: { duration: 18, requests: [web(70, 17)], faults: cut },
 			targets: { service: 98, cost: 1.5 },
+			construction: {
+				starter: floor([], [], true),
+				story: 'Serve readers in both regions. West loses its public fiber at 5–12 s. East loses its fiber at 13–16 s. Neither entrance alone can cover the event.',
+				demand: {
+					duration: 18,
+					requests: [web(70, 17)],
+					faults: [...cut, { kind: 'fiber', target: 'East', at: 13, until: 16 }],
+				},
+				targets: { service: 98, cost: 2 },
+			},
 		},
 		{
 			id: 'regional-failover',
@@ -374,15 +412,17 @@ export const clusterChapters: ClusterChapter[] = [
 			experiment:
 				'Compare routing policies and size the surviving region. Inspect the number of replies delivered by each fiber.',
 			starter: both(),
-			demand: {
-				duration: 18,
-				requests: [web(150, 17)],
-				faults: [
-					{ at: 5, until: 8, kind: 'fiber', target: 'West' },
-					{ at: 10, until: 15, kind: 'region', target: 'West' },
-				],
-			},
+			demand: { duration: 18, requests: [web(150, 17)], faults: outage },
 			targets: { service: 94, cost: 4 },
+			construction: {
+				starter: floor([], [], true),
+				story: 'Handle 150 requests/s. West loses its fiber at 5–8 s, then the region at 10–15 s. East loses its fiber at 2–4 s.',
+				demand: {
+					duration: 20,
+					requests: [web(150, 19)],
+					faults: [...outage, { kind: 'fiber', target: 'East', at: 2, until: 4 }],
+				},
+			},
 		},
 		{
 			id: 'private-api',
@@ -404,9 +444,19 @@ export const clusterChapters: ClusterChapter[] = [
 			demand: {
 				duration: 16,
 				requests: [{ ...web(40), via: 'East/edition' }],
-				faults: [{ at: 8, until: 9, kind: 'link', target: 'West>East' }],
+				faults: brokenLink,
 			},
 			targets: { service: 90, cost: 6, crossings: 800 },
+			construction: {
+				starter: floor([], [], true),
+				story: 'Both web entrances now need a downstream call to East/edition. West loses public access at 5–8 s and the whole region at 10–15 s. A private circuit breaks at 8–9 s. Keep the edition current, with at least 800 WAN crossings.',
+				demand: {
+					duration: 30,
+					requests: [{ ...web(150, 29), via: 'East/edition' }],
+					faults: [...outage, ...brokenLink],
+				},
+				targets: { service: 90, cost: 13, crossings: 800 },
+			},
 		},
 	),
 	chapter(
@@ -483,73 +533,8 @@ export function score(frame: InfrastructureFrame, t: Targets) {
 
 /** The small incident boards remain isolated examples. Campaigns share the player's fleet. */
 export function constructionGoal(c: ClusterChapter, index: number): Challenge {
-	const g = c.goals[index];
-	if (c.tier !== 'Senior') return g;
-	const starter = floor([], [], c.id === 'second-region');
-	const base = { ...g, starter };
-	switch (g.id) {
-		case 'gpu-batch':
-			return {
-				...base,
-				story:
-					'Six masters arrive at 1 s. Each requires a GPU for 4.5 s. Spot hosts disappear from 5 to 8 s. Finish every master before the screening.',
-			};
-		case 'scheduled-export':
-			return {
-				...base,
-				story:
-					'Keep all six GPU masters running. Four additional reels arrive on the exports queue at 1, 6, 11 and 16 s. Log screening traffic while spot hosts disappear again.',
-				demand: {
-					...g.demand,
-					jobs: [...c.goals[0].demand.jobs!, ...g.demand.jobs!.map((j) => ({ ...j, service: 'exports' }))],
-					faults: c.goals[0].demand.faults,
-				},
-				targets: { ...g.targets, completed: 10, cost: 10 },
-			};
-		case 'canary-web':
-			return {
-				...base,
-				story:
-					'Start with v1 and v2 serving the same web endpoint. Only 10% of the first 2,000 visits may see v2. Then finish the rollout under load. From 16 s onward at least 1,100 visitors need v2.',
-				demand: { duration: 23, requests: [web(200, 12), { ...web(200, 22, 16), version: 2 }] },
-				targets: { service: 99, canary: 200, updated: 1100, cost: 4 },
-			};
-		case 'two-fibers':
-			return {
-				...base,
-				story:
-					'Serve readers in both regions. West loses its public fiber at 5–12 s. East loses its fiber at 13–16 s. Neither entrance alone can cover the event.',
-				demand: {
-					...g.demand,
-					faults: [...g.demand.faults!, { kind: 'fiber', target: 'East', at: 13, until: 16 }],
-				},
-				targets: { service: 98, cost: 2 },
-			};
-		case 'regional-failover':
-			return {
-				...base,
-				story:
-					'Handle 150 requests/s. West loses its fiber at 5–8 s, then the region at 10–15 s. East loses its fiber at 2–4 s.',
-				demand: {
-					...g.demand,
-					duration: 20,
-					requests: [web(150, 19)],
-					faults: [...g.demand.faults!, { kind: 'fiber', target: 'East', at: 2, until: 4 }],
-				},
-			};
-		case 'private-api':
-			return {
-				...base,
-				story:
-					'Both web entrances now need a downstream call to East/edition. West loses public access at 5–8 s and the whole region at 10–15 s. A private circuit breaks at 8–9 s. Keep the edition current, with at least 800 WAN crossings.',
-				demand: {
-					duration: 30,
-					requests: [{ ...web(150, 29), via: 'East/edition' }],
-					faults: [...c.goals[1].demand.faults!, ...g.demand.faults!],
-				},
-				targets: { service: 90, cost: 13, crossings: 800 },
-			};
-		default:
-			return base;
-	}
+	const goal = c.goals[index];
+	if (!goal.construction) return goal;
+	const { construction, ...incident } = goal;
+	return { ...incident, ...construction, starter: structuredClone(construction.starter) };
 }

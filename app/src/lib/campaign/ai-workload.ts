@@ -52,6 +52,39 @@ function visit(depart: number, span: number): SearchVisit {
 	return { depart, start: depart + hop, finish: depart + span - hop, returned: depart + span };
 }
 
+/** A fixed-rate decode reserves a GPU through the final send. Every token
+ * travels independently, so the next job can start while the last is in flight. */
+export class InferenceStream {
+	readonly firstSent: number;
+	readonly firstReceived: number;
+	readonly lastSent: number;
+	readonly lastReceived: number;
+	readonly #close: number;
+
+	constructor(prefillEnd: number, readonly period: number, readonly count: number, close: number) {
+		if (!Number.isSafeInteger(count) || count <= 0 || !Number.isFinite(period) || period <= 0)
+			throw new RangeError('A stream needs a positive token count and decode period.');
+		this.firstSent = prefillEnd + period;
+		this.firstReceived = this.firstSent + hop;
+		this.lastSent = prefillEnd + count * period;
+		this.lastReceived = this.lastSent + hop;
+		this.#close = close;
+		Object.freeze(this);
+	}
+
+	/** Engine measurements exclude sends at the exact sampling boundary. */
+	sentBefore(now: number) {
+		const elapsed = Math.min(now, this.#close) - this.firstSent;
+		return Math.max(0, Math.min(this.count, Math.ceil(elapsed / this.period)));
+	}
+
+	/** Replay includes the token at the cursor, but never a delivery past close. */
+	receivedAt(now: number) {
+		if (now >= this.#close) return this.sentBefore(this.#close - hop);
+		return Math.max(0, Math.min(this.count, 1 + Math.floor((now - this.firstReceived) / this.period)));
+	}
+}
+
 // Optional observations carry the actual reservation and lookup result to replay.
 // A reservation may extend past close. Only the finish callback confirms delivery.
 export interface WorkObserver {
@@ -67,7 +100,11 @@ export interface WorkObserver {
 		hit: StoredAnswer | undefined,
 		timing: SearchTiming,
 	): void;
-	reserved(id: number, queue: string, worker: string, start: number, first: number, end: number, workerSlot: number): void;
+	blocked?(id: number, at: number, queue?: string): void;
+	reserved(
+		id: number, queue: string, worker: string, start: number, prefillEnd: number,
+		end: number, workerSlot: number, stream: InferenceStream,
+	): void;
 	finish(id: number, end: number, stored?: StoredAnswer): void;
 	purge?(key: number, at: number, removed?: StoredAnswer): void;
 	published?(append: Readonly<TrafficLeg>, until: number, index: string, delivery?: Readonly<TrafficLeg>): void;
@@ -101,7 +138,6 @@ interface Result {
 	id: number;
 	label: string;
 	start: number;
-	first: number;
 	end: number;
 	correct: boolean;
 	detail: string;
@@ -123,8 +159,6 @@ export class AIWorkload {
 		Chats: 0,
 		'First token p95 (ms)': 0,
 		'Latency p95 (ms)': 0,
-		'GPU busy (%)': 0,
-		'Decode tokens/s': 0,
 	};
 	private readonly rows: string[][] = [];
 	private readonly delays: number[] = [];
@@ -132,9 +166,7 @@ export class AIWorkload {
 	private readonly lanes = new Reservations<number>();
 	private readonly modules?: { program: SearchProgram; line: ModuleLine };
 
-	private readonly busyWindows: { start: number; end: number }[] = [];
-	private outputTokens = 0;
-	private decodeMs = 0;
+	private readonly busyWindows: { start: number; prompt: number; stream: InferenceStream }[] = [];
 	private hits = 0;
 	private readonly answers = new Map<number, StoredAnswer>();
 	private version = 1;
@@ -239,8 +271,10 @@ export class AIWorkload {
 		this.plan.observe?.finish(r.id, r.end, stored);
 		const m = this.readings;
 		if (r.correct) m['Correct outcomes']++;
-		if (r.label === 'Chat') m.Chats++;
-		if (r.label === 'Archive') m.Summaries++;
+		if (this.plan.kind === 'inference') {
+			if (this.plan.requests[r.id].archive) m.Summaries++;
+			else m.Chats++;
+		}
 		this.percentile(this.delays, r.end - r.start, 'Latency p95 (ms)');
 		this.rows.push([String(r.id + 1), r.label, r.detail, String(r.end - r.start)]);
 	}
@@ -248,40 +282,50 @@ export class AIWorkload {
 		this.plan.observe?.arrive(i, at);
 		const { route, kind } = this.plan;
 		const [fiber, app, target] = route;
-		const pool = kind === 'inference';
-		if (!target || (pool && !this.fleet.length)) return;
+		if (!target) return;
 		const packet = { id: i + 1, kind: 'job' as const };
-		const t = this.traffic,
-			m = this.readings;
-		t.leg(packet, fiber, app, at, at + hop);
-		if (pool) t.stay(packet, app, at + hop, at + hop, at + 44);
+		this.traffic.leg(packet, fiber, app, at, at + hop);
 		const { archive, output, label, key } = this.plan.requests[i];
-		const r: Result = { id: i, start: at, end: at + 48, first: 0, label: '', detail: '', correct: true };
-		if (kind === 'search') {
-			r.label = label;
-			this.search(r, packet, key);
-			return;
-		} else {
-			const source = this.source(!archive);
-			if (!source) return;
-			t.leg(packet, app, source.id, at + 44, at + 48);
-			const slot = this.slot(source);
-			if (slot < 0) return;
-			const batch = this.counts.get(this.fleet[slot])! >= 2;
+		const r: Result = { id: i, start: at, end: at + 48, label, detail: '', correct: true };
+		if (kind === 'search') return this.search(r, packet, key);
+		this.infer(r, packet, archive, output);
+	}
+	private infer(r: Result, packet: Packet, archive: boolean, output: number) {
+		const { route, observe, duration } = this.plan;
+		const [fiber, app] = route;
+		const t = this.traffic;
+		const queueAt = r.end, appEnd = queueAt - hop;
+		t.stay(packet, app, r.start + hop, r.start + hop, appEnd);
+		const source = this.source(!archive);
+		if (!source) return observe?.blocked?.(r.id, appEnd);
+		t.leg(packet, app, source.id, appEnd, queueAt);
+		const slot = this.slot(source);
+		if (slot < 0) return observe?.blocked?.(r.id, queueAt, source.id);
 
-			const prefill = (archive ? 300 : 80) + (batch ? 100 : 0);
-			const decode = output * (batch ? 7 : 12);
-			r.label = archive ? 'Archive' : 'Chat';
-			r.end = this.reserve(i + 100, r.end, prefill + decode, source, slot);
-			r.first = r.end - decode;
-			this.plan.observe?.reserved(i, source.id, this.fleet[slot], r.first - prefill - 4, r.first, r.end, this.localSlots[slot]);
-			if (!archive) this.engine.schedule(r.first, { token: r.first - at });
-			m.Tokens += output + (archive ? 1200 : 100);
-			this.outputTokens += output;
-			this.decodeMs += decode;
-			m['Decode tokens/s'] = round((this.outputTokens * 1000) / this.decodeMs);
-			r.detail = 'First +' + (r.first - at) + ' ms';
-		}
+		const worker = this.fleet[slot];
+		const batch = this.counts.get(worker)! >= 2;
+		const prefill = (archive ? 300 : 80) + (batch ? 100 : 0);
+		const period = batch ? 7 : 12;
+		const start = this.lanes.reserve(slot, queueAt, hop + prefill + output * period);
+		const prefillEnd = start + hop + prefill;
+		const stream = new InferenceStream(prefillEnd, period, output, duration);
+		this.busyWindows.push({ start: start + hop, prompt: archive ? 1200 : 100, stream });
+		t.stay(packet, source.id, queueAt, queueAt, start);
+		t.leg(packet, source.id, worker, start, start + hop);
+		t.stay(packet, worker, start + hop, start + hop, stream.lastSent);
+		// Journal the bounds of the reply. Intermediate tokens use the same
+		// measured cadence without a traffic entry or clock event per token.
+		if (stream.firstSent < duration)
+			t.leg(packet, fiber, worker, stream.firstSent, stream.firstReceived, true);
+		if (stream.count > 1 && stream.lastSent < duration)
+			t.leg(packet, fiber, worker, stream.lastSent, stream.lastReceived, true);
+		observe?.reserved(r.id, source.id, worker, start, prefillEnd, stream.lastSent, this.localSlots[slot], stream);
+
+		const first = stream.firstReceived - r.start;
+		if (!archive) this.engine.schedule(stream.firstReceived, { token: first });
+		r.label = archive ? 'Archive' : 'Chat';
+		r.end = stream.lastReceived;
+		r.detail = 'First +' + first + ' ms';
 		this.engine.schedule(r.end, { result: r });
 	}
 	private search(r: Result, packet: Packet, key: number) {
@@ -395,19 +439,6 @@ export class AIWorkload {
 				best = i;
 		return best;
 	}
-	private reserve(id: number, arrival: number, length: number, source: Source, slot: number) {
-		const start = this.lanes.reserve(slot, arrival, 4 + length);
-		const end = start + 4 + length;
-
-		this.busyWindows.push({ start: start + 4, end });
-		const p = { id, kind: 'job' as const },
-			q = source.id,
-			worker = this.fleet[slot];
-		this.traffic.stay(p, q, arrival, arrival, start);
-		this.traffic.leg(p, q, worker, start, start + 4);
-		this.traffic.stay(p, worker, start + 4, start + 4, end);
-		return end;
-	}
 	liveMetrics() {
 		const sample = this.metrics();
 		if (!this.first.length) delete sample['First token p95 (ms)'];
@@ -432,14 +463,24 @@ export class AIWorkload {
 				};
 			case 'inference': {
 				const now = this.engine.now;
-				let busy = 0;
-				for (const w of this.busyWindows) busy += Math.max(0, Math.min(w.end, now) - w.start);
+				let busy = 0, prompts = 0, output = 0, decodeMs = 0;
+				for (const { start, prompt, stream } of this.busyWindows) {
+					busy += Math.max(0, Math.min(stream.lastSent, now) - start);
+					// GPU accounting covers completed work before the sample time,
+					// even when its last token is still in flight to the client.
+					if (now <= stream.firstSent - stream.period) continue;
+					prompts += prompt;
+					const sent = stream.sentBefore(now);
+					output += sent;
+					decodeMs += sent * stream.period;
+				}
 				return {
 					...common,
+					Tokens: prompts + output,
 					Chats: m.Chats,
 					Summaries: m.Summaries,
 					'First token p95 (ms)': m['First token p95 (ms)'],
-					'Decode tokens/s': m['Decode tokens/s'],
+					'Decode tokens/s': decodeMs ? round((output * 1000) / decodeMs) : 0,
 					'GPU busy (%)': round((100 * busy) / Math.max(1, this.fleet.length * now)),
 				};
 			}

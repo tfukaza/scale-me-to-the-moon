@@ -6,45 +6,37 @@ import type { Mark } from '../game/packet-mark';
 import anchors from './vault.json';
 import { copyPort, shelfSeats, type VaultMounts } from './vault-mounts';
 import { groundOffset } from './works/workshop-camera';
-export { waitingDock } from './vault-mounts';
+import { gridLoad, pipeFrame } from './works/grid-cargo';
+import type { ReplayScale } from '../game/pace';
 
 export const vaultArt = '/machines/pallet-vault.png';
+// Full travel of the hoist and the bolted replica coupling, in native pixels.
+export const vaultCell = { width: 160, height: 160, x: 80, y: 132 } as const;
 type Pen = CanvasRenderingContext2D;
 type Point = [number, number];
 const datum = -groundOffset;
 const steps = 36;
 const home = anchors.positions[0].record;
-// One orthographic tray pitch in front of the seated carriage.
-export const waitingApron = anchors.apron.frame;
-const waitingPitch = {
-	x: anchors.apron.center[0] - anchors.positions[0].table[0],
-	y: anchors.apron.center[1] - anchors.positions[0].table[1],
-};
-// Disk admission without a new fiber leg picks up the carrier already
-// waiting at PostgreSQL. A PgBouncer-only wait still has its own hop.
-export function waitingPickup(job?: Mark) {
-	return job?.diskLane !== undefined && job.from === undefined && (!job.queue || job.queue.processor > 0);
+export function settledQueueShutter(waiting: number) {
+	return 3 * Math.min(waiting, 3);
 }
 
-/** A departing load is still beneath the other trays as it leaves the
- * queue. Lower the stack over the same admission stroke as the pickup. */
-export function waitingRise(drives: readonly (Mark | undefined)[], now: number, still: boolean) {
-	if (still) return 0;
-	let height = 0;
-	for (let i = 0; i < drives.length; i++) {
-		const job = drives[i];
-		if (!engaged(job, now) || !waitingPickup(job)) continue;
-		const t = (now - job.at) / (job.until - job.at);
-		if (t >= 0.125) continue;
-		const write = job.op === 'write' || job.op === 'copy';
-		const pitch = write ? 11 : 7;
-		// The front carrier slides out. Side pickups descend under the
-		// apron and clear the stack as soon as their top crosses its lip.
-		const stroke = i ? depth(write ? job.version ?? 1 : undefined) : pitch;
-		height += Math.max(0, pitch - Math.round(t * 8 * stroke));
-	}
-	return height;
+// A queued request is still optical. The three amber shutters on the
+// jamb signal the backlog until a real carrier rises inside the machine.
+export function queueShutter(waiting: readonly Mark[], pace: ReplayScale, screen: number, still: boolean) {
+	const count = Math.min(waiting.length, 3);
+	if (!count || still) return settledQueueShutter(count);
+	const mark = waiting[count - 1];
+	const start = pace.screenAt(mark.at);
+	const duration = mark.until === undefined ? 120 : Math.min(120, (pace.screenAt(mark.until) - start) / 2);
+	const t = duration > 0 ? Math.min(1, Math.max(0, (screen - start) / duration)) : 1;
+	return 3 * (count - 1) + 1 + Math.round(2 * t * (2 - t));
 }
+
+export function drawQueueRegister(ctx: Pen, art: CanvasImageSource, x: number, y: number, step: number) {
+	stamp(ctx, art, x, y, anchors.register[step]);
+}
+
 // The side presses work independently. A read goes in empty and comes out
 // with a clone. A write drops its load inside. A miss stays empty throughout.
 function engaged(job: Mark | undefined, now: number): job is Mark & { until: number } {
@@ -56,12 +48,12 @@ export function drawerReach(job: Mark | undefined, now: number, still: boolean) 
 	const t = (now - job.at) / (job.until - job.at);
 	// One outward stroke on each side of the transfer. Retract behind the
 	// hatch at admission, exchange and release, even for back-to-back work.
-	const entry = waitingPickup(job) ? Math.max(0, (t - 0.125) / 0.14) : t / 0.18;
+	const entry = t / 0.18;
 	return still ? 5 : Math.round(5 * Math.min(1, entry, (1 - t) / 0.18, Math.abs(t - 0.5) / 0.18));
 }
 
 export function drawerLoad(job: Mark, now: number) {
-	if (!engaged(job, now)) return 0;
+	if (!engaged(job, now) || job.readMiss) return 0;
 	const received = now - job.at >= (job.until - job.at) / 2;
 	return (job.op === 'write' || job.op === 'copy') !== received ? job.version ?? 0 : 0;
 }
@@ -72,30 +64,39 @@ function depth(version?: number) {
 }
 
 // Each column ends on the last exposed pixel of the projected steel lip.
-// A bare waiting box has no carrier. A bare tray has no revision.
+function clipReceiver(ctx: Pen, x: number, y: number) {
+	const { edge } = anchors.receiver;
+	const u = x + anchors.positions[0].table[0];
+	ctx.save();
+	ctx.beginPath();
+	for (let i = 0; i < edge.length; i++)
+		ctx.rect(u - 22 + i, y + datum - 36, 1, 37 + edge[i]);
+	ctx.clip();
+}
+
+function recordCargo(ctx: Pen, x: number, y: number, item: Item, art?: HTMLImageElement) {
+	const frame = pipeFrame(item.cargo);
+	if (art && frame !== undefined) gridLoad(ctx, art, frame, x, y);
+	else box(ctx, x, y, item.key, item.version, false, item.kitPart);
+}
+
 function receiveCargo(
 	ctx: Pen,
 	x: number,
 	y: number,
 	drop: number,
 	key: number,
-	carrier: 'read' | 'write' | undefined,
-	version?: number,
+	carrier: 'read' | 'write',
+	item?: Item,
+	art?: HTMLImageElement,
 ) {
-	const { edge } = anchors.receiver;
-	const showTray = carrier && drop < depth();
-	const showBox = version !== undefined && drop < depth(version);
+	const showTray = drop < depth();
+	const showBox = item !== undefined && drop < depth(item.version);
 	if (!showTray && !showBox) return;
 	const [u, v] = anchors.positions[0].table;
-	if (drop) {
-		ctx.save();
-		ctx.beginPath();
-		for (let i = 0; i < edge.length; i++)
-			ctx.rect(x + u - 22 + i, y + datum - 36, 1, 37 + edge[i]);
-		ctx.clip();
-	}
+	if (drop) clipReceiver(ctx, x, y);
 	if (showTray) tray(ctx, x + u, y + datum + v + traySeat + drop, key, 1, false, carrier === 'write');
-	if (showBox) box(ctx, x + home[0], y + datum + home[1] + boxSeat + drop, key, version);
+	if (showBox) recordCargo(ctx, x + home[0], y + datum + home[1] + boxSeat + drop, item, art);
 	if (drop) ctx.restore();
 }
 
@@ -131,25 +132,8 @@ export function drawDrives(
 			for (let k = 0; k < runs.length; k += 3)
 				ctx.rect(x + runs[k], base + datum + runs[k + 1], runs[k + 2], 1);
 			ctx.clip();
-			box(ctx, u, v, key, version);
+			box(ctx, u, v, key, version, false, job.kitPart);
 			ctx.restore();
-		}
-		if (!still && waitingPickup(job)) {
-			const t = (now - job.at) / (job.until - job.at);
-			if (t >= 0 && t < 0.125) {
-				// The side feed is below the apron. Seat the waiting carrier
-				// before it emerges in the side press.
-				const incoming = write ? (job.version ?? 1) : undefined;
-				receiveCargo(
-					ctx,
-					mounts.pivot.x + waitingPitch.x,
-					mounts.pivot.y + waitingPitch.y + (write ? boxSeat : 0),
-					Math.round(t * 8 * depth(incoming)),
-					key,
-					write ? undefined : 'read',
-					incoming,
-				);
-			}
 		}
 	}
 }
@@ -169,14 +153,14 @@ export function pocket(pad: Machine, x: number, y: number, index: number): Point
 export function bufferSlot(pad: Machine, x: number, y: number): Point {
 	return pad === 'edge' ? edgeBuffer(x, y) : [x + anchors.inlet[0], y + datum + anchors.inlet[1] + 5];
 }
-function moduleFrame(ctx: Pen, art: HTMLImageElement, x: number, y: number, index: number) {
+function moduleFrame(ctx: Pen, art: CanvasImageSource, x: number, y: number, index: number) {
 	stamp(ctx, art, x, y, anchors.attachments[index]);
 }
 
 // As the high fork clears its shelf the top of a revised carton passes
 // behind the crossmember. The front winch also crosses this opening, so
 // keep those baked pixels intact instead of repainting the lintel over it.
-function forkCargo(ctx: Pen, x: number, y: number, record: readonly number[], key: number, version: number) {
+function clipFork(ctx: Pen, x: number, y: number, record: readonly number[]) {
 	const [u, v] = record;
 	const raised = v < anchors.pockets[0][1];
 	if (raised) {
@@ -189,7 +173,11 @@ function forkCargo(ctx: Pen, x: number, y: number, record: readonly number[], ke
 		}
 		ctx.clip();
 	}
-	box(ctx, x + u, y + datum + v + boxSeat, key, version);
+	return raised;
+}
+function forkCargo(ctx: Pen, x: number, y: number, record: readonly number[], item: Item, art?: HTMLImageElement) {
+	const raised = clipFork(ctx, x, y, record);
+	recordCargo(ctx, x + record[0], y + datum + record[1] + boxSeat, item, art);
 	if (raised) ctx.restore();
 }
 export function strokeProgress(job: Tray | undefined, now: number, still: boolean, batchPhase?: number) {
@@ -203,28 +191,109 @@ export function driveFrame(contact: boolean, writing: boolean, progress: number,
 	return anchors.drive[reach > 0 && !writing ? reach + 6 : reach];
 }
 
+/** The table reader uses the standard casing with the fork parked.
+ * The hydraulic head still follows disk service independently of output. */
+export function readerHousing(ctx: Pen, art: HTMLImageElement, x: number, y: number,
+	working: boolean, writing: boolean, progress: number, still: boolean, alarm: boolean) {
+	stamp(ctx, art, x, y, anchors.postgres);
+	stamp(ctx, art, x, y, anchors.positions[0].lift);
+	stamp(ctx, art, x, y, driveFrame(working, writing, progress, still));
+	moduleFrame(ctx, art, x, y, alarm ? 12 : 11);
+}
+
 /** A missed lookup has no contact. A write may bring a new row.
  * The two front pockets are the only visible destinations. */
 export function contactSlot(records: readonly Item[], job: Tray | undefined, writing: boolean, accepts: boolean) {
-	if (!job || job.receipt?.matched !== undefined) return -1;
+	// Different records can share a carton shape. A measured miss must
+	// leave the fork empty even if a similar carton sits on the shelf.
+	if (!job || job.stage === 'miss' || job.receipt?.matched !== undefined) return -1;
 	let slot = 0;
-	while (slot < records.length && records[slot].key !== job.order.key) slot++;
+	while (slot < records.length) {
+		const row = records[slot];
+		if (row.code !== undefined && job.order.code !== undefined
+			? row.code === job.order.code : row.key === job.order.key) break;
+		slot++;
+	}
 	if (writing ? !accepts : slot === records.length) return -1;
 	return Math.min(slot, anchors.pockets.length - 1);
 }
 
-/** Return the registered casting for both the renderer and the pointer.
- * The fork travels only between the two receiver strokes. */
-export function forkPose(slot: number, writing: boolean, progress: number, still: boolean, postgres: boolean) {
+function forkFrame(slot: number, travel: number, still: boolean) {
 	if (slot < 0) return anchors.positions[0];
-	const travel = postgres ? Math.min(1, Math.max(0, (progress * 8 - 1) / 6)) : progress;
-	const step = still ? 16 : Math.round(steps * (writing ? travel : 1 - travel));
+	const step = still ? 16 : Math.round(steps * travel);
 	return anchors.positions[step + slot * (steps + 1)];
+}
+
+function forkTransfer(writing: boolean, progress: number, internalFeed: boolean) {
+	const travel = internalFeed ? Math.min(1, Math.max(0, (progress * 8 - 1) / 6)) : progress;
+	return writing ? travel : 1 - travel;
+}
+
+/** One casting for the visible fork and its pointer target. The empty
+ * fork uses the receiver stroke to reach or leave the shelf. */
+export function forkPose(slot: number, writing: boolean, progress: number, still: boolean, internalFeed: boolean,
+	batch = false) {
+	const travel = forkTransfer(writing, progress, internalFeed);
+	const end = internalFeed && !batch ? Math.min(1, 8 * (writing ? 1 - progress : progress)) : 1;
+	return forkFrame(slot, travel * end * end * (3 - 2 * end), still);
 }
 
 export function coupling(copying: boolean, progress: number, still: boolean, phase = -1, purge = false) {
 	const jaw = copying && !still ? Math.round(4 * Math.sin(Math.PI * progress)) : Math.max(0, phase);
 	return anchors.attachments[jaw + (purge ? 6 : 1)];
+}
+
+function housing(
+	ctx: Pen, art: CanvasImageSource, x: number, y: number, pose: ReturnType<typeof forkPose>,
+	postgres: boolean, replica: boolean, contact: boolean, writing: boolean, progress: number,
+	still: boolean, copying: boolean, phase = -1, purge = false,
+) {
+	stamp(ctx, art, x, y, postgres ? anchors.postgres : anchors.housing);
+	stamp(ctx, art, x, y, pose.lift);
+	if (postgres) {
+		// The viewer's left ear drives a write, the right one a read. Each
+		// stroke follows its own lift with no independent animation clock.
+		stamp(ctx, art, x, y, driveFrame(contact, writing, progress, still));
+	}
+	if (replica) moduleFrame(ctx, art, x, y, 0);
+	if (phase >= 0 || (postgres && replica)) {
+		// A follower's coupling stays bolted to the housing between copies.
+		stamp(ctx, art, x, y, coupling(copying, progress, still, phase, purge));
+	}
+}
+
+// The same castings and hoist serve a desk, a drawing archive and a pallet
+// workshop. A load is registered at its contact centre, behind the guard.
+// Standby writes in the single-table view are applications of a copy.
+export function paintPostgres(
+	ctx: Pen, art: CanvasImageSource, x: number, y: number, replica: boolean, active: boolean,
+	writing: boolean, progress: number, still: boolean, alarm = false,
+	cargo?: (x: number, y: number, moving: boolean) => void,
+	backlog: number | null = 0,
+) {
+	const pose = forkPose(active ? 0 : -1, writing, progress, still, true);
+	housing(ctx, art, x, y, pose, true, replica, active, writing, progress, still, active && replica && writing);
+	if (cargo) {
+		const [u, v] = anchors.pockets[0];
+		// The incoming record slides into the back of an occupied shelf.
+		// The committed face stays visible until the write completes.
+		if (!writing) cargo(x + u, y + datum + v, false);
+		if (active) {
+			// The archive uses the same steel lip as the record store. The
+			// load must clear it before the light can leave the cabinet.
+			const load = forkFrame(0, forkTransfer(writing, progress, true), still).record;
+			const fraction = still ? 1 : Math.min(1, 8 * (writing ? progress : 1 - progress));
+			const drop = Math.round(depth(1) * (1 - fraction * fraction * (3 - 2 * fraction)));
+			const raised = clipFork(ctx, x, y, load);
+			if (drop) clipReceiver(ctx, x, y);
+			cargo(x + load[0], y + datum + load[1] + drop, true);
+			if (drop) ctx.restore();
+			if (raised) ctx.restore();
+		}
+		if (writing) cargo(x + u, y + datum + v, false);
+	}
+	moduleFrame(ctx, art, x, y, alarm ? 12 : 11);
+	if (backlog !== null) drawQueueRegister(ctx, art, x, y, backlog);
 }
 
 // Project the carton, fork and carriage together. A read plays the same motion in reverse.
@@ -246,8 +315,9 @@ export function vault(
 	copying = false,
 	postgres?: 'idle' | 'read' | 'write' | 'copy' | 'delete',
 	magazine = false,
-	queued = false,
+	internalFeed = false,
 	batchPhase?: number,
+	cargoArt?: HTMLImageElement,
 ) {
 	// A lease transfer or a recovered link may light the station, but
 	// neither supplies a record for the fork to carry.
@@ -268,20 +338,9 @@ export function vault(
 	// At each end of a PostgreSQL stroke the carriage seats over the
 	// receiver. Move the load through the deck before the hoist travels.
 	const dock = Math.min(progress, 1 - progress);
-	const receive = postgres && !still ? Math.max(0, 1 - 8 * dock) : 0;
-	const pose = forkPose(slot, writing, progress, still, !!postgres);
-	stamp(ctx, art, x, y, postgres ? anchors.postgres : anchors.housing);
-	stamp(ctx, art, x, y, pose.lift);
-	if (postgres) {
-		// The viewer's left ear drives a write, the right one a read. Each
-		// stroke follows its own lift with no independent animation clock.
-		stamp(ctx, art, x, y, driveFrame(contact, writing, progress, still));
-	}
-	if (replica) moduleFrame(ctx, art, x, y, 0);
-	if (phase >= 0 || (postgres && replica)) {
-		// A follower's coupling stays bolted to the housing between copies.
-		stamp(ctx, art, x, y, coupling(copying, progress, still, phase, purge));
-	}
+	const receive = internalFeed && !still ? Math.max(0, 1 - 8 * dock) : 0;
+	const pose = forkPose(slot, writing, progress, still, internalFeed, batchPhase !== undefined);
+	housing(ctx, art, x, y, pose, !!postgres, replica, contact, writing, progress, still, copying, phase, purge);
 	for (let j = 0; j < Math.min(records.length, anchors.pockets.length); j++) {
 		// In the replay the new shelf entry is already recorded. Show it once,
 		// supported by the moving fork, until it seats at the shelf.
@@ -293,34 +352,21 @@ export function vault(
 		}
 		const item = records[j];
 		const seat = shelfSeats[j];
-		box(ctx, x + seat.x, y + seat.y, item.key, item.version);
+		recordCargo(ctx, x + seat.x, y + seat.y, item, cargoArt);
 	}
 	if (magazine && !still) {
 		const cover = anchors.shutter[Math.round(dock * 8 * anchors.shutter.length)];
 		if (cover) stamp(ctx, art, x, y, cover);
 	}
 	if (job && order && !returning) {
-		const { table, record } = pose;
+		const { table, record } = forkFrame(slot, forkTransfer(writing, progress, internalFeed), still);
 		if (receive) {
 			const carrier = writing ? 'write' : 'read';
-			// A queued request is already visible on the apron. Slide the
-			// actual tray past the near post instead of raising a second one.
-			if (queued && progress < 0.5) {
-				moduleFrame(ctx, art, x, y, alarm ? 12 : 11);
-				const u = x + table[0] + Math.round(waitingPitch.x * receive);
-				const v = y + datum + table[1] + traySeat;
-				if (writing) {
-					receiveCargo(ctx, x, y, Math.ceil(receive * depth()), order.key, carrier);
-					box(ctx, u, v - boxSeat + Math.round((waitingPitch.y + boxSeat) * receive), order.key, order.version);
-				} else tray(ctx, u, v + Math.round(waitingPitch.y * receive), order.key, order.version, false, false);
-				return;
-			}
 			const loaded = writing ? progress < 0.5 : contact && progress > 0.5;
-			const version = writing ? order.version : (records[slot]?.version ?? 1);
-			const load = loaded ? version : undefined;
-			receiveCargo(ctx, x, y, Math.ceil(receive * depth(load)), order.key, carrier, load);
+			const item = loaded ? writing ? order : records[slot] : undefined;
+			receiveCargo(ctx, x, y, Math.ceil(receive * depth(item?.version)), order.key, carrier, item, cargoArt);
 			if (writing && contact && progress > 0.5)
-				box(ctx, x + record[0], y + datum + record[1] + boxSeat, order.key, order.version);
+				recordCargo(ctx, x + record[0], y + datum + record[1] + boxSeat, order, cargoArt);
 		} else {
 			tray(
 				ctx,
@@ -330,16 +376,9 @@ export function vault(
 				order.version,
 				!contact && writing,
 				writing,
+				order.kitPart,
 			);
-			if (contact)
-				forkCargo(
-					ctx,
-					x,
-					y,
-					record,
-					order.key,
-					writing ? order.version : records[slot].version,
-				);
+			if (contact) forkCargo(ctx, x, y, record, writing ? order : records[slot], cargoArt);
 			mount(job, x + table[0], y + datum + table[1] + traySeat);
 		}
 	}

@@ -15,6 +15,11 @@ export type QueueDesign = (UploadDesign | ReceiptDesign | OrderDesign | Priority
 };
 export type QueueStage = QueueDesign['stage'];
 
+export interface WriteOrder {
+	readonly label: string;
+	readonly incident?: 'before-write' | 'after-write' | 'malformed';
+}
+
 interface QueueContract {
 	name: string;
 	brief: string;
@@ -24,7 +29,9 @@ interface QueueContract {
 	question: string;
 }
 
-export const queueContracts: Record<QueueStage, QueueContract> = {
+export const queueContracts: Record<QueueStage, QueueContract> & {
+	receipt: QueueContract & { writes: readonly WriteOrder[] };
+} = {
 	upload: {
 		name: 'Upload rush',
 		brief: 'Creators need a quick receipt and a processed upload. Size the worker pool for a burst or sustained traffic.',
@@ -35,6 +42,15 @@ export const queueContracts: Record<QueueStage, QueueContract> = {
 	},
 	receipt: {
 		name: 'Lost acknowledgement',
+		writes: [
+			{ label: 'Write 1', incident: 'before-write' },
+			{ label: 'Write 2', incident: 'after-write' },
+			{ label: 'Malformed write', incident: 'malformed' },
+			{ label: 'Write 4' },
+			{ label: 'Write 5' },
+			{ label: 'Write 6' },
+			{ label: 'Write 7' },
+		],
 		brief: 'Two workers process writes. One attempt fails before writing, another loses its acknowledgement, and one job has a malformed payload.',
 		promise: 'Commit and acknowledge six valid jobs with no duplicate writes, and quarantine the malformed job by 12 s.',
 		end: 12,

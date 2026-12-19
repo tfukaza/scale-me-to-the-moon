@@ -46,8 +46,8 @@ function face(ctx: Context, points: Point[], color: string) {
 }
 
 // A reusable native-resolution mounting plate. Its four corners sit on tile intersections.
-export function mountingPlate(radius: number) {
-	const corners = rimSides.map(side => rimEdge(radius, side));
+export function mountingPlate(radius: number, halfHeight = radius) {
+	const corners = rimSides.map(side => rimEdge(radius, side, halfHeight));
 	const left = Math.min(...corners.flat().map(p => p.x));
 	const top = Math.min(...corners.flat().map(p => p.y));
 	const canvas = document.createElement('canvas');
@@ -60,9 +60,9 @@ export function mountingPlate(radius: number) {
 	for (let i = 0; i < corners.length; i++) {
 		const [a, b] = corners[i];
 		pixelPath(ctx, [a, b], i < 2 ? '#839082' : '#63736a', 1);
-		const inset = rimEdge(radius - 4, rimSides[i]);
+		const inset = rimEdge(radius - 4, rimSides[i], halfHeight - 4);
 		pixelPath(ctx, inset, '#344341', 1);
-		if (radius === machineRadius) {
+		if (radius === machineRadius && halfHeight === radius) {
 			for (const t of [1/6, 1/2, 5/6]) {
 				const x = Math.round(a.x + (b.x - a.x) * t);
 				const y = Math.round(a.y + (b.y - a.y) * t);

@@ -1,21 +1,21 @@
 <script lang="ts">
+	import HelpTip from '$lib/ui/HelpTip.svelte';
 	import PixelIcon from '../../factory/PixelIcon.svelte';
 	import type { Point } from '../../game/polyline';
 	import type { YardArt } from '../scene';
-	import { groundOffset, halfTile, placedAt, type WorkshopCamera } from './workshop-camera';
+	import { groundOffset, halfTile, placedAt } from './workshop-camera';
 	import { buildingTiles } from './workshop-deck';
-	import { waitingApron } from '../vault';
-	import { lots, nearest, type CutHandle, type Floor, type Layout, type Tool } from './construction';
-	import type { FiberSwitch } from './fiber-switches';
+	import { lots, nearest, type sitePlan, type CutHandle, type Floor, type Layout, type Tool } from './construction';
+	import { fabricBranches, type FiberSwitch } from './fiber-switches';
 	import { printFloor } from './floor';
-	import { rigFor } from './modem';
 	import type { Playback } from './playback';
 
-	let { ghosts, switches, fitSwitch, floor, base, play, art, layout, field, tool, start, fiberHint, choose, put, cut, cuts, cutting = $bindable(-1), platforms, tutorial }: {
+	let { ghosts, switches, fitSwitch, wireOwner, floor, base, play, art, layout, field, tool, start, fiberHint, choose, put, cut, cuts, cutting = $bindable(-1), platforms, tutorial }: {
 		ghosts?: readonly FiberSwitch[];
 		switches: readonly FiberSwitch[];
 		fitSwitch: (s: FiberSwitch) => void;
-		floor: Floor & { camera: WorkshopCamera };
+		wireOwner: (owner: number) => void;
+		floor: ReturnType<typeof sitePlan>;
 		base: Floor;
 		play: Playback;
 		art: YardArt;
@@ -94,8 +94,7 @@
 		const { x, y } = point;
 		const w = platforms.has(i) || buildingTiles(card.pads[i]) === 4 ? 224
 			: buildingTiles(card.pads[i]) === 2 ? 120
-			: card.pads[i].kind === 'client' ? 360
-			: play.stations[i].drives.length ? Math.max(164, 2 * (2 - waitingApron[4])) : 164;
+			: card.pads[i].kind === 'client' ? 360 : 164;
 		const h = 236;
 		const icon = document.createElement('canvas');
 		icon.width = w;
@@ -107,7 +106,7 @@
 	// needs a ghost. Rendering every empty lot would bake dozens of decks.
 	const samples = $derived(layout.map((site, i) =>
 		site || (card.site && selected !== i) ? undefined : sample(i, floor.positions[i])));
-	const sites = $derived(selected < 0 ? [] : lots(base, floor, selected, card.pads[selected].kind === 'client'));
+	const sites = $derived(selected < 0 ? [] : lots(base, floor, selected, card.pads[selected].kind === 'client', layout));
 	// A resize reprojects every site. Keep the requested half-tile offset
 	// and fall back to a valid neighbour while the aisle is narrow.
 	let target = $state.raw<{ pad: number; by: Point }>();
@@ -127,20 +126,35 @@
 			pointHere = false;
 		}
 	});
-	// A launch dock near the edge can need a shorter boom. Sample once
-	// per possible span so moving the pointer never redraws the floor.
-	const cranes = $derived.by(() => {
-		if (selected !== 0 || card.cargo !== 'order' || card.pads[0].kind !== 'client' || !samples[0]) return;
-		const variants = new Map([[rigFor(floor.positions[0]), samples[0]]]);
-		for (const { point } of sites) {
-			const rig = rigFor(point);
-			if (!variants.has(rig)) variants.set(rig, sample(0, point));
+	// While placing, a faint lattice shows where the ground would be laid.
+	// It shares the deck's tile axes and fades out away from the ghost.
+	const gridReach = 9;
+	function lattice(canvas: HTMLCanvasElement, tiles: number) {
+		const w = gridReach * 4 * halfTile.x, h = gridReach * 4 * halfTile.y;
+		canvas.width = w;
+		canvas.height = h;
+		const c = canvas.getContext('2d')!;
+		// An odd footprint is centered on a tile, an even one on a corner.
+		const cx = w / 2 + (tiles % 2 ? halfTile.x : 0), cy = h / 2;
+		const r = gridReach * 2 * halfTile.x;
+		c.fillStyle = '#c5d2bb';
+		for (let k = -gridReach * 2; k <= gridReach * 2; k++) {
+			for (const sign of [1, -1]) {
+				// Lines along one axis, stepped along the other.
+				const ox = cx + k * 2 * halfTile.x / 2, oy = cy - sign * k * 2 * halfTile.y / 2;
+				for (let dx = -w; dx <= w; dx++) {
+					const x = Math.round(ox + dx), y = Math.round(oy + sign * dx * halfTile.y / halfTile.x);
+					if (x < 0 || y < 0 || x >= w || y >= h) continue;
+					const d = Math.hypot(x - w / 2, (y - h / 2) * halfTile.x / halfTile.y) / r;
+					if (d >= 1) continue;
+					c.globalAlpha = 0.45 * (1 - d) ** 1.5;
+					c.fillRect(x, y, 1, 1);
+				}
+			}
 		}
-		return variants;
-	});
-	const preview = $derived(cranes && spot ? cranes.get(rigFor(spot.point)) : samples[selected]);
+	}
 	function paint(canvas: HTMLCanvasElement, i: number, mini = false) {
-		const sheet = mini ? samples[i] : preview;
+		const sheet = samples[i];
 		if (!sheet) return;
 		const scale = mini ? Math.min(42 / sheet.width, 38 / sheet.height) : 1;
 		canvas.width = Math.round(sheet.width * scale);
@@ -185,6 +199,8 @@
 	const tip = $derived(
 		selected >= 0 ? 'Place ' + card.pads[selected].name :
 		tool === 'remove' ? targetCable ? 'Cut ' + targetCable.label : 'Choose a building or cable to remove' :
+		tool === 'fabric' ? start < 0 ? 'Choose a machine with two or more fibers' :
+			'Place a 2×2 fabric panel · ' + (ghosts?.[0]?.peers.length ?? 0) + ' branches' :
 		tool === 'switch' ? start < 0 ? 'Choose a machine with several fibers' :
 			'Place a 1×1 switch · ' + (ghosts?.[0]?.peers.length ?? 0) + ' fibers · No extra delay or rent' :
 		fiberHint ?? (tool === 'fiber' ? start < 0 ? 'Pick the first machine' : card.pads[start].name + ' → Pick the other end' : '')
@@ -192,6 +208,10 @@
 </script>
 
 {#if selected >= 0 && spot}
+	{@const tiles = floor.tiles?.[selected] ?? buildingTiles(card.pads[selected])}
+	{#key tiles}<canvas class="lattice" aria-hidden="true" {@attach (canvas) => lattice(canvas, tiles)}
+		style:left={spot.point.x * unit + 'px'} style:top={(spot.point.y - groundOffset) * unit + 'px'}
+		style:width={gridReach * 4 * halfTile.x * unit + 'px'} style:height={gridReach * 4 * halfTile.y * unit + 'px'}></canvas>{/key}
 	<button class="foot" data-foundation={selected}
 		{@attach (button) => { button.focus({ preventScroll: true }); }} aria-label={'Place ' + card.pads[selected].name}
 		style:left={spot.point.x * unit + 'px'} style:top={(spot.point.y - groundOffset) * unit + 'px'}
@@ -200,7 +220,7 @@
 			e.preventDefault();
 			const dx = Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft');
 			const dy = Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp');
-			aim(nearest(sites, spot.point.x + dx * 2 * halfTile.x, spot.point.y + dy * 2 * halfTile.y));
+			aim(nearest(sites, spot.point.x + dx * 4 * halfTile.x, spot.point.y + dy * 4 * halfTile.y));
 		}}
 		onclick={() => put(selected, spot.by)}>
 		<canvas {@attach (canvas) => paint(canvas, selected)}
@@ -212,14 +232,15 @@
 		{/if}
 	</button>
 {/if}
-{#each tool === 'remove' ? switches : ghosts ?? [] as s}
-	{@const action = tool === 'remove' ? 'Remove' : 'Place'}
+{#each tool === 'remove' || tool === 'fiber' ? switches : ghosts ?? [] as s}
+	{@const action = tool === 'remove' ? 'Remove' : tool === 'fiber' ? 'Wire' : 'Place'}
+	{@const label = action + (s.fabric ? ' fabric' : ' switch') + ' · ' + card.pads[s.owner].name}
 	{@const group = s.peers.map(i => card.pads[i].name).join(', ')}
-	<button class="switch" data-switch-owner={s.owner} data-bay={s.bay}
-		aria-label={action + ' switch · ' + card.pads[s.owner].name + ' · ' + group}
-		title={action + ' switch · ' + group}
+	<button class="switch" class:fabric={s.fabric} data-switch-owner={s.owner} data-bay={s.bay}
+		aria-label={label + ' · ' + group}
+		title={label + ' · ' + group}
 		style:left={s.x * unit + 'px'} style:top={(s.y - groundOffset - 9) * unit + 'px'}
-		onclick={() => fitSwitch(s)}></button>
+		onclick={() => tool === 'fiber' ? wireOwner(s.owner) : fitSwitch(s)}></button>
 {/each}
 {#each cuts as cable}
 	<button class="cut" data-cut={cable.index} aria-label={'Cut ' + cable.label}
@@ -235,32 +256,55 @@
 			{@const p = floor.positions[i]}
 			<button class="lot" data-build={i} aria-label={'Build ' + card.pads[i].name}
 				style:left={p.x * unit + 'px'} style:top={(p.y - groundOffset) * unit + 'px'}
-				onclick={() => choose(i)}>+ {card.pads[i].name}</button>
+				onclick={() => choose(i)}>+ {unit < 0.55 ? card.pads[i].name.split(' ').at(-1) : card.pads[i].name}</button>
 		{/if}
 	{/each}
 {/if}
-<nav aria-label="Construction">
+<nav class="desktop-panel game-keys" data-tool-group aria-label="Construction">
 	{#if tip && (!tutorial || targetCable)}<output class:danger={targetCable}>{tip}</output>{/if}
 	{#each layout as site, i}
 		{#if !site && !card.site}
 			{@const name = card.pads[i].name}
-			<button data-build={i} aria-label={'Build ' + name} title={'Build ' + name}
-				aria-pressed={tool === i} onclick={() => choose(i)}>
-				<canvas {@attach (canvas) => paint(canvas, i, true)}></canvas>
-				<span>{name}</span>
-			</button>
+			<HelpTip hold text={'Build ' + name + ' · Select a foundation.'}>
+				{#snippet target(id)}
+					<button data-build={i} aria-label={'Build ' + name} aria-describedby={id}
+						aria-pressed={tool === i} onclick={() => choose(i)}>
+						<canvas aria-hidden="true" {@attach (canvas) => paint(canvas, i, true)}></canvas>
+					</button>
+				{/snippet}
+			</HelpTip>
 		{/if}
 	{/each}
-	<button data-fiber aria-label="Fiber" title="Fiber · select two machines" aria-pressed={tool === 'fiber'}
-		onclick={() => choose('fiber')}><PixelIcon name="Cable" size={18} /><span>Fiber</span></button>
+	<HelpTip hold text="Fiber · Select two machines to connect.">
+		{#snippet target(id)}
+			<button data-fiber aria-label="Fiber" aria-describedby={id} aria-pressed={tool === 'fiber'}
+				onclick={() => choose('fiber')}><PixelIcon name="Cable" size={18} /></button>
+		{/snippet}
+	</HelpTip>
 	{#if card.site}
-		<button data-switch-tool aria-label="Switch" title="Bundle adjacent fibers · no extra delay or rent"
-			aria-pressed={tool === 'switch'} onclick={() => choose('switch')}>
-			<PixelIcon name="Workflow" size={18} /><span>Switch</span>
-		</button>
+		<HelpTip hold text="Switch · Share one trunk across up to five branches.">
+			{#snippet target(id)}
+				<button data-switch-tool aria-label="Switch" aria-describedby={id}
+					aria-pressed={tool === 'switch'} onclick={() => choose('switch')}>
+					<PixelIcon name="Workflow" size={18} />
+				</button>
+			{/snippet}
+		</HelpTip>
+		<HelpTip hold text={'Fabric · Bundle up to ' + fabricBranches + ' links. Use Fiber on the panel to connect another device.'}>
+			{#snippet target(id)}
+				<button data-fabric-tool aria-label="Fabric" aria-describedby={id}
+					aria-pressed={tool === 'fabric'} onclick={() => choose('fabric')}>
+					<PixelIcon name="Fabric" size={18} />
+				</button>
+			{/snippet}
+		</HelpTip>
 	{/if}
-	<button data-remove aria-label="Remove building or cable" title="Remove building or cable"
-		aria-pressed={tool === 'remove'} onclick={() => choose('remove')}><PixelIcon name="Trash2" size={18} /></button>
+	<HelpTip hold text="Remove a building or cut a cable.">
+		{#snippet target(id)}
+			<button data-remove aria-label="Remove building or cable" aria-describedby={id}
+				aria-pressed={tool === 'remove'} onclick={() => choose('remove')}><PixelIcon name="Trash2" size={18} /></button>
+		{/snippet}
+	</HelpTip>
 </nav>
 <style>
 	nav, button { display: flex; align-items: center; justify-content: center; gap: 4px; }
@@ -270,36 +314,40 @@
 		inset-inline: 0;
 		margin-inline: auto;
 		width: max-content;
-		bottom: 6px;
-		height: 52px;
+		bottom: 2px;
+		height: var(--ui-tool-size);
 		box-sizing: border-box;
-		padding: 4px;
-		background: var(--lunar-panel) url('/hud-finish.png') left top / 8px 64px repeat-x;
-		border: 1px solid var(--lunar-rim);
-		border-bottom: 3px solid var(--lunar-inset);
-		border-top: 2px solid var(--lunar-stone);
+		padding: 0;
+		gap: 2px;
+		background: var(--lunar-panel);
 	}
 	button, output {
 		font: var(--game-label);
 		padding: 0 8px;
 		color: var(--lunar-light);
-		background: #1c3040;
-		border: 1px solid #475e6b;
+		background: var(--lunar-raised);
+		border: 1px solid var(--lunar-edge);
 	}
 	button { cursor: pointer; min-width: 38px; height: 40px; }
 	button:is(:hover,:focus-visible,[aria-pressed='true']) {
-		background: #244642;
+		background: var(--lunar-selected);
 		border-color: currentColor;
-		color: var(--lunar-mint);
+		color: var(--lunar-sand);
 	}
-	[data-remove]:is(:hover,[aria-pressed='true']) { color: var(--lunar-coral); }
+	nav button[aria-pressed='true'] {
+		background: var(--lunar-sand);
+		color: var(--lunar-night);
+		border-color: var(--lunar-light);
+	}
+	[data-remove]:hover { color: var(--lunar-coral); }
+	nav [data-remove][aria-pressed='true'] { background: var(--lunar-coral); color: var(--lunar-night); }
 	.lot {
 		white-space: nowrap;
 		position: absolute;
 		transform: translate(-50%, -50%);
-		border: 1px dashed #7fa7af;
-		background: #132b39da;
-		color: #b7dee7;
+		border: 1px dashed var(--lunar-rim);
+		background: var(--lunar-glass);
+		color: var(--lunar-light);
 	}
 	button.switch:is(:enabled, :hover) {
 		position: absolute;
@@ -310,6 +358,10 @@
 		background: transparent;
 		border: 0;
 		cursor: crosshair;
+	}
+	button.switch.fabric:is(:enabled, :hover) {
+		width: max(40px, calc(94 * var(--art-unit)));
+		height: max(40px, calc(66 * var(--art-unit)));
 	}
 	.foot, .cut { position: absolute; transform: translate(-50%, -50%); z-index: 2; }
 	.cut { z-index: 3; }
@@ -325,6 +377,7 @@
 		outline: none;
 	}
 	canvas { image-rendering: pixelated; pointer-events: none; }
+	.lattice { position: absolute; transform: translate(-50%, -50%); z-index: 1; }
 	.foot canvas {
 		position: absolute; bottom: calc(50% - 82 * var(--art-unit));
 		opacity: .8; z-index: -1;
@@ -335,8 +388,16 @@
 	}
 	output {
 		position: absolute; bottom: calc(100% + 6px); width: max-content;
-		pointer-events: none; padding: 4px 8px; color: var(--lunar-mint);
+		pointer-events: none; padding: 4px 8px; color: var(--lunar-sand);
 	}
 	output.danger { color: var(--lunar-coral); }
-	@media (max-width: 1160px) { span { display: none; } }
+	nav button { min-width: 44px; padding: 0 3px; background: var(--lunar-panel); }
+	nav output { border: 0; padding: 1px 4px; }
+	@media (min-width: 960px) and (pointer: fine) {
+		nav { bottom: var(--ui-bar-inset); }
+		nav button { min-width: var(--ui-tool-size); height: var(--ui-tool-size); padding: 0 var(--ui-seam); }
+		nav canvas { max-height: calc(var(--ui-tool-size) - var(--ui-seam)); }
+	}
+	/* The center tool strip needs its own row once it meets either transport panel. */
+	@media (max-width: 810px) { nav { bottom: 48px; height: 44px; padding: 2px; } }
 </style>

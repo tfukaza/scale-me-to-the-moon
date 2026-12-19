@@ -331,10 +331,10 @@
 	.auction-in-panel { display:none; margin-bottom:8px; }
 	aside { top:var(--hud-gap); right:var(--hud-gap); width:min(438px,calc(100% - 2 * var(--hud-gap))); max-height:calc(100% - var(--dock-clearance,112px) - 2 * var(--hud-gap)); overflow:auto; overscroll-behavior:contain; padding:12px; }
 	h1 { margin:0; flex:1; font:600 17px var(--body); }
-	button,select { color:var(--ink); background:var(--lunar-track); border:1px solid var(--lunar-rim); padding:5px 8px; min-height:30px; }
+	button,select { color:var(--ink); background-color:var(--lunar-track); border:1px solid var(--lunar-rim); padding:5px 8px; min-height:30px; }
 	button:disabled { opacity:.5; } .close { padding:4px; min-width:28px; } header { margin-bottom:10px; }
 	label,dl div { display:flex; align-items:center; justify-content:space-between; gap:6px; border-bottom:1px solid var(--lunar-edge); padding:5px 0; font-size:13px; }
-	select { max-width:65%; } .actions { flex-wrap:wrap; margin:8px 0; }
+	select { max-width:65%; padding-inline-end:var(--ui-select-arrow); } .actions { flex-wrap:wrap; margin:8px 0; }
 	.rule,.evidence article { background:var(--finish),var(--lunar-panel); padding:8px; border-left:2px solid var(--lunar-muted); display:grid; gap:3px; }
 	.rule code:not(:first-child) { color:#dab997; } .evidence { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; }
 	.incident { margin:8px 0 6px; } .evidence .bad { border-color:#db926e; } small,article span { color:var(--lunar-muted); }

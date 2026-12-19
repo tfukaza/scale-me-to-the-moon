@@ -48,11 +48,11 @@ function terminal(pad: number, lane: 'a' | 'b'): Port<Timers>[] {
 }
 const pads = deck(
 	['client', 'Crews'],
-	['cache', 'Redis'],
+	['cache', 'Redis', 'redis'],
 	['cron', 'Cron A'],
-	['app', 'Node.js'],
+	['app', 'Node.js', 'nodejs'],
 	['cron', 'Cron B'],
-	['store', 'PostgreSQL'],
+	['store', 'PostgreSQL', 'postgresql'],
 );
 const sockets = [...terminal(2, 'a'), ...terminal(4, 'b')];
 const seconds = [0, 1000, 2000, 3000],

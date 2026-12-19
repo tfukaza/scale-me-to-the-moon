@@ -1,5 +1,6 @@
 import type { FloorState } from '../factory/floor-state';
 import type { PlannedEvent, RunEvent } from '../measure/run';
+import type { ClientView } from './resources/client';
 
 /** A run without its own pace plays one interval every 250 real ms at 1×. */
 const defaultStepRealMs = 250;
@@ -11,6 +12,8 @@ export interface RunEvidence {
 	title: string;
 	columns: readonly string[];
 	rows: readonly (readonly string[])[];
+	/** Customer observations at this sample, independent of the machine counters. */
+	clients?: readonly ClientView[];
 	issue?: string;
 }
 export interface RunVisual {

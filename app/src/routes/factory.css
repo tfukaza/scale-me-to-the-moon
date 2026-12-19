@@ -86,7 +86,6 @@ a svg {
 	image-rendering: pixelated;
 }
 .brand strong {
-	letter-spacing: -0.65px;
 	font-size: 19px;
 	font-weight: 680;
 }
@@ -126,7 +125,6 @@ a svg {
 	gap: 8px;
 	margin-left: auto;
 	font: 9px var(--mono);
-	letter-spacing: 1.4px;
 	color: var(--lunar-muted);
 }
 .led {
@@ -155,7 +153,6 @@ main {
 .eyebrow,
 .micro {
 	font: 10px var(--mono);
-	letter-spacing: 1.25px;
 	font-weight: 600;
 }
 .eyebrow {
@@ -177,7 +174,6 @@ main {
 }
 h1 {
 	font-size: clamp(31px, 2.6vw, 45px);
-	letter-spacing: -1.8px;
 	font-weight: 650;
 	line-height: 1.15;
 	margin: 7px 0;
@@ -209,6 +205,14 @@ h1 {
 	justify-content: center;
 	gap: 8px;
 	white-space: nowrap;
+}
+@media (min-width: 960px) and (pointer: fine) {
+	.primary, .secondary {
+		height: auto;
+		min-height: var(--ui-key-height);
+		padding: var(--ui-key-padding);
+		gap: var(--ui-gap);
+	}
 }
 .primary {
 	background: var(--lunar-sand);
@@ -260,7 +264,6 @@ h1 {
 }
 .mrow strong {
 	font: 600 26px/1.12 var(--mono);
-	letter-spacing: -1.8px;
 }
 .mrow > span {
 	font: 11px var(--mono);
@@ -295,7 +298,6 @@ h1 {
 .panel-title h2 {
 	color: var(--lunar-light);
 	font-size: 14px;
-	letter-spacing: -0.3px;
 	font-weight: 620;
 }
 .library,
@@ -510,7 +512,6 @@ footer span {
 }
 .chart-caption span:nth-child(2) {
 	font-size: 8px;
-	letter-spacing: 1px;
 }
 .subtle {
 	margin-left: auto;
@@ -542,7 +543,6 @@ footer span {
 	background: var(--lunar-track);
 	color: var(--lunar-muted);
 	font: 8px var(--mono);
-	letter-spacing: 0.5px;
 	padding: 3px 5px;
 }
 .logrow b.amber {
@@ -710,7 +710,6 @@ footer .led {
 }
 .dialog h2 {
 	font-size: 27px;
-	letter-spacing: -1px;
 	margin-bottom: 9px;
 }
 .dialog h3 {
@@ -843,7 +842,7 @@ footer .led {
 	margin-left: auto;
 }
 .actionrow select {
-	background: var(--lunar-track);
+	background-color: var(--lunar-track);
 	color: var(--ink);
 	border-radius: 4px;
 	font-size: 11px;
@@ -1138,7 +1137,7 @@ main.mode-workspace {
 .game-session .camera-keys button:last-child::after { left: auto; right: 0; translate: none; }
 
 .inspector .machine-icon { width: 32px; height: 30px; object-fit: contain; image-rendering: pixelated; }
-.inspector .panel-title h2 { text-transform: none; letter-spacing: 0; font: 600 14px var(--body); }
+.inspector .panel-title h2 { text-transform: none; font: 600 14px var(--body); }
 
 .mode-workspace { image-rendering:pixelated; }
 .game-session progress { appearance:none; border:0; border-radius:0; background:var(--lunar-raised); }

@@ -61,6 +61,12 @@ export interface WorkloadPlan {
 	/** Stable logical service and optional downstream dependency. */
 	service: string;
 	calls: string;
+	/** Reads use standby on unavailability, or alternate ready services
+	 * when balanced. Each calling Pod owns its copies and reader cursor. */
+	lookup?: { service: string; maxAgeMs: number; first?: string; standby?: string; coalesce?: boolean; balance?: boolean };
+	/** Publish each successful commit asynchronously to another service. */
+	replicateTo?: string;
+	readOnly?: boolean;
 	weight: number;
 	every: number;
 	completions: number;
@@ -97,14 +103,17 @@ export interface Requests {
 	deadline: number;
 	version?: number;
 	via?: string;
+	key?: string;
 }
 export interface Demand {
 	duration: number;
+	readonly linkLoss?: readonly import('../engine/link-loss').LinkLoss[];
 	/** Fictional rates in hundredths of a credit per unit-second. */
 	prices?: Partial<Record<Purchase | 'managed', number>>;
 	requests?: Requests[];
 	jobs?: { at: number; count: number; workMs: number; service: string; region?: string; gpu?: boolean }[];
-	records?: { at: number; service: string; key: string; action: 'read' | 'write'; region?: string }[];
+	records?: { at: number; service: string; key: string; action: 'read' | 'write'; region?: string;
+		via?: string; version?: number }[];
 	faults?: Fault[];
 }
 export const host = (id: string, region: string, rect: Area, purchase: Purchase = 'owned'): HostPlan => ({
@@ -222,8 +231,8 @@ export function validPlan(value: unknown): value is Infrastructure {
 					id(w.id) &&
 					exists(w.region) &&
 					n(w.units, 1, 140) &&
-					n(w.max, 1, 40) &&
-					n(w.replicas, 1, 40) &&
+					n(w.max, 1, 64) &&
+					n(w.replicas, 1, 64) &&
 					(!w.standalone || hosts.some((h) => h.region === w.region && h.id === w.standalone)) &&
 					(!w.requiredHost ||
 						(!w.standalone && hosts.some((h) => h.region === w.region && h.id === w.requiredHost))) &&
@@ -244,6 +253,14 @@ export function validPlan(value: unknown): value is Infrastructure {
 							: w.controller === 'Deployment' ||
 								(w.image === 'ffmpeg' && ['Job', 'CronJob'].includes(w.controller))) &&
 					(!w.volume || w.image === 'postgresql') &&
+					(!w.lookup || (typeof w.lookup.service === 'string' && typeof w.lookup.maxAgeMs === 'number' &&
+						w.lookup.maxAgeMs >= 0 && (w.lookup.first === undefined || typeof w.lookup.first === 'string') &&
+						(w.lookup.standby === undefined || typeof w.lookup.standby === 'string') &&
+						(w.lookup.balance === undefined || typeof w.lookup.balance === 'boolean') &&
+						(!w.lookup.balance || (!!w.lookup.standby && w.lookup.standby !== (w.lookup.first ?? w.lookup.service))) &&
+						(w.lookup.coalesce === undefined || typeof w.lookup.coalesce === 'boolean'))) &&
+					(w.replicateTo === undefined || (w.image === 'postgresql' && typeof w.replicateTo === 'string')) &&
+					(w.readOnly === undefined || (w.image === 'postgresql' && typeof w.readOnly === 'boolean')) &&
 					[w.service, w.calls, w.selector].every((s) => typeof s === 'string') &&
 					[w.gpu, w.volume, w.autoscale, w.sidecar, w.tolerate].every((b) => typeof b === 'boolean'),
 			) &&

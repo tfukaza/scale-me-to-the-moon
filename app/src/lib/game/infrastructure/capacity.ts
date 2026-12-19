@@ -88,16 +88,29 @@ export class NodeCapacity {
 		this.peers.set(w.id, (this.peers.get(w.id) ?? 0) + delta);
 	}
 	/** Placement restrictions independent of the number of free units. */
-	exclusion(w: WorkloadPlan, zone?: string) {
+	// Preserve the first failed constraint independently of its wording.
+	// An empty slot may still be unsuitable for the requested workload.
+	restriction(w: WorkloadPlan, zone?: string) {
 		const h = this.spec;
-		if (w.standalone ? h.id !== w.standalone || h.joined : !h.joined) return 'Not connected';
-		if (w.requiredHost && h.id !== w.requiredHost) return 'Requires host ' + w.requiredHost;
-		if (this.managed && (w.controller === 'DaemonSet' || w.gpu || w.volume)) return 'Managed pool incompatible';
-		if (zone && h.zone !== zone) return 'Volume in zone ' + zone;
-		if (w.gpu && !h.gpu) return 'Requires GPU';
-		if (w.selector && h.pool !== w.selector) return 'Requires pool ' + w.selector;
-		if (excluded(this.taint, w.tolerate)) return 'Untolerated ' + this.taint;
-		return '';
+		if (w.standalone ? h.id !== w.standalone || h.joined : !h.joined) return 'connection';
+		if (w.requiredHost && h.id !== w.requiredHost) return 'host';
+		if (this.managed && (w.controller === 'DaemonSet' || w.gpu || w.volume)) return 'managed';
+		if (zone && h.zone !== zone) return 'zone';
+		if (w.gpu && !h.gpu) return 'gpu';
+		if (w.selector && h.pool !== w.selector) return 'pool';
+		if (excluded(this.taint, w.tolerate)) return 'taint';
+	}
+	exclusion(w: WorkloadPlan, zone?: string) {
+		switch (this.restriction(w, zone)) {
+			case 'connection': return 'Not connected';
+			case 'host': return 'Requires host ' + w.requiredHost;
+			case 'managed': return 'Managed pool incompatible';
+			case 'zone': return 'Volume in zone ' + zone;
+			case 'gpu': return 'Requires GPU';
+			case 'pool': return 'Requires pool ' + w.selector;
+			case 'taint': return 'Untolerated ' + this.taint;
+			default: return '';
+		}
 	}
 	reason(w: WorkloadPlan, zone?: string) {
 		const restriction = this.exclusion(w, zone);
@@ -111,6 +124,8 @@ export class NodeCapacity {
 
 /** Costs are in fictional credits. Benchmarks use a short contract covering the measured window. */
 export class InfrastructureLedger {
+	/** Actual whole-host charges. Managed pools are billed by active units. */
+	onHostCharge?: (node: NodeCapacity, price: number) => void;
 	purchase = 0;
 	rent = 0;
 	storage = 0;
@@ -121,6 +136,9 @@ export class InfrastructureLedger {
 	constructor(plan: Infrastructure, prices?: Demand['prices']) {
 		this.prices = { ...rates, ...prices };
 		for (const h of plan.hosts) if (h.purchase === 'owned') this.purchase += area(h) * 0.5 * (h.gpu ? 2 : 1);
+	}
+	unitRate(h: HostPlan) {
+		return (this.prices[h.purchase] * (h.gpu ? 2 : 1)) / 100;
 	}
 	charge(node: NodeCapacity) {
 		const h = node.spec;
@@ -136,9 +154,11 @@ export class InfrastructureLedger {
 			node.phase !== 'starting'
 		)
 			return;
-		const rate = (this.prices[h.purchase] * (h.gpu ? 2 : 1)) / 100;
-		this.rent += node.size * rate;
+		const rate = this.unitRate(h);
+		const price = node.size * rate;
+		this.rent += price;
 		this.idle += (node.size - node.billableUnits) * rate;
+		this.onHostCharge?.(node, price);
 	}
 	total(network: RegionalNetwork) {
 		return this.purchase + this.storage + this.rent + this.managed + network.cost + network.plan.links.length;

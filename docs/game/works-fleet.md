@@ -37,7 +37,7 @@ A placement pin abstracts routine installation and wiring. A timed pin records a
 
 ## What the transfer preserved
 
-I replayed each of the [17 goals](../../app/src/lib/pallet/works/fleet.ts) on its starter and a [passing pin arrangement](../../app/src/lib/pallet/works/__tests__/fleet-wins.ts) at seed 7143. Every starter failed. Every passing design also passed at 4919. The [tests](../../app/src/lib/pallet/works/__tests__/fleet.test.ts) compare marks after renaming inputs and removing targets. The 25 fleet checks and the engine, profile and simulation boundary checks passed. These are headless results.
+I replayed each of the [17 goals](../../app/src/lib/pallet/works/fleet.ts) on its starter and a passing pin arrangement at seed 7143. Every starter failed. Every passing design also passed at 4919. The tests compare marks after renaming inputs and removing targets. The 25 fleet checks and the engine, profile and simulation boundary checks passed. These are headless results.
 
 | Experiment | Matched observation | What to inspect |
 |---|---|---|

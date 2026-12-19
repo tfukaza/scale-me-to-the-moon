@@ -24,4 +24,7 @@
 	}
 	button[aria-pressed="true"] :global(svg) { color: var(--lunar-sand); }
 	button:focus-visible { outline: 2px solid var(--lunar-cyan); outline-offset: 1px; }
+	@media (min-width: 960px) and (pointer: fine) {
+		button { min-height: var(--ui-key-height); padding: var(--ui-key-padding); gap: var(--ui-gap); }
+	}
 </style>

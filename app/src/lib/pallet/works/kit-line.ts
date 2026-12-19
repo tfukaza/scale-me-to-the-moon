@@ -1,6 +1,6 @@
 import { piece } from '../../game/resources/order';
-import { dispatch, fulfillment, premiere } from './line-cards';
-import { fit, type Batch, type LineCard } from './line-core';
+import { withServerPool, dispatch, fulfillment, premiere } from './line-cards';
+import { fit, workClass, type Batch, type LineCard } from './line-core';
 import { readingList } from './line-feed';
 import { line } from './line';
 import { kits, names, packFilters } from './packages';
@@ -20,7 +20,7 @@ function assemble(card: LineCard, quick: number[], regular: number[], labels: [s
 		msPerPiece: 1000,
 		priority: String(quick[0]),
 		work: batch.work.map((job) => {
-			const short = job.kind === batch.priority;
+			const short = workClass(job) === batch.priority;
 			const parts = short ? quick : regular;
 			const wanted = parts.map((part) => piece(part, job.key));
 			const payload = parts.map((part) => piece(part, job.key));
@@ -33,9 +33,9 @@ const truck: LineCard = {
 	...dispatch,
 	cargo: 'order',
 	title: 'Shuttle pickup',
-	promise: '7 nozzles ≤ 2 s each · 5 tanks ≤ 6 s each',
+	promise: '7 nozzles ≤ 2.1 s each · 5 tanks ≤ 6.1 s each',
 	brief:
-		'Eight tanks wait. Two urgent nozzles arrive each second from 1 to 5 s. Each Celery worker finishes one part a second. Get 7 nozzles ready within 2 s each and 5 tanks within 6 s.',
+		'Eight tanks wait. Two urgent nozzles arrive each second from 1 to 5 s. Each Node.js worker finishes one part a second. Get 7 nozzles ready within 2.1 s each and 5 tanks within 6.1 s.',
 	lesson:
 		'Both workers stay busy either way. Weighted turns share them between deadlines. Always picking urgent nozzles leaves tanks behind.',
 	sockets: (['first', 'second', 'third'] as const).map((key, i) => ({
@@ -51,8 +51,8 @@ const truck: LineCard = {
 	})),
 	load: assemble(dispatch, [2], [4], ['Nozzle', 'Tank']),
 	goals: [
-		['priority', 'Nozzles in 2 s', 7],
-		['other', 'Tanks in 6 s', 5],
+		['priority', 'Nozzles in 2.1 s', 7],
+		['other', 'Tanks in 6.1 s', 5],
 		['lease', 'Lease', 10, true, '$/hr'],
 	],
 };
@@ -65,7 +65,7 @@ const reservations: LineCard = {
 	cargo: 'order',
 	title: 'One last cone',
 	brief:
-		'Orders 1 and 4 both want the only cone. A worker needs 3 s to reserve stock and 1 s to ship. Send three complete boxes by 8 s and no empty boxes.',
+		'Orders 1 and 4 both want the only cone. A worker needs 3 s to reserve stock and 1 s to ship. Send three complete boxes by 8.1 s and no empty boxes.',
 	lesson:
 		'A finished reservation can still report an empty shelf. A chain submits the shipping job only after a successful reservation.',
 	load: {
@@ -78,7 +78,7 @@ const reservations: LineCard = {
 		})),
 	},
 	goals: [
-		['correct', 'Shipped by 8 s', 3],
+		['correct', 'Shipped by 8.1 s', 3],
 		['early', 'Empty shipments', 0, true],
 	],
 };
@@ -88,7 +88,7 @@ const revisions: LineCard = {
 	cargo: 'order',
 	title: 'Revised flight plan',
 	brief:
-		'Three crews upgrade a capsule to revision 2. Each asks for a clone 250 ms later. An edit takes 3 s, a clone takes 1 s. Send three current capsules by 8 s.',
+		'Three crews upgrade a capsule to revision 2. Each asks for a clone 250 ms later. An edit takes 3 s, a clone takes 1 s. Send three current capsules by 8.1 s.',
 	lesson:
 		'A queue hands out jobs in order, yet a clone can finish before an edit. A shared key per order makes related jobs wait and leaves independent orders free to run.',
 	load: {
@@ -104,11 +104,12 @@ const revisions: LineCard = {
 		})),
 	},
 	goals: [
-		['correct', 'Current by 8 s', 3],
+		['correct', 'Current by 8.1 s', 3],
 		['early', 'Old capsules', 0, true],
 	],
 };
 
+const confirmations = jobs(confirm).signals!;
 const clearance: LineCard = {
 	...confirm,
 	cargo: 'order',
@@ -125,9 +126,9 @@ const clearance: LineCard = {
 				'Wait for',
 				'Require these receipts for the same order before submitting the shipping job. Without a gate the job leaves immediately.',
 				['None', []],
-				['Stock', ['Stock']],
-				['Payment', ['Payment']],
-				['Both', ['Stock', 'Payment']],
+				['Stock', ['stock']],
+				['Payment', ['payment']],
+				['Both', ['stock', 'payment']],
 			),
 			toggles: ['Stock', 'Payment'],
 		},
@@ -143,10 +144,13 @@ const clearance: LineCard = {
 	],
 	load: {
 		...jobs(confirm),
-		signals: jobs(confirm).signals!.map((signal) => ({
-			...signal,
-			item: piece(signal.field === 'Stock' ? 4 : 5, signal.key),
-		})),
+		signals: {
+			...confirmations,
+			arrivals: confirmations.arrivals.map((signal) => ({
+				...signal,
+				item: piece(signal.field === 'stock' ? 4 : 5, signal.key),
+			})),
+		},
 		work: jobs(confirm).work.map((job) => ({
 			...job,
 			box: { wanted: [piece(4, job.key), piece(5, job.key)], payload: [] },
@@ -245,7 +249,7 @@ films[1].brief =
 
 export const kitLine: Line<LineCard> = {
 	extra: new Map([[rush, limited]]),
-	cards: [truck, reservations, revisions, clearance, quiet, rush, ...films],
+	cards: [...[truck, reservations, revisions, clearance].map(withServerPool), quiet, rush, ...films],
 	run(card, pins, seed) {
 		return card.load.mode === 'projection' ? kits.run(card, pins, seed) : line.run(card, pins, seed);
 	},

@@ -38,8 +38,7 @@ export const goals = Object.entries(specs).map(([id, [chapter, title]]) => ({
 }));
 export function plan(id: string, b: Installation, seed: number): SimulationPlan {
 	const timing = { duration: 5000, interval: 100, pace: 1 };
-	const [chapter] = specs[id],
-		market = chapter === 'marketplace';
+	const demand = specs[id][5];
 	const input = b.nodes.find((n) => n.tool === 'fiber');
 	const next = (from: string | undefined, t: Tool) =>
 		b.nodes.find((n) => n.tool === t && b.links.some(([a, z]) => a === from && z === n.id));
@@ -56,11 +55,11 @@ export function plan(id: string, b: Installation, seed: number): SimulationPlan 
 		active.add(tool);
 		requests.push({ request, result, work, valid, write, store: next(app?.id, tool)?.id ?? '' });
 	}
-	if (market || chapter === 'product-catalog') {
-		const layout = market ? (s.productStore === 'MongoDB' ? 'MongoDB document' : next(app.id, 'db')?.settings.product) : s.product;
+	if (demand.products) {
+		const layout = demand.routeByService ? (s.productStore === 'MongoDB' ? 'MongoDB document' : next(app.id, 'db')?.settings.product) : s.product;
 		const tool = layout === 'MongoDB document' ? 'mongo' : 'db',
 			ref = s.supplier === 'Reference';
-		for (const kind of market ? ['laptop'] : ['book', 'shirt', 'laptop']) {
+		for (const kind of demand.products) {
 			const p = productRead(layout ?? 'Book columns', kind, ref);
 			add(
 				tool,
@@ -70,13 +69,13 @@ export function plan(id: string, b: Installation, seed: number): SimulationPlan 
 				p.valid,
 			);
 		}
-		if (id === 'supplier-edit') {
-			const writes = supplierUpdate(100, ref);
+		if (demand.renameListings !== undefined) {
+			const writes = supplierUpdate(demand.renameListings, ref);
 			add(tool, 'Rename', writes + ' records changed', writes * 3, true, true);
 		}
 	}
-	if (market || chapter === 'history-store') {
-		const tool = market
+	if (demand.historySize !== undefined) {
+		const tool = demand.routeByService
 			? s.events === 'Cassandra'
 				? 'cassandra'
 				: s.events === 'DynamoDB'
@@ -85,7 +84,7 @@ export function plan(id: string, b: Installation, seed: number): SimulationPlan 
 			: 'cassandra';
 		const config = next(app.id, tool)?.settings;
 		const group = tool === 'db' ? (config?.eventIndex === 'Enabled' ? 'User' : 'Event') : (config?.historyKey ?? 'Event');
-		const size = id === 'archive-events' ? 365 : id === 'find-events' ? 16 : 90;
+		const size = demand.historySize;
 		const h = historyRead(group, tool === 'db' || config?.historyOrder === 'Newest first', size);
 		rows = h.rows;
 		visits = h.visits;
@@ -98,18 +97,18 @@ export function plan(id: string, b: Installation, seed: number): SimulationPlan 
 			h.found.every((n, i) => n === size - i - 1) && h.found.length === 10,
 		);
 	}
-	if (market || chapter === 'people') {
+	if (demand.contacts) {
 		const graph = new Relationships();
 		for (const person of ['Bo', 'Cy']) {
 			graph.connect('Jo', person);
 			graph.connect(person, 'Rae');
 		}
-		for (let i = 0; i < 140; i++) graph.connect(id === 'popular-friends' || market ? 'Bo' : 'Other', 'Fan ' + i);
-		const network = !market ? s.network : s.contacts === 'Neo4j' ? 'Neo4j'
+		for (let i = 0; i < demand.contacts.fans; i++) graph.connect(demand.contacts.hub, 'Fan ' + i);
+		const network = !demand.routeByService ? s.network : s.contacts === 'Neo4j' ? 'Neo4j'
 			: next(app.id, 'db')?.settings.friendIndex === 'Enabled' ? 'SQL index' : 'SQL scan';
-		const capped = market ? s.neighborLimit === '8' : s.depth?.includes('cap');
+		const capped = demand.routeByService ? s.neighborLimit === '8' : s.depth?.includes('cap');
 		const r = graph.query('Jo', Number(s.depth?.[0] ?? 1), network, capped ? 8 : Infinity);
-		const direct = id === 'direct-friends';
+		const direct = demand.contacts.query === 'direct';
 		add(
 			network === 'Neo4j' ? 'neo' : 'db',
 			direct ? 'Jo’s contacts' : 'Top suggestion',
@@ -118,7 +117,7 @@ export function plan(id: string, b: Installation, seed: number): SimulationPlan 
 			direct ? r.result.join() === 'Bo,Cy' : r.result[0] === 'Rae' && r.mutual === 2,
 		);
 	}
-	if (market) {
+	if (demand.interruptedCheckout) {
 		const order = checkout(s.orders === 'Transaction', true);
 		add(
 			'db',
@@ -131,7 +130,7 @@ export function plan(id: string, b: Installation, seed: number): SimulationPlan 
 	}
 	for (const t of active) if (!next(app.id, t)) return invalid('Connect Node.js to ' + equipment[t].name + '.');
 	const rent = [...active].reduce((n, t) => n + equipment[t].price, 0);
-	const run = new StorageRun(requests, input.id, app.id, storageSchedule(timing, id === 'product-page' ? 34 : market ? 22 : 60), seed);
+	const run = new StorageRun(requests, input.id, app.id, storageSchedule(timing, demand.spacingMs), seed);
 	return {
 		...timing,
 		model: {

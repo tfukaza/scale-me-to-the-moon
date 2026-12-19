@@ -1,4 +1,17 @@
+import { missedDeadline } from './deadline';
 import type { PackingSlip, Supply } from './packing-slip';
+
+const partCount = 6;
+/** A kit's family stamp stays on the ticket. Expose the interchangeable
+ * part only if the actual supplied value contains exactly one beside it.
+ * Unknown shapes and ambiguous bundles stay sealed. No expected revision
+ * or customer entitlement is available to the machinery. */
+export function kitInsert(contents?: number, stamp?: number) {
+	if (!contents || stamp === undefined || !Number.isInteger(stamp) || stamp < 0 || stamp >= partCount ||
+		!Number.isInteger(contents) || contents < 1 || contents >= (1 << partCount) || !(contents & (1 << stamp))) return;
+	const insert = contents ^ (1 << stamp);
+	if (insert && (insert & (insert - 1)) === 0) return Math.log2(insert);
+}
 
 /** A stamped part can be copied without changing the part the customer requested. */
 export interface Piece {
@@ -6,11 +19,14 @@ export interface Piece {
 	readonly key: string | number;
 	readonly revision: number;
 	readonly via: Supply;
+	/** The packaged payload that travelled with this record. Matching
+	 * remains by part, key and revision, independent of its presentation. */
+	readonly cargo?: string;
 	/** Printed legend for paper records. Matching still uses the typed part, key and revision. */
 	readonly stamp?: 'ID' | 'Queued' | 'Running' | 'Completed' | 'Failed';
 }
 export function piece(part: number, key: Piece['key'], revision = 1, via: Supply = 'primary'): Piece {
-	if (!Number.isInteger(part) || part < 0 || part >= 6) throw new RangeError('Unknown part');
+	if (!Number.isInteger(part) || part < 0 || part >= partCount) throw new RangeError('Unknown part');
 	return { part, key, revision, via };
 }
 
@@ -37,6 +53,26 @@ export interface Inspection {
 	readonly wells: readonly Well[];
 }
 
+/** Display two editions of the same stamped kit side by side in the
+ * delivery's physical order. The packing slip still grades both pieces
+ * by revision. Only the insert well calls out the change of contents. */
+export function compareKitEditions(order: Inspection, stamp: number) {
+	function pair(parts: readonly Piece[]) {
+		if (parts.length !== 2) return;
+		const index = parts[0].part === stamp ? 1 : 0;
+		const tag = parts[1 - index], insert = parts[index];
+		if (tag.part !== stamp || insert.part === stamp ||
+			tag.key !== insert.key || tag.revision !== insert.revision) return;
+		return { tag, insert, index };
+	}
+	const got = pair(order.actual), need = pair(order.wanted);
+	if (!got || !need || got.tag.key !== need.tag.key || got.tag.revision === need.tag.revision) return;
+	const wells = order.actual.map((actual, i) => i === got.index
+		? { actual, wanted: need.insert, fits: false }
+		: { actual, wanted: need.tag, fits: true });
+	return { order: { ...order, wells }, stale: [got.index], received: got.insert, requested: need.insert };
+}
+
 /** The pallet at dispatch. Reads carry lookup stamps or an empty tray.
  * Neither the expected return nor the chosen store belongs on this slip. */
 export interface RequestSlip {
@@ -46,6 +82,8 @@ export interface RequestSlip {
 	readonly address: string;
 	/** Optional short destination, distinct from a full query such as a requested page. */
 	readonly recipient?: string;
+	/** Requested rendition. Two jobs can refer to the same original. */
+	readonly rendition?: { readonly media: 'film' | 'model' };
 	readonly order: Inspection;
 }
 
@@ -85,13 +123,14 @@ export function inspectOrder(
 		return { wanted: p, actual: found, fits: !!exact[i] };
 	});
 	for (const i of unmatched) wells.push({ actual: actual[i], fits: false });
+	const late = missedDeadline(elapsed, limit);
 	const slip: PackingSlip = {
 		bays: wanted.map((p, i) => ({ id: p.part, via: exact[i]?.via ?? 'missing' })),
 		extras: [...unmatched].map((i) => actual[i].part),
 		matched,
 		complete: matched === wanted.length && matched === actual.length,
-		late: elapsed > limit,
-		lateByMs: elapsed > limit ? elapsed - limit : undefined,
+		late,
+		lateByMs: late ? elapsed - limit : undefined,
 	};
 	return { order: { wanted, actual, wells } satisfies Inspection, slip, stale };
 }
@@ -120,13 +159,14 @@ export function inspectPage(
 		if (expected) bays.push({ id: expected.part, via: fits ? received.via : 'missing' });
 		else extras.push(received.part);
 	}
+	const late = missedDeadline(elapsed, limit);
 	const slip: PackingSlip = {
 		bays,
 		extras,
 		matched,
 		complete: matched === wanted.length && matched === actual.length,
-		late: elapsed > limit,
-		lateByMs: elapsed > limit ? elapsed - limit : undefined,
+		late,
+		lateByMs: late ? elapsed - limit : undefined,
 	};
 	return { order: { wanted, actual, wells } satisfies Inspection, slip, stale };
 }

@@ -1,3 +1,4 @@
+import { returnsActs } from './returns-acts';
 import { aiGoals } from './ai-design';
 import { clusterRecaps } from './infrastructure';
 import { summaries as storageScripts } from './storage-scripts';
@@ -13,6 +14,7 @@ export interface RecapPage {
 // Scenario-wide lessons stay true even when the player solves goals out of order
 // or finds a different passing design. Measured details belong to the goal debrief.
 export const recaps: Readonly<Record<string, readonly string[]>> = {
+	'returns-desk': returnsActs.map(a => a.summary),
 	...Object.fromEntries(aiGoals.map(g=>[g.chapter,[g.summary,g.question]])),
  ...clusterRecaps, ...replicasScripts, ...linksScripts, ...growthScripts, ...feedsScripts, ...storageScripts,
 	'first-server': [

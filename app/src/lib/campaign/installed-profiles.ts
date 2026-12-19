@@ -1,3 +1,4 @@
+import * as returns from './returns-plan';
 import { aiGoals, aiPlan } from './ai-design';
 import * as growth from './growth-design';
 import * as storage from './storage-plan';
@@ -198,7 +199,7 @@ for (const recipe of recipeById.values()) {
 	const transaction = transactionContracts[id];
 	if (transaction) {
 		register({ ...goal, title: transaction.title, objective: transaction.objective, targets: transaction.targets,
-			observations: transaction.observations }, ({ board }) => transaction.prepare(board));
+			observations: transaction.observations }, ({ board }, seed) => transaction.prepare(board, seed));
 		continue;
 	}
 	const chapterOffer = chapterOffers[id];
@@ -228,7 +229,7 @@ for (const recipe of recipeById.values()) {
 }
 
 for (const drill of drills) if (!profiles.has(drill.id)) registerDrill(drill);
-for (const series of [replicas, links, feeds, storage, growth]) {
+for (const series of [replicas, links, feeds, storage, growth, returns]) {
 	for (const goal of series.goals) {
 		const location = chapterLocation(goal.id);
 		if (!location) throw new Error('Unplaced data workload ' + goal.id);

@@ -18,10 +18,9 @@ function describe(shift: Shift): Listing {
 	const { card } = shift;
 	const pods = 'kind' in card && (card.kind === 'cluster' || card.kind === 'infrastructure');
 	const tools = card.pads.map((p) => p.name);
-	const stacks = stackArt.filter((key) =>
-		key !== 'postgresql-replica' && tools.some((name) => name === stackNames[key] || name.startsWith(stackNames[key] + ' ')),
-	);
-	const replica = card.pads.some((p) => p.kind === 'replica');
+	const installed = new Set<string | undefined>(card.pads.map(p => p.equipment === 'api-host' ? 'nodejs' : p.equipment));
+	const stacks = stackArt.filter(key => installed.has(key));
+	const replica = installed.has('postgresql-replica');
 	const workers = pods
 		? ('shipment' in card && !!card.shipment && typeof card.shipment === 'object' &&
 			'kind' in card.shipment && card.shipment.kind === 'assembly') || ('batches' in card && !!card.batches)
@@ -30,6 +29,7 @@ function describe(shift: Shift): Listing {
 		...tools,
 		...card.sockets.map((s) => s.title),
 		...stacks,
+		...stacks.map(key => stackNames[key]),
 		pods ? 'Kubernetes K8s Pods containers hosts' : '',
 		replica ? 'read replicas' : '',
 		workers ? 'jobs workers slots' : '',
@@ -40,7 +40,7 @@ function describe(shift: Shift): Listing {
 		shift,
 		workers,
 		title: words(card.title),
-		series: words(shift.chapter + ' ' + card.id),
+		series: words(shift.chapter + ' ' + card.id + ' ' + (shift.premise ?? '')),
 		topics: words(topics.join(' ')),
 		art: pods ? 'pod' : replica ? 'postgresql-replica' : art ?? stacks[0] ?? 'terminal',
 	};

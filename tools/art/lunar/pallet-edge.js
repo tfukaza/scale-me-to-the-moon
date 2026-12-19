@@ -4,6 +4,7 @@ import { vaultTransfer } from './pallet-vault.js';
 import { releaseFrame } from './models.js';
 import { projectPoint } from './infrastructure.js';
 import { dark, iron, pewter, nickel, lamp, ease } from './mechanics.js';
+import { rollerPitch, rollers } from './roller-bed.js';
 // The shallow cache is a refrigerated holding cabinet with two condenser
 // fans. Its gantry lowers a local copy onto a pallet under the open shelf.
 const enamel = 0x387777,
@@ -21,7 +22,7 @@ const inlet = [-39, 45, 8],
 	output = [42, -22, 13],
 	table = [-11, 35, 9];
 const project = (p) => projectPoint(...p);
-function condenser({ block, profile, post, ring, shaft, box, tube }) {
+function condenser({ block, profile, post, ring, shaft, box, tube }, spin) {
 	// Flat-faced pressed casing. The shoulder clears the lifting head at
 	// full travel. The fans sit down in circular wells under welded covers.
 	const cap = new T.Shape();
@@ -42,18 +43,18 @@ function condenser({ block, profile, post, ring, shaft, box, tube }) {
 	}
 	for (const x of [-17, 17]) {
 		block(x, 0, 82, 32, 48, 1.25, wall);
-		block(x, 0, 83, 30, 46, 1.25, enamel);
+		block(x, 0, 83, 30, 46, 1.25, 0x317b71);
 		for (const z of [-19, 19]) for (const dx of [-12, 12]) post(x + dx, z, 84.1, 1.1, 1, bracket);
 		post(x, 1, 84.25, 13.8, 1.25, dark);
-		ring(x, 1, 85.5, 13.6, 1.4, bracket);
-		for (let j = 0; j < 7; j++) {
-			const a = (j * Math.PI * 2) / 7;
-			const blade = block(x + 6.5 * Math.cos(a), 1 + 6.5 * Math.sin(a), 85.4, 9, 3.7, 0.65, pewter);
+		ring(x, 1, 85.5, 13.6, 1.45, 0xe0d3ab);
+		for (let j = 0; j < 5; j++) {
+			const a = ((j + Math.sign(x) * spin / 8) * Math.PI * 2) / 5;
+			const blade = block(x + 6.5 * Math.cos(a), 1 + 6.5 * Math.sin(a), 85.4, 11.4, 4.4, 0.75, 0x9cc8b9);
 			blade.rotation.y = 0.35 - a;
 		}
-		post(x, 1, 85.8, 4, 1.3, nickel);
-		for (const j of [-1, 1]) block(x + j * 5, 1, 86, 1.6, 26, 1.5, iron);
-		for (const z of [-6, 6]) block(x, 1 + z, 86.5, 24, 1.4, 1.25, iron);
+		post(x, 1, 85.8, 3.8, 1.3, 0xc87542);
+		for (const j of [-1, 1]) block(x + j * 5, 1, 86.3, 1.2, 26, 1.5, iron);
+		for (const z of [-6, 6]) block(x, 1 + z, 86.5, 24, 1.1, 1.25, iron);
 	}
 	block(0, 38, 67, 80, 5, 11, sill);
 	block(0, 41, 68, 75, 1, 7, recessed);
@@ -69,8 +70,8 @@ function condenser({ block, profile, post, ring, shaft, box, tube }) {
 				[x * 0.35, -21, 95],
 				[x * 0.3, -21, 84],
 			],
-			1.9,
-			bracket,
+			2.1,
+			0xb87445,
 		);
 		for (const u of [x, x * 0.3]) post(u, -21, 83.5, 3.2, 4, sill);
 	}
@@ -93,7 +94,7 @@ function memory(m) {
 	for (const x of [-32, 32]) for (const z of [-31, 29]) post(x, z, 94, 1.8, 1.2, nickel);
 	redisKeys(m, 94, 0);
 }
-function casework(m, redis) {
+function casework(m, redis, spin = 0) {
 	const { block, post, box, shaft, ring, tube } = m;
 	block(0, 0, 0, 81, 80, 4, iron);
 	block(0, 0, 4, 80, 79, 3, pewter);
@@ -124,8 +125,7 @@ function casework(m, redis) {
 	const [x, z, h] = table;
 	// A recessed socket under the picker. Keep the rollers on the two
 	// rails so the carrier can pass between them without crossing steel.
-	block(x, z, h - 6, 31, 29, 4.2, sill);
-	block(x, z, h - 1.75, 28, 28, 0.7, 0x101721);
+	block(x, z, h - 6, 31, 29, 0.8, 0x101721);
 	for (const sign of [-1, 1]) {
 		block(x + 14.5 * sign, z, h - 1.6, 2.5, 29, 2.5, lip);
 		block(x, z + 14 * sign, h - 1.6, 26, 1.8, 2.6, pewter);
@@ -184,7 +184,18 @@ function casework(m, redis) {
 	shaft(39, -22, 14, 10, 2, iron, true);
 	ring(40, -22, 14, 8, 1.5, nickel, 'x');
 	if (redis) memory(m);
-	else condenser(m);
+	else condenser(m, spin);
+}
+
+function liftBed(m) {
+	const [x, z, h] = table;
+	m.block(x, z, h - 4, 26, 25, 2.2, iron);
+	rollers(m, x - 2 * rollerPitch, z, h, 5, 22);
+	for (const side of [-1, 1]) {
+		m.block(x, z + side * 11.9, h - 3.5, 26, 2.8, 3.1, sill);
+		m.block(x, z + side * 11.9, h - 0.4, 25, 2.2, 0.9, nickel);
+		for (const at of [-9.4, 9.4]) m.shaft(x + at, z + side * 13.2, h - 1.9, 1.1, 1.5, pewter);
+	}
 }
 function pickup(slot, t) {
 	// A normally retracted vacuum cup. Lead the duplicate out past the
@@ -194,8 +205,8 @@ function pickup(slot, t) {
 	const u = ease((t - 0.24) / 0.45);
 	const v = ease((t - 0.1) / 0.25) - ease((t - 0.61) / 0.19);
 	const x = source + (table[0] - source) * sweep;
-	const z = depth + (table[1] - depth) * sweep + v * 15;
-	const y = h + (table[2] + 7 - h) * u + v * 3;
+	const z = depth + (table[1] - depth) * sweep + v * 25;
+	const y = h + (table[2] + 7 - h) * u + v * 2;
 	const lower = ease(t / 0.1);
 	const reset = ease((t - 0.77) / 0.23);
 	const record = [x, z, y];
@@ -269,6 +280,26 @@ function chamber({ block, box }, phase, purge) {
 	for (let j = 0; j < 5; j++)
 		box(x + 10, z - 8 + j * 4, 3, 1, 2.4, 4, j <= phase ? lamp(purge ? 0xff935e : 0x6af3cb) : iron);
 }
+// A detented brass pointer runs on the two shelf lips. Empty brass
+// sockets stay dark until a full cabinet has an eviction candidate.
+function escapement({ block, box, shaft }, step) {
+	if (step === 0) {
+		block(0, 44, 32, 66, 3, 8, iron);
+		shaft(0, 46, 35, 1.4, 62, nickel, true);
+		for (const [x] of slots) {
+			block(x, 47, 32, 17, 3, 7, recessed);
+			for (const s of [-1, 1]) box(x + 7 * s, 49, 34, 1.5, 1, 3, steel);
+		}
+		return;
+	}
+	const x = slots[0][0] + (slots[1][0] - slots[0][0]) * ease((step - 1) / 8);
+	block(x, 48, 30, 14, 5, 9, 0x965025);
+	block(x, 51, 31, 12, 1.5, 7.5, 0x322633);
+	// Solid arrowhead, tall enough to read even at a one-pixel pitch.
+	for (let i = 0; i < 4; i++)
+		box(x, 52, 32 + 2 * i, 11 - i * 2.7, 1.6, 2, lamp(i < 2 ? 0xffb638 : 0xffef99));
+}
+
 function bellLamp({ post, box }, alarm) {
 	post(30, 39, 76, 4, 3, sill);
 	post(30, 39, 79, 3.2, 5, alarm ? 0xe55744 : 0x487575);
@@ -316,11 +347,14 @@ export function bakeEdge(part, index) {
 	const data = releaseFrame(
 		(m) => {
 			if (part === 'case') casework(m, index === 1);
+			if (part === 'fans') casework(m, false, index + 1);
+			if (part === 'pointer') escapement(m, index);
 			if (part === 'rail') rail(m, state, index % 13 > 0);
 			if (part === 'claw') claw(m, state, index % 13 > 0);
 			if (part === 'gate') bypass(m, index);
 			if (part === 'copy') chamber(m, index % 5, index >= 5);
 			if (part === 'alarm') bellLamp(m, index);
+			if (part === 'lift') liftBed(m);
 		},
 		160,
 		176,

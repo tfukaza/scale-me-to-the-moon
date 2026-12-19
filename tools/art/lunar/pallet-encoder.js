@@ -16,8 +16,14 @@ const ready = lamp(0xb7ffe1),
 	alarm = lamp(0xff6b65);
 const base = 22;
 const port = [26, -19];
+const sill = 51;
 const stroke = [-24, -19, -13, -7, -3, 0, 0, 0, 4, 10, 16, 22];
 const reach = [0, 0, 1, 3, 7, 11, 11, 8, 4, 1, 0, 0];
+// At the last platen stop the shoe turns the corner. Its top and
+// orientation are unchanged while it rolls into the filing cabinet.
+const feed = [22, 21, 19, 16, 12, 8, 4, 0, -4, -8, -12, -15, -17];
+const stop = stroke.at(-1);
+const amber = lamp(0xffbf48);
 
 function chassis(m, projector, archive) {
 	m.plate(89, 0, ink, 4);
@@ -26,19 +32,17 @@ function chassis(m, projector, archive) {
 	m.plate(86, 17, projector ? enamel : blue, 3);
 	m.plate(85, 20, nickel, 1);
 	m.plate(83, 21, steel, 1);
-	// The exposed end wall houses S3 or the encoder's local proof drawer.
+	// The upper deck and the near side of the locker are a separate
+	// casting. Leave a clear path from the press to its lower mouth.
 	const [x, z] = port;
-	m.block(x, z, base, 31, 37, 13, dark);
-	for (const d of [-1, 1]) m.block(x, z + 16 * d, base + 0.2, 32, 3.3, 13.6, pewter);
-	for (let i = 0; i < 2; i++) {
-		m.block(x + 16, z, base + 0.8 + i * 6.2, 1.8, 28, 5.1, archive ? blue : enamel);
-		m.block(x + 17, z, base + 2.4 + i * 6.2, 1.7, 13, 1.6, nickel);
+	m.block(x, z, base, 32, 36, 0.5, steel);
+	m.block(x, z - 15, base + 0.5, 32, 5, 24.5, dark);
+	m.block(x - 15.5, z, base + 0.5, 2.5, 34, 24.5, archive ? blue : enamel);
+	if (projector) {
+		m.block(stop, -5, 22.5, 24, 34, 0.35, dark);
+		for (let i = -23; i <= 9; i += 4)
+			m.shaft(stop, i, 23.6, 1.2, 21, i % 8 === 1 ? nickel : pewter, true);
 	}
-	m.block(x, z, 35.1, 31.8, 34, 1.6, nickel);
-	m.block(x, z, 36.7, 30.2, 32.3, 1.5, ink);
-	// The far side is part of the casting. Never draw it across the master.
-	m.block(x - 13.7, z, 38.1, 2.1, 30, 6, steel);
-	m.block(x - 13.7, z, 44.1, 2.3, 29.5, 1, nickel);
 	// Slotted bed. The load and its travelling shoe are a single unit.
 	m.block(0, 22, base, 79, 32, 1.5, dark);
 	for (const z of [13, 31]) m.block(0, z, base + 1.5, 78, 2, 1.3, pewter);
@@ -91,9 +95,10 @@ function drums(m, frame) {
 	const f = bench(m, Math.PI / 4);
 	const turn = frame < 0 ? 0 : (frame * tau) / 12;
 	for (const u of [-24, 10]) {
-		reel(f, u, -11.5, 75, 16, 5, turn, edge, ink);
+		reel(f, u, -11.5, 75, 16, 5, turn, frame < 0 ? edge : 0x8bcf95, ink);
 		const a = turn + 0.55;
-		f.axle(u + Math.cos(a) * 12.8, -9.8, 75 + Math.sin(a) * 12.8, 1.7, 1.3, bone);
+		f.axle(u + Math.cos(a) * 12.6, -9.8, 75 + Math.sin(a) * 12.6, 2, 1.4, bone);
+		f.box(u + Math.cos(a) * 12.6, -8.2, 75 + Math.sin(a) * 12.6, 3, 1, 2.8, frame < 0 ? steel : ready);
 	}
 	// The shutter is raised between passes, and lowers over the stock at mid stroke.
 	const down = frame < 0 ? 0 : reach[frame] * 1.24;
@@ -120,12 +125,47 @@ function socket(m, n, busy) {
 	const x = -31.5 + n * 9;
 	m.block(x, 43.6, 8, 7.1, 1.1, 7, pewter);
 	m.block(x, 44.3, 8.6, 6.2, 1.1, 5.6, ink);
-	if (busy) m.box(x, 45.2, 9, 4.4, 1.2, 4.8, ready);
+	if (busy === 2) {
+		m.block(x, 46, 8, 5.8, 3.4, 9.2, oxide);
+		m.box(x, 46.9, 10, 5.5, 2.3, 7, amber);
+		m.box(x, 47.3, 14.8, 5.3, 2.5, 2.3, lamp(0xffefb4));
+	} else if (busy) m.box(x, 45.2, 9, 4.4, 1.2, 4.8, ready);
 	else m.block(x, 44.95, 10.5, 4.4, 1.2, 1.6, nickel);
 }
 
-// The copier opens toward the public edge on reads. A master waiting for
-// S3 sits in the lower drawer, separate from the last successful write.
+// A steel shutter closes behind the incoming carton. The model above
+// represents the most recent successful write, even during a new one.
+function locker(m, step) {
+	const [x, z] = port;
+	const opening = step * 4;
+	m.block(x + 11.5, z, 22.4, 10, 35.6, 24.8, steel);
+	m.block(x + 16.7, z, 23.2, 1.8, 32.2, 22.9, 0x3977a2);
+	for (const h of [24.4, 33.6, 39.8]) {
+		m.block(x + 17.5, z, h, 1.8, 25, 5.2, ink);
+		m.block(x + 18.1, z, h + 0.6, 1.55, 23, 4.2, blue);
+		m.block(x + 19, z, h + 2, 1.2, 11, 1.25, nickel);
+	}
+	m.block(x + 11, -1.1, 24.3, 6.5, 4, 22.5, nickel);
+	m.block(x + 11, 1.1, 25.3, 4.8, 2, 20, iron);
+	m.box(x + 11, 2.2, 36.3, 2.8, 1.2, 7, step ? amber : pewter);
+	// The curtain rides in the same slots as its nickel counterweight.
+	const edge = 24.2 + opening;
+	m.block(stop, -1.4, edge, 23, 2.8, 47.6 - edge, blue);
+	for (let y = edge + 5; y < 46; y += 5) m.block(stop, 0.2, y, 22, 1.2, 1.2, iron);
+	m.block(stop, 0.3, edge, 23, 2.5, 3.1, nickel);
+	m.block(stop, 1.6, edge, 12, 1.3, 1.8, oxide);
+	m.block(x, z, sill - 4.2, 34.4, 36.2, 2.6, nickel);
+	m.block(x, z, sill - 1.6, 32.8, 34, 1.65, ink);
+	for (const z0 of [-31, -7]) {
+		m.post(x - 13.6, z0, sill, 2.3, 11.2, steel);
+		m.post(x - 13.6, z0, sill + 11.2, 2.4, 1.7, bone);
+	}
+	m.block(x - 13.6, z, sill, 2.6, 26, 7, blue);
+	m.block(x - 13.6, z, sill + 7, 2.8, 27, 1.2, nickel);
+}
+
+// The side drawer accepts a direct upload or ejects a copy. A local
+// encoder hands its load in through the roller gate instead.
 function drawer(m, step) {
 	const saving = step >= 4;
 	const reach = [3, 7, 10, 13][step % 4];
@@ -147,30 +187,34 @@ export function encoderMounts() {
 	const anchor = (x, z, y) => [Math.round((x - z) / Math.SQRT2), Math.round((x + z) * sin / Math.SQRT2 - y * cos)];
 	return {
 		input: stroke.map((x) => anchor(x, 22, 27.5)),
-		output: Array.from({ length: 6 }, (_, i) => anchor(...port, 38.2 + i * 1.9 + 2.1)),
+		feed: feed.map((z) => anchor(stop, z, 27.5)),
+		output: Array.from({ length: 6 }, (_, i) => anchor(...port, sill + i * 1.9 + 2.1)),
 	};
 }
-function carriage(m, i) {
-	const x = stroke[i];
-	m.block(x, 22, 24.8, 25, 23, 1.8, pewter);
-	m.block(x, 22, 26.6, 23, 22, 0.9, dark);
+function carriage(m, x, z) {
+	m.block(x, z, 24.8, 22, 22, 1.8, pewter);
+	m.block(x, z, 26.6, 21, 21, 0.9, dark);
 }
 function shelf(m, index) {
 	const [x, z] = port;
-	const h = 38.2 + index * 1.9;
-	m.block(x, z, 38, 20, 21, h - 38 + 0.2, steel);
+	const h = sill + index * 1.9;
+	m.block(x, z, sill - 0.2, 20, 21, h - sill + 0.4, steel);
 	m.block(x, z, h + 0.2, 25.5, 25.5, 1.4, pewter);
 	m.block(x, z, h + 1.6, 23.6, 23.6, 0.5, dark);
 }
 function rim(m, pose) {
 	const [x, z] = port;
-	m.block(x + 13.7, z, 38.1, 2.1, 30, 6, steel);
-	m.block(x + 13.7, z, 44.1, 2.3, 29.5, 1, nickel);
-	m.block(x, z + 13.5, 38.4, 26, 2, 5.4, iron);
-	m.block(x, z + 13.5, 43.8, 26, 2.1, 1, nickel);
-	m.block(x + 14.8, z, 39, 1.6, 18, 4.2, ink);
+	m.block(x + 13.7, z, sill, 2.1, 30, 6, steel);
+	m.block(x + 13.7, z, sill + 6, 2.3, 29.5, 1, nickel);
+	m.block(x, z + 13.5, sill, 26, 2, 5.4, blue);
+	m.block(x, z + 13.5, sill + 5.4, 26, 2.1, 1, nickel);
+	m.block(x + 14.8, z, sill + 1, 1.6, 18, 4.2, ink);
+	for (const sign of [-1, 1]) {
+		m.block(x + 14, z + sign * 11, sill + 0.2, 3.6, 4.2, 8, pewter);
+		m.block(x + 14, z + sign * 11, sill + 8.2, 3.7, 4.2, 1.4, bone);
+	}
 	if (pose)
-		m.box(x + 15.9, z, 40, 1, pose === 2 ? 15 : 9, 2.4, pose === 2 ? live : pose === 3 ? alarm : ready);
+		m.box(x + 15.9, z, sill + 1.8, 1, pose === 2 ? 15 : 9, 3, pose === 2 ? live : pose === 3 ? alarm : ready);
 }
 
 export function encodeFrame(id, pose, reverse) {
@@ -185,7 +229,13 @@ export function encodeFrame(id, pose, reverse) {
 					drums(m, pose - 1);
 					break;
 				case 'shoe':
-					carriage(m, pose);
+					carriage(m, stroke[pose], 22);
+					break;
+				case 'transfer':
+					carriage(m, stop, feed[pose]);
+					break;
+				case 'locker':
+					locker(m, pose);
 					break;
 				case 'lip':
 					apron(m);
@@ -200,7 +250,7 @@ export function encodeFrame(id, pose, reverse) {
 					drawer(m, pose);
 					break;
 				case 'ports':
-					socket(m, pose % 8, pose >= 8);
+					socket(m, pose % 8, Math.floor(pose / 8));
 					break;
 				default:
 					throw Error(id);

@@ -13,6 +13,7 @@ const info = { records: [], path: [] };
 const atlas = new YardSheet();
 try {
 	const page = await artStudio(browser);
+	let housing;
 	for (const [part, count] of Object.entries({
 		case: 2,
 		rail: 26,
@@ -21,6 +22,9 @@ try {
 		copy: 10,
 		alarm: 2,
 		shoe: 42,
+		pointer: 10,
+		fans: 7,
+		lift: 1,
 	})) {
 		const frames = (info[part] = []);
 		for (let i = 0; i < count; i++) {
@@ -32,6 +36,14 @@ try {
 			if (part === 'claw') info.records.push(record);
 			if (part === 'shoe') info.path.push(record);
 			const src = raster(PNG.sync.read(Buffer.from(data, 'base64')), 6, part + ' ' + i);
+			if (part === 'case' && !i) housing = src;
+			if (part === 'fans') {
+				// Retain only rotor pixels visible through the fixed guards.
+				for (let j = 0; j < src.data.length; j += 4) {
+					if (src.data.readUInt32LE(j) === housing.data.readUInt32LE(j)) src.data.writeUInt32LE(0, j);
+					else assert.ok(src.data[j + 3], 'Fan opens a hole in its housing');
+				}
+			}
 			frames.push(atlas.add(src));
 		}
 	}

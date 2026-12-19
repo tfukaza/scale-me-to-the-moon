@@ -3,14 +3,23 @@ import type { Piece } from '../../game/resources/order';
 import { fit as configurePins, socket, type Port } from './fitting';
 export { deck as bench } from './fitting';
 import type { InsertKey } from '../../construction/identity';
-import type { Mark, Fitted, OrderCard, Receipt } from './types';
+import type { Application, Mark, Fitted, OrderCard, Receipt } from './types';
 import type { DispatchPolicy } from '../../game/work-queue';
+import type { GridProgram } from '../../game/resources/module-grid';
+import { programFor, type Roof } from './roof-program';
 import type { UploadFile } from '../../game/upload-service';
 import type { FeedLoad } from '../../factory/feed-service';
 
 export type ReadTool = 'empty' | 'filter' | 'clone';
 
 export interface StationPlan {
+	balancer?: number;
+	routing?: 'round-robin' | 'first' | 'last';
+	upstream?: boolean;
+	serverA?: boolean;
+	serverB?: boolean;
+	producer?: GridProgram & Roof;
+	brokerCapacity?: number;
 	inline?: boolean;
 	hostFloors?: number;
 	cpuSpeed?: number;
@@ -78,7 +87,7 @@ const installed: StationPlan = {
 	chain: false,
 	group: 'request',
 	durable: false,
-	fields: ['Payment', 'Stock'],
+	fields: [],
 	receipt: 'append',
 	confirm: 'commit',
 	tries: 1,
@@ -96,17 +105,23 @@ const installed: StationPlan = {
 	discard: false,
 };
 export const fit = socket<StationPlan>();
-export function configure(card: LineCard, pins: readonly number[]): StationPlan {
-	return configurePins<StationPlan>({ ...installed, ...card.fixed }, card.sockets, pins);
+export function configure(card: Application<LineCard>, pins: readonly number[]): StationPlan {
+	const plan = configurePins<StationPlan>({ ...installed, ...card.fixed }, card.sockets, pins);
+	if (card.roof) plan.producer = { ...card.roof, ...programFor(card.roof, pins) };
+	return plan;
 }
 export interface Work {
+	/** One submission is one visit. The same person may request several outputs. */
+	customer?: { readonly id: string; readonly name: string };
 	/** A successful transformation produces one item from the complete input. */
 	product?: Mark['product'];
 	/** Foreground work always runs on the app, alongside any attached tool. */
 	foreground?: boolean;
 	/** Independent request and actual payload. An empty payload requests a clone from storage. */
 	box?: { wanted: readonly Piece[]; payload: readonly Piece[]; pick?: Piece };
+	/** Customer-facing name. Pickup rules read cargo or an explicit class. */
 	kind: string;
+	queueClass?: 'express' | 'standard';
 	operation: 'produce' | 'reserve' | 'edit' | 'ship' | 'print' | 'credit';
 	at: number;
 	key: number;
@@ -124,9 +139,17 @@ export interface Work {
 /** Physical production jobs use the stamp on their first piece for pickup priority. */
 export function workClass(job: Work) {
 	const first = job.box?.payload[0];
-	return first ? String(first.part) : job.kind;
+	return first ? String(first.part) : job.queueClass ?? job.operation;
+}
+export interface Signal {
+	key: number;
+	field: string;
+	label: string;
+	at: number;
+	item?: Piece;
 }
 export interface Batch {
+	readonly linkLoss?: readonly import('../../game/engine/link-loss').LinkLoss[];
 	host?: { machine: 'blender' | 'celery'; intakeMs: number; cpuRent: number; waiting: number };
 	/** A worker pays this processing time for each input on a production job. */
 	msPerPiece?: number;
@@ -140,10 +163,12 @@ export interface Batch {
 	base?: number;
 	incident?: { start: number; end: number };
 	publish?: boolean;
-	signals?: readonly { key: number; field: string; at: number; item?: Piece }[];
+	/** The customer requires these fields. The player's gate may wait for a different subset. */
+	signals?: { required: readonly string[]; writeMs: number; arrivals: readonly Signal[] };
 	restart?: number;
 }
 export interface Upload {
+	readonly linkLoss?: readonly import('../../game/engine/link-loss').LinkLoss[];
 	mode: 'ingest';
 	/** Payload and requested chunks per upload. The service stages 2 MiB per piece. */
 	boxes?: readonly { wanted: readonly Piece[]; payload: readonly Piece[] }[];
@@ -165,6 +190,7 @@ export interface Feed {
 	duration: number;
 }
 export type Metric =
+	| 'confirmed'
 	| 'priority'
 	| 'other'
 	| 'quickRate'
@@ -190,6 +216,7 @@ export type Metric =
 	| 'partial';
 export type Goal = readonly [Metric, string, number, boolean?, string?];
 export interface LineCard extends OrderCard {
+	roof?: Roof;
 	sockets: readonly Port<StationPlan>[];
 	fixed?: Partial<StationPlan>;
 	load: Batch | Upload | Feed;
@@ -198,6 +225,8 @@ export interface LineCard extends OrderCard {
 
 /** Collect only observations. Targets are never passed to the operation scheduling work. */
 export class Tape {
+	program?: Receipt['program'];
+	clients?: Receipt['clients'];
 	readonly marks: Mark[] = [];
 	private readonly samples = new Map<Metric, Mark>();
 	review?: Receipt['review'];
@@ -228,7 +257,9 @@ export class Tape {
 	}
 	receipt(goals: readonly Goal[]): Receipt {
 		return {
+			...(this.program && { program: this.program }),
 			duration: this.duration,
+			clients: this.clients,
 			fitted: this.fitted,
 			review: this.review,
 			marks: this.marks.sort((a, b) => a.at - b.at),

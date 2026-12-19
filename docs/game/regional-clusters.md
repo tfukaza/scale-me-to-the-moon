@@ -1,6 +1,6 @@
 # Regional clusters and cloud hosts
 
-Start at `/workshops/junior/shared-machine`. Measure the trailer once, then change **Units per Pod** on the FFmpeg panel to 4. The first encode finishes at 6.004 seconds, including startup and handoff. The next goal gives ten artists the same ten units of hardware. Try a single ten-unit Pod, then ten one-unit replicas. Only the second arrangement gets all ten files back by 12 seconds. Both cost 6.20 credits.
+Start at `/workshops/junior/shared-machine`. Measure the trailer once, then change **Slots per Pod** on the FFmpeg panel to 4. The first encode finishes at 6.004 seconds, including startup and handoff. The next goal gives ten artists the same ten units of hardware. Try a single ten-unit Pod, then ten one-unit replicas. Only the second arrangement gets all ten files back by 12 seconds. Both cost 6.20 credits.
 
 ## Mission and free play
 
@@ -60,11 +60,15 @@ const result = run.snapshot();
 
 For a new campaign goal, add the starter, demand, targets, story, lesson and experiment to `clusterChapters`. Use the shared scorer and editor. Supply arrivals in seconds, deadlines and job work in milliseconds. Give a wave a `via` requirement to check an internal dependency. Name a remote service `East/edition`. Use `West/A` for a zone fault and `West>East` for a link fault. Crashes and deletions fire once at their start. Other faults apply from `at` up to `until`.
 
-For an existing model, mount `InfrastructureRuntime` on the model’s Engine with one-second intervals. Forward `open`, `handle` and `close` and roll traffic once in the parent. The [integration test](../../app/src/lib/game/infrastructure/__tests__/runtime.test.ts) demonstrates unrelated events and packet flow on one clock. Ordinary factory boards can also supply `Board.infrastructure` and `Machine.region` to enforce regional private links in Connections and WebTransport. Existing local boards keep their local transit. Fixed racks retain separate CPU and memory requests, and calendar scenarios retain hourly accounting.
+For an existing model, mount `InfrastructureRuntime` on the model’s Engine with one-second intervals. Forward `open`, `handle` and `close` and roll traffic once in the parent. The integration test demonstrates unrelated events and packet flow on one clock. Ordinary factory boards can also supply `Board.infrastructure` and `Machine.region` to enforce regional private links in Connections and WebTransport. Existing local boards keep their local transit. Fixed racks retain separate CPU and memory requests, and calendar scenarios retain hourly accounting.
 
 ## Simulation assumptions
 
 The floor simulates Node.js, FFmpeg, PostgreSQL and OpenTelemetry using service lanes, a finite broker, connection pools and stored records. It runs no external processes. There are up to four regions, 64 hosts and 40 workload groups per design. A single-writer PostgreSQL group can retain a 1,000-record zonal disk. Database replication across zones or regions is outside this model.
+
+Each service rotates requests through 60 caller groups. Within a group, a fresh answer is valid from issue until just before expiry. The [shared cache](../../app/src/lib/factory/dns-cache.ts) allows for the rounding gap between a scheduled request time and the sum of issue time and lifetime. A cache hit can select an unreachable entrance. That read fails at the caller. Expiry waits for the next read. Resolution itself consumes no simulated time, lane or rent.
+
+The [regional network](../../app/src/lib/game/infrastructure/regions.ts) can report the service, group, issue, expiry, destination and public access decision at dispatch. A visit carries that same observation through completion, even if another group finishes first. [Address replay](../../app/src/lib/pallet/works/address-trace.ts) follows those observations and delivered results independently of the sampled receipt list. A public address grants no guarantee of Pod capacity, private connectivity or a timely reply. See [Mission relay](scripts/mission-relay.md#follow-a-cached-address).
 
 The scheduler reconciles once per simulated second. Pods start in one second. Image v3 fails readiness. A rolling update tries one extra Pod at a time. The game’s gateway weights groups, then rotates ready endpoints. A worker handles one file at a time and divides its work duration by the square root of its requested units. Each region has its own 1,000-place queue. Interrupted deliveries can retry up to five attempts, and only the current attempt can finish the job. The default private circuit serializes up to 200 packets/s per direction and adds 40 ms each way.
 
@@ -81,4 +85,4 @@ Prices are fictional. The short measurement contracts below are separate from ca
 
 GPU hosts double equipment and running charges. A persistent disk adds 0.02 credits per second once created. Private circuits cost one credit each plus a configurable price per crossing. Crossing between owned and rented hosts adds 8 ms and 0.001 credits per leg. Idle cost is already included in the running bill.
 
-The [campaign tests](../../app/src/lib/campaign/__tests__/infrastructure.test.ts) check a failing starter, a passing alternative and identical results under stepped replay for every goal. The [engine tests](../../app/src/lib/game/infrastructure/__tests__) cover allocation, replacement, retries, routing, spending and shared-clock behavior.
+The campaign tests checked a failing starter, a passing alternative and identical results under stepped replay for every goal. The engine tests covered allocation, replacement, retries, routing, spending and shared-clock behavior.

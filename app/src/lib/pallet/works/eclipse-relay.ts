@@ -1,4 +1,4 @@
-import type { Shift } from './catalog';
+import { bindBoard, type Shift } from './catalog';
 import { runPool, type PoolCard } from './pool-run';
 import type { Pad, Socket } from './types';
 
@@ -16,15 +16,15 @@ function pin(socket: Socket, connected: boolean) {
 }
 
 const sites = Array.from(feeds, (letter, i) => {
-	function site(kind: Pad['kind'], name: string, x: number, y: number) {
+	function site(kind: Pad['kind'], equipment: Pad['equipment'], name: string, x: number, y: number) {
 		anchors.push({ x: i % 2 ? 1248 - x : x, y: Math.floor(i / 2) * 672 + y });
-		return pads.push({ kind, name }) - 1;
+		return pads.push({ kind, equipment, name }) - 1;
 	}
 	return {
-		queue: site('queue', 'RabbitMQ ' + letter, 504, 324),
-		store: site('store', 'S3 ' + letter, 312, 324),
+		queue: site('queue', 'rabbitmq', 'RabbitMQ ' + letter, 504, 324),
+		store: site('store', 's3', 'S3 ' + letter, 312, 324),
 		workers: Array.from({ length: 7 }, (_, n) =>
-			site('worker', 'FFmpeg ' + letter + (n + 1), 120 + (n % 3) * 192, n < 3 ? 128 : n < 6 ? 576 : 324)),
+			site('worker', 'ffmpeg', 'FFmpeg ' + letter + (n + 1), 120 + (n % 3) * 192, n < 3 ? 128 : n < 6 ? 576 : 324)),
 	};
 });
 
@@ -78,6 +78,6 @@ export const eclipseRelay: PoolCard = {
 };
 
 export const relayLab: Shift[] = [{
-	card: eclipseRelay, rank: 'Lab', chapter: 'Broadcast floor', key: 'lab/eclipse-relay/1', total: 1,
-	measure: (pins, seed = 7143) => runPool(eclipseRelay, pins, seed),
+	...bindBoard(eclipseRelay, runPool),
+	rank: 'Lab', chapter: 'Broadcast floor', key: 'lab/eclipse-relay/1', total: 1,
 }];

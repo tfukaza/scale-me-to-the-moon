@@ -38,3 +38,13 @@ You built a hybrid feed. Local updates fit the delivery budget. Fetching Kit’s
 ## Self-review
 
 The first experiment exposes missing coverage without prescribing the read settings. Eight readers × two lookups × 10 ms leaves room for travel. Two local deliveries of 16 entries cost 32 writes. The preview and landing share controls. Keep the queue capacity fixed. Redis holds per-author copies, never a shared personalized feed. See [cache-aside](https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside) and [feed design](https://www.hellointerview.com/learn/system-design/problem-breakdowns/fb-news-feed).
+
+## Everything App · After the landing
+
+Jo follows the local workshops and Kit's orbital dispatches. Sol follows the workshops without Kit. They both open the latest three schematic posts during a shift that also serves uploads, search and chat. One ready-to-read inbox list per subscriber keeps pickup cheap, but every extra subscriber creates another write. A busy publication can leave unrelated workshop posts waiting in the same queue.
+
+Open the inbox and compare completed and waiting copies. Then inspect the same reader on the Node.js floor. Querying followed authors from PostgreSQL lets Kit's readers bypass the copy queue. Each selected author requires an index probe, so fetching every workshop on every visit can push the delay into the database.
+
+Try the inbox and an author Call together. Pack can merge the actual results in publication order and remove duplicate IDs. The inbox’s copy cutoff and the author Call's read cutoff are independent. Follow a reader whose page contains both sources, then check someone who never followed Kit. A missing route can produce an incomplete page. A full page can still be stale.
+
+The study simplifies feed ranking to newest first. The numbers are game parameters. The architecture is inspired by separate retrieval and aggregation in [Meta's Multifeed](https://engineering.fb.com/2015/03/10/production-engineering/serving-facebook-multifeed-efficiency-performance-gains-through-redesign/) and write amplification measured on a [materialized home timeline](https://blog.redplanetlabs.com/2023/08/15/how-we-reduced-the-cost-of-building-twitter-at-twitter-scale-by-100x/).

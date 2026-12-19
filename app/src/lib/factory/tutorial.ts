@@ -1,7 +1,7 @@
 import type { Factory, FactoryWorkload } from './engine';
 import { tutorialProfile } from './tutorial-profile';
 import { audienceRow } from './service';
-import { deckBounds, fiberMount, footprintOccupied, machines, nearestOpenTile, tileCenter, type Board, type Kind, type Machine } from './topology';
+import { deckBounds, fiberMount, footprintRadius, footprintOccupied, machines, nearestOpenTile, tileCenter, type Board, type Kind, type Machine } from './topology';
 import type { Trace } from './workload';
 import { cacheLifetimes, defaultCachePolicy, setCacheLifetime } from './cache-policy';
 import { TtlMeasurement, ttlReady, type TtlReading } from './tutorial-cache';
@@ -51,8 +51,9 @@ const databaseLoad = 76;
 const appLoad = 116;
 
 function build(board: Board, machine: BuildKind, preferred: Point): Task {
-	const spot = { x: tileCenter(preferred.x), y: tileCenter(preferred.y, deckBounds(board).y) };
-	return { kind: 'build', machine, spot: footprintOccupied(board, spot) ? nearestOpenTile(board, preferred) ?? spot : spot };
+	const radius = footprintRadius(machine);
+	const spot = { x: tileCenter(preferred.x, 0, radius), y: tileCenter(preferred.y, deckBounds(board).y, radius) };
+	return { kind: 'build', machine, spot: footprintOccupied(board, spot, undefined, radius) ? nearestOpenTile(board, preferred, radius) ?? spot : spot };
 }
 
 function connect(from: Machine, to: Machine): Task {

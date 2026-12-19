@@ -4,7 +4,7 @@
 
 I would build **Shared render farm**, **The celebrity problem paired with Activity history**, then **Upload intake paired with Lost acknowledgement**. Those test three different questions. Can the player see work competing for slots? Can they produce the exact requested records? Can they explain what survived a failure? The last eight Junior chapters should let the player place and rent the machines that handle the same orders.
 
-[New Grad kit design](new-grad-kits.md) · [Earlier Junior boards and measurements](works-results.md#junior) · [Original lessons](construction-junior.md) · [Rerun this review](../../tools/art/lunar/review-junior-kits.mjs)
+[New Grad kit design](new-grad-kits.md) · [Earlier Junior boards and measurements](works-results.md#junior) · [Original lessons](construction-junior.md) · [Reproduction and limits](#reproduction-and-limits)
 
 ## What the evidence covers
 
@@ -132,16 +132,10 @@ For the first human playtest, ask the player to point to the next late pallet, t
 
 ## Reproduction and limits
 
-Use the study worktree's Vite server. The chapter links assume port 5197. The scripts take `YARD_URL` if the port differs.
+The chapter links assume the study server on port 5197. To spot-check a board, try the starter and a passing build at widths 1280 and 390, then reload to check the saved settings.
 
-```sh
-node tools/art/lunar/review-junior-kits.mjs
-node tools/art/lunar/verify-works.mjs
-(cd app && npx vitest run --maxWorkers=4)
-```
+The audit reported the [visible catalog](../../app/src/lib/campaign/chapters.ts) in order, checked both failed starters and passing fixtures at seeds 7143 and 4919, repeated passing scores, and tried every displayed setting combination at 7143 for the edit counts. It intersects winning settings only across identical menus. A layout is a vector of settings. Symmetric and behaviorally equivalent layouts count separately. Each run uses the card's full schedule and deadline. The JSON includes durations and check names. Some workloads have fixed schedules.
 
-The [audit](../../tools/art/lunar/review-junior-kits.mjs) reports the [visible catalog](../../app/src/lib/campaign/chapters.ts) in order, checks both failed starters and passing fixtures at seeds 7143 and 4919, repeats passing scores, and tries every displayed setting combination at 7143 for the edit counts. It intersects winning settings only across identical menus. A layout is a vector of settings. Symmetric and behaviorally equivalent layouts count separately. Each run uses the card's full schedule and deadline. The JSON includes durations and check names. Some workloads have fixed schedules.
-
-Three independent reviews covered touch interaction, data and worker lessons, and infrastructure. I checked entry from Scenarios → Junior into App outages by keyboard. The [browser run](../../tools/art/lunar/verify-works.mjs) replayed failing and passing designs for all 88 earlier goals at widths 1280 and 390, including all 52 Junior goals. A separate touch pass played 16 Junior goals and checked pause, resume, undo, keyboard and reload in Breaking news. The application suite passed 2,611 tests including original campaign outcomes, engine boundaries and simulation profiles.
+Three independent reviews covered touch interaction, data and worker lessons, and infrastructure. I checked entry from Scenarios → Junior into App outages by keyboard. The browser run replayed failing and passing designs for all 88 earlier goals at widths 1280 and 390, including all 52 Junior goals. A separate touch pass played 16 Junior goals and checked pause, resume, undo, keyboard and reload in Breaking news. The application suite passed 2,611 tests including original campaign outcomes, engine boundaries and simulation profiles.
 
 The cargo conversions, damaged parcels, changed bursts and CPU mixes are simulator experiments. The active campaign was checked against its scripts and automated tests, with selected browser visits. This review did not manually replay every original workshop, measure human enjoyment or validate a new Junior interface. The four hidden chapters and standalone archived levels are excluded.

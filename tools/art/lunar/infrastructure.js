@@ -10,9 +10,22 @@ export const sqliteMount = { x: 42, z: -2 };
 export const pedestal = rise / lift;
 // Keep both conveyors on the same two runs. Only the deck heights change.
 export const queueSlots = [-18, -3, 12, 27].map((u) => [u, 42]).concat([27, 12, -3, -18].map((u) => [42, u]));
+export const gateLens = { face: 50.7, base: 13.1, length: 7 };
+export function pickupLenses() {
+	const { face, base, length } = gateLens;
+	return queueSlots.map(([x, z]) => {
+		const left = z === 42;
+		// Sample the centres of the five pixels along the inlaid glass.
+		return [-2, -1, 0, 1, 2].map(i => {
+			const u = (left ? x : z) + i * length / 5;
+			return projectPoint(left ? u : face, left ? face : u, base + 0.5);
+		});
+	});
+}
 export const rollerHeight = 8.8;
 export const rimHeight = rollerHeight + 10 / lift;
 export const rabbitLift = 14 / lift;
+export const brokerShutter = [0, 0.05, 0.34, 0.79, 0.98, 1, 1, 0.94, 0.73, 0.46, 0.19, 0.04, 0];
 
 // Each split roller lifts, withdraws into opposing sleeves, then resets.
 // During the return stroke the unsupported box falls through the opening.

@@ -25,21 +25,30 @@ interface Api {
 // Replay receives primitive snapshots only. It never holds live jobs or mutable run state.
 export interface PlatformObserver {
 	firstByte?(id: number, sent: number, arrived: number): void;
+	/** The tracking row exists, independently of when the caller receives its ID. */
+	registered?(id: number, at: number): void;
 	visit?(id: number, node: string, sent: number, arrived: number, start: number, end: number, client?: number): void;
+	snapshot?(id: number, client: number, readAt: number, status: string): void;
 	statusReturn?(id: number, client: number, sent: number, arrived: number, status: string): void;
 	local?(id: number, batch: number, ready: number, start: number, end: number): void;
 	ack(id: number, at: number, departed?: number): void;
-	poll(id: number, client: number, at: number, end: number, status: string, departed: number): void;
-	enqueue(id: number, step: number, at: number, queue: string): void;
+	pollStart?(id: number, client: number, at: number): void;
+	/** The status is the snapshot at readAt, even if a save overtakes the reply. */
+	poll(id: number, client: number, at: number, end: number, status: string, departed: number, readAt: number): void;
+	enqueue(id: number, step: number, at: number, queue: string, sent?: number): void;
+	store?(id: number, step: number, sent: number, arrived: number, start: number, end: number): void;
 	requeue?(id: number, step: number, at: number, queue: string, eligible: number): void;
 	ready?(id: number, step: number, at: number): void;
-	dispatch(id: number, step: number, at: number, duration: number, throttled: boolean, worker: string, slot: number): void;
+	/** Occupied and intended durations both start at pickup. A crash shortens only the first. */
+	dispatch(id: number, step: number, at: number, duration: number, throttled: boolean, worker: string, slot: number,
+		intendedDuration: number, arrived: number, tokens: number, contextAt?: number): void;
 	crash(id: number, time: number, step: number, saved: number, retry: boolean): void;
 	repeat(id: number, step: number, at: number): void;
 	commit(id: number, step: number, at: number): void;
 	done(id: number, at: number, sent?: number, arrived?: number): void;
 }
 interface Platform {
+	linkLoss?: readonly import('../game/engine/link-loss').LinkLoss[];
 	observe?: PlatformObserver;
 	board: Board;
 	duration: number;
@@ -88,7 +97,7 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 	const engine = new Engine<Event, undefined, ServiceState>(
 		{ open: () => undefined, close: () => engine.traffic.roll(), handle: (at, e) => e.run(at) },
 		seed,
-		{ durationMs: p.duration },
+		{ durationMs: p.duration, linkLoss: p.linkLoss },
 	);
 	const service = steadyService(engine),
 		traffic = engine.traffic;
@@ -128,9 +137,13 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 		ms: 0,
 		ok: false,
 	});
-	function leg(packet: Trace, from: string, to: string, start: number, end: number) {
-		traffic.count(from + '>' + to);
-		traffic.leg(packet, from, to, start, end);
+	function leg(packet: Trace, from: string, to: string, start: number, end: number, reply = false) {
+		if (reply) traffic.countReply(from + '>' + to);
+		else traffic.count(from + '>' + to);
+		traffic.leg(packet, from, to, start, end, reply);
+		const dropped = engine.linkLoss.drops(reply ? to : from, reply ? from : to);
+		if (dropped) schedule(end, at => traffic.end(packet.id, at, true));
+		return !dropped;
 	}
 	function reserve(t: Trace, node: Machine, at: number, ms: number) {
 		const slot = serveInTurn(t, node, at, service, (ms * serviceRate(node, service)) / (1000 * node.level));
@@ -140,11 +153,7 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 	}
 	function hop(t: Trace, from: string, to: string, at: number, reply: boolean, done: Event['run']) {
 		const arrival = at + messageHopMs;
-		if (reply) {
-			traffic.countReply(from + '>' + to);
-			traffic.leg(t, from, to, at, arrival, true);
-		} else leg(t, from, to, at, arrival);
-		schedule(arrival, done);
+		if (leg(t, from, to, at, arrival, reply)) schedule(arrival, done);
 	}
 	const inlet = p.gateway ?? p.fiber;
 	function incoming(t: Trace, at: number, done: Event['run']) {
@@ -187,19 +196,21 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 	function poll(r: Run, at: number, client: number) {
 		const a = api(), t = trace(r, at, true);
 		gets++;
+		p.observe?.pollStart?.(r.id, client, at);
 		request(r, a, t, (readAt) => {
 			// A commit during either return hop cannot change the answer already read.
 			const status = a.db && a.db === r.api.db ? r.state : 'unknown';
 			const saved = status === 'unknown' ? 0 : r.saved.size;
-			const reply = (time: number) => respond(t, a, time, (end, departed) => received(end, departed, status, saved));
+			if (a.db) p.observe?.snapshot?.(r.id, client, readAt, status);
+			const reply = (time: number) => respond(t, a, time, (end, departed) => received(end, departed, status, saved, readAt));
 			if (a.db) hop(t, a.node.id, a.db.id, readAt, true, (time) => {
 				p.observe?.statusReturn?.(r.id, client, readAt, time, status);
 				reply(time);
 			});
 			else reply(readAt);
 		}, client);
-		function received(end: number, departed: number, status: string, saved: number) {
-			p.observe?.poll(r.id, client, at, end, status, departed);
+		function received(end: number, departed: number, status: string, saved: number, readAt: number) {
+			p.observe?.poll(r.id, client, at, end, status, departed, readAt);
 			if (status === 'unknown') unknown++;
 			if (client === 0 && r.id <= 2 && exchanges.length < 120)
 				exchanges.push([
@@ -252,9 +263,8 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 			else process(trace(r, end), api.id, r.api.db!, end, 2, (at, arrived) => complete(r, at, end, arrived));
 		});
 	}
-	function enqueue(r: Run, step: number, at: number) {
-		p.observe?.enqueue(r.id, step, at, r.queue);
-		queues
+	function enqueue(r: Run, step: number, at: number, sent?: number) {
+		const admitted = queues
 			.get(r.queue)!
 			.admit({
 				id: ++seq,
@@ -268,6 +278,7 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 				throttled: false,
 				interrupted: false,
 			});
+		if (admitted) p.observe?.enqueue(r.id, step, at, r.queue, sent);
 	}
 	function finish(job: Task, node: string, at: number) {
 		const { run: r, step } = job;
@@ -277,7 +288,7 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 			return;
 		}
 		const advance = (time: number) => {
-			if (r.state === 'failed') return;
+			if (r.state === 'failed' || r.steps.has(step)) return;
 			r.steps.add(step);
 			p.observe?.commit(r.id, step, time);
 			const joined = r.join.commit({ key: r.id, field: String(step) });
@@ -287,19 +298,18 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 				complete(r, time);
 				return;
 			}
-			if (r.retry) {
-				// A tool retry waits for reconstruction of every input to the join.
-				if (r.steps.size === r.retry.step - 1) {
-					r.retry.eligible = time;
-					p.observe?.ready?.(r.id, r.retry.step, time);
-					r.retry = undefined;
-				} else if (!r.api.parallel) enqueue(r, step + 1, time);
-			} else if (step === 4) enqueue(r, 5, time);
-			else if (joined) enqueue(r, 4, time);
-			else if (!r.api.parallel) enqueue(r, step + 1, time);
+			// Rebuild through the ordinary join. When the next step already
+			// belongs to the broker, release that delivery exactly once.
+			const next = step === 4 ? 5 : joined ? 4 : !r.api.parallel ? step + 1 : undefined;
+			if (r.retry && next === r.retry.step) {
+				r.retry.eligible = time;
+				p.observe?.ready?.(r.id, next, time);
+				r.retry = undefined;
+			} else if (next !== undefined) enqueue(r, next, time);
 			dispatch(time);
 		};
-		if (r.api.durable || step === 5) process(trace(r, at), node, r.api.db!, at, 2, advance);
+		if (r.api.durable || step === 5) process(trace(r, at), node, r.api.db!, at, 2, advance,
+			(id, _node, sent, arrived, start, end) => p.observe?.store?.(id, step, sent, arrived, start, end));
 		else advance(at);
 	}
 	// Checks 1–3 join before the tool (4). Publication (5) commits the final result.
@@ -313,30 +323,50 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 					worker = machines.get(slot.node)!;
 				const check = step <= 3,
 					model = check || r.kind !== 'review';
+				const t = trace(r, at);
+				const arrived = at + messageHopMs;
+				if (!leg(t, r.queue, worker.id, at, arrived)) {
+					schedule(arrived, time => {
+						workers.interrupt(time, candidate => candidate === job);
+						const retryAt = time + 500;
+						if (owner.fail(job, retryAt) === 'retry') schedule(retryAt, dispatch);
+						else { lost++; r.state = 'failed'; r.cause = 'Worker delivery lost'; }
+						dispatch(time);
+					});
+					return messageHopMs + 1;
+				}
 				job.throttled = model && active >= p.quota;
-				job.interrupted = !job.throttled && step === r.interrupt && r.crash === undefined;
-				const duration = job.throttled
-					? 150
-					: (check ? 400 : step === 4 ? 500 : model ? 350 : 100) / (job.interrupted ? 2 : 1);
-				p.observe?.dispatch(r.id, step, at, duration, job.throttled, slot.node, slot.index);
+				// A simultaneous slot release can redispatch a throttled job
+				// before its old timer fires. Keep the decision on this attempt.
+				const interrupted = !job.throttled && step === r.interrupt && r.crash === undefined;
+				job.interrupted = interrupted;
+				const intendedDuration = job.throttled ? 150 : check ? 400 : step === 4 ? 500 : model ? 350 : 100;
+				const duration = interrupted ? intendedDuration / 2 : intendedDuration;
+				let contextAt: number | undefined;
+				if (check && worker.cache && !job.throttled) {
+					const ready = arrived + messageHopMs;
+					if (leg(trace(r, arrived, true), worker.id, worker.cache, arrived, ready)) contextAt = ready;
+				}
+				const cost = job.throttled ? 0 : check ? (contextAt === undefined ? 400 : 200) : model ? 600 : 0;
 				if (job.throttled) throttles++;
 				else {
 					if (model) active++;
-					tokens += check ? (worker.cache ? 200 : 400) : model ? 600 : 0;
+					tokens += cost;
 					if (r.state !== 'failed') r.state = 'running';
 					r.wait = Math.max(r.wait, at - job.eligible);
 					if (r.crash !== undefined && at >= r.crash + 500 && r.recovery === undefined) r.recovery = at - r.crash;
 				}
-				const t = trace(r, at);
-				leg(t, r.queue, worker.id, at, at + 4);
-				traffic.stay(t, worker.id, at + 4, at + 4, at + duration);
-				if (check && worker.cache && !job.throttled) leg(t, worker.id, worker.cache, at + 4, at + 8);
+				traffic.stay(t, worker.id, arrived, arrived, at + duration);
+				p.observe?.dispatch(r.id, step, at, duration, job.throttled, slot.node, slot.index, intendedDuration,
+					arrived, cost, contextAt);
 				schedule(at + duration, (time) => {
-					if (job.interrupted) {
+					if (interrupted) {
 						workers.interrupt(time, (j) => j === job);
 						if (model) active--;
 						r.crash = time;
-						const rebuild = (step === 4 || !r.api.parallel) && r.saved.size < step - 1;
+						// Parallel checks are independent. A later stage (or a
+						// serial check) must wait for its lost inputs to be rebuilt.
+						const rebuild = (step > 3 || !r.api.parallel) && r.steps.size > r.saved.size;
 						const outcome = owner.fail(job, rebuild ? Infinity : time + 500);
 						p.observe?.crash(r.id, time, step, r.saved.size, outcome === 'retry');
 						if (rebuild && outcome === 'retry') r.retry = job;
@@ -350,15 +380,22 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 						if (outcome === 'retry') {
 							p.observe?.requeue?.(r.id, step, time, r.queue, job.eligible);
 							r.state = 'queued';
+							// Lose volatile state at the crash. A different worker
+							// can still commit during the redelivery delay.
+							const lostChecks: number[] = [];
+							r.join.restart();
+							for (const completed of r.steps) {
+								if (r.saved.has(completed)) continue;
+								r.steps.delete(completed);
+								// The join itself schedules the tool after all checks.
+								if (completed <= 3) lostChecks.push(completed);
+							}
 							schedule(time + 500, (retry) => {
-								r.join.restart();
-								for (const s of r.steps)
-									if (!r.join.has(r.id, String(s))) {
-										replayed++;
-										p.observe?.repeat(r.id, s, retry);
-										r.steps.delete(s);
-										if (r.api.parallel || s === 1) enqueue(r, s, retry);
-									}
+								for (const check of lostChecks) {
+									replayed++;
+									p.observe?.repeat(r.id, check, retry);
+									if (r.api.parallel || check === 1) enqueue(r, check, retry);
+								}
 								dispatch(retry);
 							});
 						} else {
@@ -417,13 +454,13 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 			schedule(start + 32, (at) => request(r, a, trace(r, at), register));
 			function register(end: number) {
 				r.state = 'queued';
+				p.observe?.registered?.(r.id, end);
 				const lane = r.kind === 'review' ? 'Background' : r.kind === 'dispute' ? 'Urgent' : 'Routine';
 				const q = p.queues.find((q) => a.queues.includes(q.id) && q.lanes.includes(lane));
 				if (q) {
 					r.queue = q.id;
-					leg(trace(r, end), a.node.id, q.id, end, end + 4);
-					schedule(end + 4, (time) => {
-						enqueue(r, r.kind === 'review' ? 1 : 5, time);
+					hop(trace(r, end), a.node.id, q.id, end, false, (time) => {
+						enqueue(r, r.kind === 'review' ? 1 : 5, time, end);
 						if (r.kind === 'review' && a.parallel) {
 							enqueue(r, 2, time);
 							enqueue(r, 3, time);

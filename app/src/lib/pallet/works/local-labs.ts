@@ -15,7 +15,7 @@ function workerLab(
 	base: LineCard, machine: 'blender' | 'celery', rush: boolean,
 ): LineCard {
 	const render = machine === 'blender';
-	const name = render ? 'Blender' : 'Celery';
+	const name = render ? 'Blender' : 'Node.js worker';
 	const item = render ? 'Preview' : 'Scan';
 	const service = render ? 500 : 160;
 	const work: Work[] = [];
@@ -45,7 +45,7 @@ function workerLab(
 		lesson: rush
 			? 'A job on the shared CPU can hold up a 20 ms lookup. A faster CPU, another floor or a separate worker lets the lookup start sooner.'
 			: 'There was enough idle time between requests for one CPU to do both jobs. An unused worker still costs rent.',
-		pads: deck(['app', 'Node.js'], ['queue', 'RabbitMQ'], ['worker', name]),
+		pads: deck(['app', 'Node.js', 'nodejs'], ['queue', 'RabbitMQ', 'rabbitmq'], ['worker', name, render ? machine : 'nodejs']),
 		sockets: [
 			attachment(fit(0, 'inline', item, 'Mounted jobs share CPU with lookups. An empty socket sends jobs to RabbitMQ.',
 				['Queue', false], ['Local', true]), 0, machine),

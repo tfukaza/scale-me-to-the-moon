@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#101c27" />
+  <title>Launch Bay · Scale Me to the Moon</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      color-scheme: dark;
+      --mint: #a3e3bb;
+      --amber: #f2c276;
+      --red: #ff9b91;
+      --ice: #aadaf7;
+      --text: #e4e8e9;
+      --edge: #658195;
+      --slate: #162733;
+    }
+    body {
+      margin: 0;
+      background: #101820;
+      color: var(--text);
+      font:
+        15px/1.5 'Super Pixel Bitmap',
+        'Pixelify Sans',
+        monospace;
+    }
+    main {
+      position: relative;
+      isolation: isolate;
+      margin: 0 auto;
+      height: 100dvh;
+      min-height: 670px;
+      overflow: hidden;
+    }
+    canvas {
+      position: absolute;
+      inset: 0;
+      display: block;
+      image-rendering: pixelated;
+      touch-action: none;
+    }
+    header,
+    footer {
+      position: absolute;
+      left: 0;
+      right: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      pointer-events: none;
+    }
+    header {
+      padding: 22px 28px;
+      align-items: flex-start;
+    }
+    h1 {
+      font-size: clamp(23px, 2.7vw, 34px);
+      line-height: 1.15;
+      letter-spacing: -1px;
+      font-weight: normal;
+      margin: 0;
+      color: #f4ead4;
+    }
+    p {
+      margin: 5px 0;
+    }
+    #budget {
+      text-align: right;
+      white-space: nowrap;
+    }
+    #slots {
+      display: flex;
+      justify-content: flex-end;
+      gap: 4px;
+      margin-bottom: 5px;
+    }
+    #slots i {
+      width: 23px;
+      height: 12px;
+      display: block;
+      border: 1px solid #81909a;
+      background: #233547;
+    }
+    #slots i.used {
+      background: var(--mint);
+      border-color: #d1ffe1;
+    }
+    #slots i.over {
+      background: var(--red);
+      border-color: #ffcbc8;
+    }
+    footer {
+      flex-direction: column;
+      justify-content: center;
+      bottom: 19px;
+      gap: 8px;
+    }
+    #hud {
+      margin: 0 auto;
+      max-width: 94vw;
+      background: #11212df2;
+      border: 1px solid #547184;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 6px;
+      pointer-events: auto;
+    }
+    button {
+      font: inherit;
+      cursor: pointer;
+      color: inherit;
+      background: #243b4a;
+      border: 1px solid var(--edge);
+      min-height: 42px;
+      padding: 4px 13px;
+      touch-action: manipulation;
+    }
+    button:hover,
+    button:focus-visible {
+      background: #365667;
+      color: white;
+    }
+    button:focus-visible,
+    canvas:focus-visible,
+    input:focus-visible {
+      outline: 2px solid var(--amber);
+      outline-offset: 1px;
+    }
+    #play {
+      background: #24533e;
+      color: #d2ffdb;
+      border-color: #84c9a6;
+      min-width: 95px;
+    }
+    #play:hover {
+      background: #3c735a;
+    }
+    #reset,
+    #undo {
+      font-family: system-ui, sans-serif;
+      font-size: 22px;
+      line-height: 1;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+    input {
+      width: clamp(86px, 23vw, 300px);
+      margin: 0;
+      accent-color: var(--ice);
+      cursor: pointer;
+    }
+    #time {
+      width: 78px;
+      text-align: center;
+      color: #d1e6f5;
+    }
+    #hint {
+      background: #101e2ad9;
+      padding: 5px 11px;
+      line-height: 1.5;
+      max-width: min(760px, 96%);
+      text-align: center;
+      color: #f3e6ca;
+    }
+    #hint[data-finish='win'] {
+      color: var(--mint);
+    }
+    #hint[data-finish='miss'] {
+      color: var(--red);
+    }
+    .hidden {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+    @media (max-width: 760px) {
+      body {
+        font-size: 13px;
+      }
+      header {
+        padding: 14px 13px;
+        gap: 7px;
+      }
+      #budget {
+        font-size: 11px;
+      }
+      #slots i {
+        width: 14px;
+        height: 10px;
+      }
+      #slots {
+        gap: 2px;
+      }
+      header p {
+        max-width: 250px;
+      }
+      #hud {
+        gap: 4px;
+        padding: 4px;
+      }
+      button {
+        padding: 3px 8px;
+        min-height: 38px;
+      }
+      #play {
+        min-width: 68px;
+      }
+      #time {
+        width: 59px;
+      }
+      #undo,
+      #reset {
+        padding: 3px 8px;
+        font-size: 18px;
+      }
+      footer {
+        bottom: 8px;
+        gap: 3px;
+      }
+      input {
+        width: min(20vw, 115px);
+      }
+    }
+    @media (max-width: 430px) {
+      header {
+        font-size: 12px;
+      }
+      #time {
+        font-size: 11px;
+        width: 49px;
+      }
+      #jump {
+        font-size: 12px;
+      }
+      #hint {
+        font-size: 12px;
+      }
+      #hud {
+        max-width: 99vw;
+      }
+      #undo,
+      #reset {
+        padding: 2px 6px;
+      }
+      input {
+        width: 16vw;
+      }
+      #play {
+        min-width: 60px;
+      }
+      #slots i {
+        width: 11px;
+      }
+    }
+    @media (max-height: 669px) {
+      canvas {
+        touch-action: pan-y;
+      }
+    }
+  </style>
+  <main>
+    <canvas
+      tabindex="0"
+      aria-label="Launch Bay. Drag each deck edge, set the number of Pods at the blue tower, or connect the queue. Arrow keys select a machine, plus and minus resize, Enter toggles the cable and Space plays."
+      aria-describedby="hint"
+    ></canvas>
+    <header>
+      <div>
+        <h1>Launch Bay</h1>
+        <p>
+          Render 6 launch films in 18 s.<br /><span style="color: var(--amber)">A loses power at 5 s.</span>
+        </p>
+      </div>
+      <div id="budget">
+        <div id="slots"></div>
+        <span id="cost"></span>
+      </div>
+    </header>
+    <footer>
+      <div id="hint" role="status"></div>
+      <div id="hud">
+        <button id="undo" aria-label="Undo" title="Undo edit (Z)" disabled>↶</button>
+        <button id="reset" aria-label="Reset" title="Restore starting design (R)">⟲</button>
+        <button id="play">▶ Run</button>
+        <input
+          type="range"
+          min="0"
+          max="18000"
+          step="1"
+          value="0"
+          aria-label="Replay time in milliseconds"
+        />
+        <span id="time">0.00 s</span>
+        <button id="jump" title="Jump to the power cut or finish">5 s ▶</button>
+      </div>
+    </footer>
+  </main>
+  <script src="resources.js"></script>
+  <script src="platform.js"></script>
+</html>

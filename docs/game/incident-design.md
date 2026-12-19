@@ -35,7 +35,7 @@ A seed fixes the onset and selects a target from the eligible machine IDs in sta
 | Run Clickstream inline, then compare a 160-event buffer, a 240-event buffer, or an inline reporting mirror | With two workers, the 160-event buffer passes the primary trial and overflows during the long peak disconnect. A 240-event buffer passes the suite for $30/hr. Inline counting with a mirror and three workers also passes for $38/hr. With two workers and a mirror, queues push replies past 200 ms during sharp bursts. |
 | Reduce that buffer to 40, then give a large buffer only one worker | The first layout rejects clicks as the buffer fills. The second can acknowledge clicks faster than its worker can deliver the report. |
 
-The automated balance tests check failed and successful layouts. The Clickstream suite covers early and late disconnects, a longer peak outage, a steady campaign, and bursts during and after a disconnect.
+Compare failed and successful layouts under identical conditions. For Clickstream, try early and late disconnects, a longer peak outage, a steady campaign, and bursts during and after a disconnect.
 
 ## Next game elements
 

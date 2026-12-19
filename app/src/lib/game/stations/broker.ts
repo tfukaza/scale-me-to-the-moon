@@ -23,6 +23,7 @@ export class BrokerStation implements Station {
 		const job: MediaJob = { id: t.id, kind: t.op === 'render' ? 'render' : 'transcode', key: t.key, eligible: at, attempts: 0,
 			state: 'waiting', sizeMB: t.sizeMB ?? 0, origin: t.start, cls: t.cls, workMs: t.workMs, waiter: t.waits ? t : undefined };
 		if (!jobs.queue(node.id).admit(job)) return k.path.reject(t, at, node.label + ' queue is full.');
+		t.enqueuedAt = at;
 		// A sender that waits for the result is answered by the worker that finishes the job.
 		if (!t.waits) k.path.reply(t, at);
 		startJobs(k, at);

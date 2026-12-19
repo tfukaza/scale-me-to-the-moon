@@ -37,7 +37,7 @@ type FarmEvent = { readonly kind: 'done' | 'round' };
 /** How long one step of the farm's host plays. */
 const stepMs = 250;
 /** How a queue hands out renders under each of the farm's policies. */
-const dispatchOf = (policy: Policy): DispatchPolicy => ({ ...fifo, discipline: policy === 'Arrival order' ? 'fifo' : 'strict',
+export const dispatchOf = (policy: Policy): DispatchPolicy => ({ ...fifo, discipline: policy === 'Arrival order' ? 'fifo' : 'strict',
 	preferred: policy === 'Previews first' ? 'Preview' : 'HD' });
 
 /**

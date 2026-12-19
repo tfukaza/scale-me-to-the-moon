@@ -61,11 +61,32 @@ function front(tool) {
 	box(rail, -42, ceiling - 5, 9, 6.5, 5, steel);
 }
 
-export function supportFrame(near, reverse) {
+function compactFrame(tool, near) {
+	const { bar, box, shaft } = tool;
+	const v = near ? -50 : -rail;
+	box(rail, v, 2, 13, 13, 3, ink);
+	box(rail, v, 4.5, 12, 12, 2, steel);
+	box(rail, v, 13, 9, 9, 16, near ? sage : pine);
+	box(rail, v, 13.5, 2.5, 5.5, 12, steel);
+	box(rail, v, 21.5, 13, 13, 3, iron);
+	box(rail, v, 23.5, 11, 11, 1.5, nickel);
+	shaft(rail + 2.8, v + 2.8, 5, 1.1, 1.2, nickel, true);
+	if (near) bar([rail, v + 12, 6], [rail, v, 21], 3.2, pine);
+	else {
+		bar([rail - 19, v, 5], [rail, v, 21], 3.2, sage);
+		box(rail - 20, v, 2.5, 7, 8, 3, steel);
+	}
+}
+
+export function supportFrame(near, compact, reverse) {
 	return releaseFrame(
 		(m, first, move, scene) => {
 			const start = first();
-			for (const axisZ of [false, true]) (near ? front : rear)(atAxis(m, axisZ));
+			for (const axisZ of [false, true]) {
+				const tools = atAxis(m, axisZ);
+				if (compact) compactFrame(tools, near);
+				else (near ? front : rear)(tools);
+			}
 			for (let i = start; i < scene.children.length; i++)
 				scene.children[i].renderOrder = reverse ? scene.children.length - i : i;
 		},

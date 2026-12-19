@@ -338,10 +338,11 @@
 		gap: 4px;
 	}
 	.tools select {
-		background: var(--base);
+		background-color: var(--base);
 		color: var(--ink);
 		border: 1px solid var(--edge);
 		padding: 6px;
+		padding-inline-end: var(--ui-select-arrow);
 		border-radius: 4px;
 	}
 	.trail {

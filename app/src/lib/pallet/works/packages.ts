@@ -7,10 +7,10 @@ import type { Line } from './types';
 export const names = ['Nose cone', 'Fins', 'Nozzle', 'Capsule', 'Fuel tank', 'Solar array'];
 const pads = bench(
 	['client', 'Launch dock'],
-	['app', 'Node.js'],
-	['queue', 'RabbitMQ'],
-	['worker', 'Celery'],
-	['store', 'PostgreSQL'],
+	['app', 'Node.js', 'nodejs'],
+	['queue', 'RabbitMQ', 'rabbitmq'],
+	['worker', 'Node.js worker', 'nodejs'],
+	['store', 'PostgreSQL', 'postgresql'],
 	['cache', 'CDN'],
 );
 function sieve(
@@ -147,7 +147,7 @@ export const kits: Line<LineCard> = {
 		runFeed(
 			{
 				...batch,
-				load: { ...batch.load, program: { key: 'slot', distribute: plan.distribute, fetch: plan.fetch } },
+				load: { ...batch.load, order: 'slot', program: { key: 'slot', distribute: plan.distribute, fetch: plan.fetch } },
 			},
 			plan,
 			seed,

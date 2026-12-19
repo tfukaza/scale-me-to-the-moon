@@ -281,11 +281,11 @@
 	.drawer { right:var(--hud-gap); top:calc(var(--hud-gap) + 44px); width:min(350px,calc(100% - 2 * var(--hud-gap))); max-height:calc(100% - var(--dock-clearance,112px) - var(--hud-gap) - 52px); overflow:auto; overscroll-behavior:contain; padding:12px; }
 	header,.actions,.partition-strip { display:flex; gap:6px; align-items:center; }
 	h1 { flex:1; margin:0; font:600 17px var(--body); }
-	button,select { color:var(--ink); background:var(--lunar-track); border:1px solid var(--lunar-rim); padding:5px 8px; min-height:30px; }
+	button,select { color:var(--ink); background-color:var(--lunar-track); border:1px solid var(--lunar-rim); padding:5px 8px; min-height:30px; }
 	button[aria-pressed=true],button[aria-expanded=true] { border-color:#dbb588; color:#f0cda7; }
 	p,dl { margin:10px 0; font-size:13px; line-height:1.4; }
 	dd { margin:0; } dl div,label { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:5px 0; border-bottom:1px solid var(--lunar-edge); }
-	label,table { font-size:13px; } select { max-width:58%; }
+	label,table { font-size:13px; } select { max-width:58%; padding-inline-end:var(--ui-select-arrow); }
 	.actions { flex-wrap:wrap; margin-top:9px; } .receipt,.key { display:grid; gap:5px; padding:9px; background:var(--finish),var(--lunar-panel); margin:8px 0; border-left:2px solid #d5b08a; }
 	.receipt code,.receipt span, .key code { font:12px var(--mono); overflow-wrap:anywhere; }
 	.receipt strong { font-size:14px; } .sample-link,.hint { font-size:12px; }

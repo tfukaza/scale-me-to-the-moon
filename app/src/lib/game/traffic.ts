@@ -82,6 +82,16 @@ export class Traffic implements TrafficView {
 		return { id: this.nextBackground--, kind: 'background' };
 	}
 
+	/** A separate physical piece of the same customer message. */
+	fragment(packet: Packet): Packet {
+		return { ...packet, id: this.nextBackground--, key: packet.id };
+	}
+
+	get nextMessageId() { return this.nextBackground; }
+	restoreMessageIds(next: number | undefined) {
+		if (next !== undefined && Number.isSafeInteger(next) && next < 0) this.nextBackground = next;
+	}
+
 	/** One crossing of cable `from>to`, sent at `t0` and delivered at `t1`. */
 	leg(packet: Packet, from: string, to: string, t0: number, t1: number, reply = false) {
 		const leg = this.spareLegs.pop() ?? ({} as TrafficLeg);
@@ -243,7 +253,7 @@ export class Traffic implements TrafficView {
 		this.replyFlow = new Map(replies);
 		this.pendingFlow = new Map(counting?.flow);
 		this.pendingReplies = new Map(counting?.replies);
-		if (counting && Number.isSafeInteger(counting.background) && counting.background < 0) this.nextBackground = counting.background;
+		this.restoreMessageIds(counting?.background);
 	}
 
 	/** Entries are complete up to `at`. */

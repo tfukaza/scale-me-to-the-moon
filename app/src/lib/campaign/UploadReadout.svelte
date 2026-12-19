@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { RunEvidence } from '../game/model-run';
 	import type { Scorecard } from '../factory/scorecard';
+	import ClientInspector from '$lib/ui/ClientInspector.svelte';
 	let {
 		tables,
 		id,
@@ -17,10 +18,18 @@
 	const api = $derived(tables?.[3]?.rows[0]);
 	const rows = $derived(tables?.[1]?.rows ?? []);
 	const files = $derived(tables?.[0]?.rows ?? []);
+	const people = $derived(tables?.[0]?.clients);
 	const panel = $derived(id === 'upload-status');
 	const video = $derived(id === 'async-receipt');
 	const fields = ['Status requests', 'Rejected uploads', 'Peak API queue', 'Worst polling delay (ms)'];
 </script>
+
+{#if people?.length}
+	<details class="viewers">
+		<summary>Customers · {people.length}</summary>
+		<ClientInspector {people} />
+	</details>
+{/if}
 
 {#if api}
 	<section aria-label="Upload diagnostics">
@@ -125,6 +134,17 @@
 	}
 	summary {
 		cursor: pointer;
+	}
+	.viewers {
+		margin-bottom: 6px;
+		padding: 0;
+		border-top: none;
+		border-bottom: 1px solid var(--lunar-edge);
+	}
+	.viewers > summary {
+		padding: 8px 0;
+		font: var(--game-label);
+		color: var(--lunar-sand);
 	}
 	.sample {
 		display: grid;

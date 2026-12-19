@@ -1,11 +1,11 @@
 // These are invitations to experiment on live boards. Only the measured
 // customer outcomes decide whether the practice build clears a lesson.
-import { campaign } from './course';
+import { workshopBoards } from './workshop-boards';
 import { cronLab, extras, type Shift } from './catalog';
-import { deckTiles } from './placement';
-import { platformsFor, toolAt } from './platform';
 import type { Layout, Tool } from './construction';
-import type { Mark } from './types';
+import { exitFor, neighbor, opposite, returnTile } from '../../game/resources/module-grid';
+import { pipeDesk } from './pipe-desk';
+import type { Mark, Receipt } from './types';
 
 export interface Cue {
 	text: string;
@@ -15,17 +15,19 @@ export interface Cue {
 }
 export interface Bench {
 	pins: readonly number[];
-	selection?: string;
 	aiming?: boolean;
-	core?: number;
 	lead: number;
 	tool?: Tool;
 	layout?: Layout;
-	stock?: boolean;
+	deckOpen?: boolean;
 	slot: number;
 	selected: number;
+	/** The roof cell whose settings are open, or -1. */
+	cell?: number;
 	ran: boolean;
 	attempted: boolean;
+	receipt: Receipt;
+	inspectedTable: boolean;
 }
 export interface Lesson extends Shift {
 	topic: string;
@@ -40,7 +42,7 @@ function practice(
 	recover?: (bench: Bench) => Cue | undefined,
 ): Lesson {
 	const board =
-		cronLab.find((s) => s.key === key) ?? campaign.find((s) => s.key === 'kits/' + key.replace('/extra', ''));
+		cronLab.find((s) => s.key === key) ?? workshopBoards.find((s) => s.key === 'kits/' + key.replace('/extra', ''));
 	const source = board && (key.endsWith('/extra') ? extras.get(board) : board);
 	if (!source) throw new Error('Missing tutorial board ' + key);
 	// Separate practice identities also keep optional shifts off the campaign navigation path.
@@ -52,7 +54,7 @@ function practice(
 			const { layout, tool, lead } = bench;
 			const { pads, sockets } = source.card;
 			if (tool === 'remove')
-				return cue('Tap a building or the mark on a cable. Tap Remove again to cancel.', '[data-remove]');
+				return cue('Tap a building or cable mark. Tap Remove to cancel.', '[data-remove]');
 			const absent = layout?.indexOf(null) ?? -1;
 			// A mounted tool already runs these jobs. Let the player try
 			// that arrangement before suggesting a separate worker.
@@ -63,11 +65,11 @@ function practice(
 				const label = pads[building].name;
 				if (tool === building) {
 					const tip = pads[building].kind === 'client'
-						? 'Move along the deck edge. Click the green outline to place the dock.'
-						: 'Place ' + label + ' on the deck. Move the outline to choose a spot.';
+						? 'Tap the green outline on the deck edge.'
+						: 'Place ' + label + ' on the deck.';
 					return cue(tip, '[data-foundation="' + building + '"]');
 				}
-				return cue('Choose ' + label + ' from the construction tray.', '[data-build="' + building + '"]');
+				return cue('Choose ' + label + '.', '[data-build="' + building + '"]');
 			}
 			let step = guide(bench, source);
 			// A recovery can itself require a building or a new fiber.
@@ -77,17 +79,12 @@ function practice(
 				const { pad: a, jack: b } = sockets[step.wire];
 				if (b === undefined) return reset();
 				if (tool !== 'fiber') return cue(step.text, '[data-fiber]');
-				if (lead < 0) return cue('Start the fiber at ' + pads[a].name + '.', pad(a));
+				if (lead < 0) return cue('Start at ' + pads[a].name + '.', pad(a));
 				if (lead !== a && lead !== b) return cue('Release this end to start again.', pad(lead));
 				const end = lead === a ? b : a;
-				return cue('Finish the fiber at ' + pads[end].name + '.', pad(end));
+				return cue('Finish at ' + pads[end].name + '.', pad(end));
 			}
-			if (tool === 'fiber') return cue('Put the fiber tool away.', '[data-fiber]');
-			if (
-				bench.stock === false &&
-				(step.target?.startsWith('[data-module-') || step.target?.startsWith('[data-stamp=') || step.target === '[data-reply]')
-			)
-				return cue('Click ' + pads[1].name + ' to open its module tray.', pad(1));
+			if (tool === 'fiber') return cue('Tap Fiber to put it away.', '[data-fiber]');
 			return step;
 		},
 		watch: typeof watch === 'string' ? () => watch : watch,
@@ -97,17 +94,9 @@ function practice(
 const cue = (text: string, target?: string): Cue => ({ text, target });
 const run = (text: string) => cue(text, '.transport .play');
 const finish = (text: string) => cue(text, '.transport .finish');
-const reset = () => cue('Try a different layout, or restore the starting build here.', '[data-reset]');
+const reset = () => cue('Try another layout or reset here.', '[data-reset]');
 const pad = (i: number) => '[data-pad="' + i + '"]';
-const bay = (i: number, tile: number) => '[data-module-pad="' + i + '"][data-tile="' + tile + '"]';
 const connect = (wire: number, text: string): Cue => ({ text, wire });
-function tool(b: Bench, name: string, tile: number, pick: string, fit: string) {
-	if (b.selection?.includes('/') && b.selection !== '1/' + tile) {
-		const [host, position] = b.selection.split('/').map(Number);
-		return cue('Tap the selected bay again to put it down.', bay(host, position));
-	}
-	return b.selection === name ? cue(fit, bay(1, tile)) : cue(pick, '[data-module-part="' + name + '"]');
-}
 function socket(b: Bench, machine: number, index: number, text: string, part?: number) {
 	if (b.selected !== machine) return cue(text, pad(machine));
 	const target =
@@ -118,253 +107,206 @@ function socket(b: Bench, machine: number, index: number, text: string, part?: n
 				: '[data-part="' + part + '"]';
 	return { text, target, fitting: true };
 }
-const swivel = (b: Bench, host: number, text: string) =>
-	b.selection === '1/1'
-		? cue(text, pad(host))
-		: cue('Select the package Router on the right of NGINX.', bay(1, 1));
+const turn = (i: number, text: string) => cue(text, '[data-switch="' + i + '"]');
 
-function first(b: Bench) {
-	const [dock, db, store, clone, gate] = b.pins;
-	if (!dock) return connect(0, 'Pick Fiber to link the dock to Node.js. Remove clears a building or cable.');
-	if (!db) return connect(1, 'Use Fiber again for PostgreSQL. Each hop takes 4 ms at any length.');
-	if (!gate) return cue('A write can commit with no reply. Reopen the front return gate.', '[data-reply]');
-	if (!store)
-		return tool(
-			b,
-			'Store',
-			0,
-			'Echo sends cargo straight back. Pick Store to save the nozzle.',
-			'Fit Store on the left. Loaded pallets enter this bay.',
-		);
-	if (!clone) {
-		if (!b.ran) return run('Test Store at 1×. Can Echo fill the two empty pallets?');
-		return tool(
-			b,
-			'Clone',
-			1,
-			'Echo returned an empty pallet. Pick Clone to read the saved kit.',
-			'Fit Clone on the right. Reads leave the original on the shelf.',
-		);
+function pipeLead(b: Bench, from: number, to: number, text: string) {
+	if (b.deckOpen) return cue(text, '[aria-label="Service floor"]');
+	if (b.tool !== 'fiber') return cue(text, '[data-fiber]');
+	if (b.lead < 0) return cue('Select ' + pipeDesk.card.pads[from].name + ' to start the fiber.', pad(from));
+	if (b.lead !== from && b.lead !== to) return cue('Select this end again to start over.', pad(b.lead));
+	const end = b.lead === from ? to : from;
+	return cue('Select ' + pipeDesk.card.pads[end].name + ' to finish the link.', pad(end));
+}
+const openRoof = (text: string) => cue(text, '[aria-label="Node.js roof"]');
+function fittingCue(label: string, text: string, index?: number) {
+	const tool = '.tray:not([hidden]) .tool[aria-label="' + label + '"]';
+	const target = index === undefined ? tool
+		: tool + '[aria-pressed="false"], main:has(' + tool + '[aria-pressed="true"]) [data-cell="' + index + '"]';
+	return cue(text, '[data-roof-fitting-done], ' + target);
+}
+function pipeGuide(b: Bench): Cue {
+	const [publicFiber, databaseFiber, accountKey] = b.pins;
+	if (b.tool === 'remove') return cue('Select a building or cable to remove it. Select Remove again to cancel.', '[data-remove]');
+	if (!publicFiber) return pipeLead(b, 0, 1, 'Rae needs to save a purple pipe. Choose Fiber to connect her dock to the app.');
+	if (!b.layout?.[2]) {
+		if (b.deckOpen) return cue('Return to the floor to build storage.', '[aria-label="Service floor"]');
+		return b.tool === 2 ? cue('Choose a foundation for the PostgreSQL table.', '[data-foundation="2"]')
+			: cue('Place PostgreSQL to keep the pipe after the request ends.', '[data-build="2"]');
 	}
-	return run('Watch one save receipt and two copies return to the dock.');
+	if (!databaseFiber) return pipeLead(b, 1, 2, 'Choose Fiber to connect the app to PostgreSQL.');
+	if (b.tool === 'fiber') return cue('Select Fiber again to put the tool away.', '[data-fiber]');
+	const { program, review } = b.receipt;
+	if (!program) return run('Run the app.');
+	const { grid, width } = program;
+	const hasIntake = grid.some(block => block?.kind === 'in');
+	const call = grid.findIndex(block => block?.kind === 'read');
+	const hasReply = grid.some(block => block?.kind === 'reply');
+	if (!b.inspectedTable && !b.deckOpen && call < 0)
+		return { ...cue('Inspect PostgreSQL. Each row holds one key and one pipe variant.', pad(2)), fitting: true };
+	if (!hasIntake || call < 0 || !hasReply) {
+		if (!b.deckOpen) return openRoof('Open the Node.js roof to fit the request path.');
+		if (!hasIntake) return fittingCue('Intake', 'Fit an Intake on the rim to receive requests.');
+		const block = grid[call];
+		if (block?.kind !== 'read') {
+			const inlet = grid.findIndex(part => part?.kind === 'in');
+			const entry = grid[inlet]!;
+			const seat = neighbor(inlet, entry.direction, width, grid.length);
+			return fittingCue('Call', 'Fit Call along the rim in front of Intake. It saves a loaded pipe and reads an empty ticket.', seat >= 0 ? seat : undefined);
+		}
+		const lift = returnTile(call, block.direction, exitFor(block, true), width);
+		const seat = neighbor(lift, opposite[block.direction], width, grid.length);
+		return fittingCue('Reply', 'Choose Done on Call, then fit Reply beside Found to send the receipt or pipe back.', seat >= 0 && !grid[seat] ? seat : undefined);
+	}
+	if (b.ran) {
+		const result = review?.box;
+		if (!accountKey && result?.op === 'reply' && result.request?.operation === 'Read' && result.order?.actual.length) {
+			const prompt = 'Both saves used one slot. Set Storage key to Pilot account to give each pilot a row.';
+			return b.deckOpen ? cue(prompt, '[data-roof-settings] :is(select, button)') : openRoof(prompt);
+		}
+		return b.deckOpen ? cue('Follow the marked stop. Reconnect its belt or undo the last change.', '[aria-label="Undo"]:enabled')
+			: openRoof('Open the roof to trace where the request stopped.');
+	}
+	return run(b.attempted ? 'Run the same orders again. Each attempt starts with an empty table.'
+		: 'Run the orders. Use Pause, Speed or the Replay slider to follow the save and pickup.');
 }
-function firstTrip(mark?: Mark) {
-	if (mark?.stage === 'Save receipt' && mark.slip) return 'Rae has a receipt. The next pallet asks for a copy.';
-	if (mark?.loss) return 'The packet was lost. Check the fiber at the flash.';
-	if (mark?.op === 'drop') return 'The empty pallet came back without its part. Watch the right bay.';
-	if (mark?.op === 'reply') return 'Follow the return strand to the crane. Each reply clears a ticket.';
-	if (mark?.op === 'read') return 'An empty pallet requests the saved kit. Watch the right bay.';
-	return 'The loaded pallet carries the update. The dock keeps its ticket until the reply.';
-}
+const pipeLesson: Lesson = {
+	...pipeDesk,
+	topic: 'Build a web app',
+	guide: pipeGuide,
+	watch(mark) {
+		if (mark?.slip && !mark.slip.complete) return mark.deliverySummary ?? mark.text;
+		if (mark?.stage === 'Save receipt') return 'The receipt comes back after PostgreSQL commits the pipe.';
+		if (mark?.op === 'reply' && mark.request?.operation === 'Read') return 'The dock received a copy. The saved pipe stays in the table.';
+		if (mark?.op === 'read') return 'The pickup carries an account address. Follow it to PostgreSQL.';
+		return 'Follow the loaded save through Intake, Call and Reply.';
+	},
+};
 function previews(b: Bench) {
 	const [mounted, floors, workers, subscribed, speed] = b.pins;
-	const slower = cue('Bring CPU speed back to 1× to free up rent.', '[data-decrease="4"]');
+	const slower = cue('Drop to 1× CPU to cut rent.', '[data-decrease="4"]');
 	if (mounted) {
 		if (b.selected === 0) return {
 			fitting: true,
 			...(b.aiming
-				? cue('Lift Blender off the highlighted seat. Previews will go to RabbitMQ.', '[data-local-seat="0"]')
-				: cue('Select Blender − to move preview work off this CPU.', '[data-local-part="blender"]')),
+				? cue('Lift Blender to queue previews in RabbitMQ.', '[data-local-seat="0"]')
+				: cue('Choose Blender − to free this CPU.', '[data-local-part="blender"]')),
 		};
 		// Respect a player exploring the equally valid parallel build.
 		if (floors && !workers) {
 			if (speed) return slower;
-			if (floors === 1) return cue('One more floor can start a third request alongside the others.', '[data-increase="1"]');
-			return run('Three floors share the host. Watch lookups start while Blender is busy.');
+			if (floors === 1) return cue('Add a floor to run three requests at once.', '[data-increase="1"]');
+			return run('Watch lookups run alongside Blender.');
 		}
 		if (workers || subscribed)
-			return cue('The mounted Blender still takes every preview. Open Node.js to send jobs to the queue.', pad(0));
-		if (!speed && !b.attempted) return run('Blender needs 500 ms. Can the same CPU serve a lookup in 80 ms?');
-		if (speed < 2) return cue('Try a 3× CPU. Each job gets faster on the same floor.', '[data-increase="4"]');
-		if (!b.ran) return finish('Still one floor. Check how long the first lookup waits.');
-		return cue('Add floors for parallel work, or open Node.js to move Blender to a worker.', pad(0));
+			return cue('Blender still runs locally. Open Node.js to queue jobs.', pad(0));
+		if (!speed && !b.attempted) return run('Blender takes 500 ms. Can a lookup finish in 80 ms?');
+		if (speed < 2) return cue('Try a 3× CPU on this floor.', '[data-increase="4"]');
+		if (!b.ran) return finish('How long does the first lookup wait?');
+		return cue('Add floors or open Node.js to move Blender.', pad(0));
 	}
 	if (speed) return slower;
-	if (floors) return cue('Use one floor for lookups. Spend the rest on workers.', '[data-decrease="1"]');
-	if (!workers) return cue('Rent a Blender slot to take one queued preview at a time.', '[data-increase="2"]');
+	if (floors) return cue('Keep one lookup floor to afford workers.', '[data-decrease="1"]');
+	if (!workers) return cue('Rent a Blender slot for queued previews.', '[data-increase="2"]');
 	if (!subscribed) return connect(3, 'Subscribe Blender to RabbitMQ with Fiber.');
 	if (workers === 1) return b.ran
-		? cue('The last preview missed its deadline. Add a second worker slot.', '[data-increase="2"]')
-		: run('Lookups have a free CPU. Can one worker finish every preview in time?');
-	return run('Watch the two slots take previews while Node.js serves lookups.');
+		? cue('Late preview? Add a second worker slot.', '[data-increase="2"]')
+		: run('Can one worker finish every preview in time?');
+	return run('Watch Node.js handle lookups during renders.');
 }
-function spread(b: Bench, board: Shift) {
+function spread(b: Bench) {
 	const workers = b.pins.slice(0, 3);
-	const paired = workers.indexOf(2);
-	const stacked = workers.indexOf(3);
+	const paired = workers.findIndex(v => v >= 2);
 	const live = workers.filter(Boolean).length;
-	const well = (i: number, tile: number) =>
-		'[data-core-pad="' + board.card.sockets[i].pad + '"][data-core-tile="' + tile + '"]';
-	if (b.core !== undefined && b.core >= 0) {
-		if (b.core === paired && live === 1)
-			return cue('Tap +1 on another host. Moving the worker keeps the same bill.', well(workers.indexOf(0), 0));
-		return cue('Tap the selected worker again to put it down.', well(b.core, 0));
-	}
-	if (b.pins[3]) return cue('One disk lane is enough. Save the credits for workers.', '[data-decrease="3"]');
-	if (stacked >= 0) return cue('Both floors share power. Take the extra floor off.', well(stacked, 2));
-	if (live === 0) return cue('Tap the cross on A to fit a Clone worker.', well(0, 0));
-	if (live === 1) {
-		if (paired < 0)
-			return cue('Tap the cross beside the worker to add a second Clone.', well(workers.indexOf(1), 1));
-		if (!b.ran) return finish('Two workers share one host. Test what happens when it loses power.');
-		return cue('Both workers went offline together. Select one to move it.', well(paired, 1));
-	}
+	if (b.pins[3]) return cue('Keep one disk lane to afford workers.', '[data-decrease="3"]');
+	if (!live) return cue('Fit a worker on A.', '[data-increase="0"]');
+	if (live === 1 && !b.attempted)
+		return paired < 0
+			? cue('Add a second CPU on this host.', '[data-increase="' + workers.indexOf(1) + '"]')
+			: finish('Who can serve if this host loses power?');
 	if (paired >= 0 || live > 2)
-		return cue(
-			'Seven credits cover two workers and one disk lane. Remove a worker.',
-			'[data-decrease="' + (paired >= 0 ? paired : 2) + '"]',
-		);
-	return run('Still 7 credits. Watch one host take over when the other loses power.');
+		return cue('Release a CPU. Workers on one host share its outage.', '[data-decrease="' + (paired >= 0 ? paired : 2) + '"]');
+	if (live === 1) return cue('Fit the spare CPU on another host.', '[data-increase="' + workers.indexOf(0) + '"]');
+	return run('Same 7 credits. Watch the other host take over.');
 }
 function owners(b: Bench) {
-	const [fiber, loaded, empty, left, right, lead] = b.pins;
+	const [fiber, loaded, empty] = b.pins;
 	if (!fiber) return connect(0, 'B can own some kits. Connect its fiber to Node.js.');
-	if (!((lead === 1 && left === 1 && right === 1) || (lead === 2 && right === 2 && left === 2))) {
-		if (left === 1 && right === 0)
-			return tool(
-				b,
-				'Router',
-				2,
-				'Filter marks the parts. Pick Router to send them to the right owner.',
-				'Fit Router at the front. Neighboring ports join automatically.',
-			);
-		if (left === 1 && right === 1 && !lead)
-			return b.selection === '1/1'
-				? cue('Move it to the front to catch the Filter output.', bay(1, 2))
-				: cue('Side bays run independently. Select the Router to move it.', bay(1, 1));
-		return reset();
+	function stamp(index: number, mask: number, text: string) {
+		const tip = socket(b, 1, index, text);
+		if (b.selected === 1 && b.slot === index) tip.target = '[data-bit="' + Math.log2(mask & -mask) + '"]';
+		return tip;
 	}
-	if (!loaded)
-		return cue('The loaded row controls writes. Tap a part to switch its owner.', '[data-stamp="1-2"]');
+	if (!loaded) return stamp(1, 2, 'Loaded controls saves. Send a stamp to B.');
 	const remaining = loaded & (loaded - 1);
-	if (!remaining)
-		return cue(
-			'Send another part to B to share the writes.',
-			'[data-stamp="1-' + (loaded < 4 ? loaded * 4 : loaded / 4) + '"]',
-		);
-	// Every two-stamp split can clear this workload. Only rebalance an
-	// overloaded owner after a run, keeping an alternating pair it already has.
-	if ((b.ran || b.attempted) && remaining & (remaining - 1)) {
-		const coneNozzle = 0b0101;
-		const finsCapsule = 0b1010;
-		const keep = (loaded & coneNozzle) === coneNozzle ? coneNozzle : finsCapsule;
-		const extra = loaded & ~keep;
-		return cue(
-			'B gets more than half the writes. Return this stamp to A.',
-			'[data-stamp="1-' + (extra & -extra) + '"]',
-		);
+	if (!remaining) return stamp(1, loaded < 4 ? loaded * 4 : loaded / 4, 'Send another part to B to share the writes.');
+	if ((b.ran || b.attempted) && (remaining & (remaining - 1))) {
+		const keep = (loaded & 0b0101) === 0b0101 ? 0b0101 : 0b1010;
+		return stamp(1, loaded & ~keep, 'B gets more than half the writes. Return this stamp to A.');
 	}
-	if (loaded !== empty) {
-		const changed = (loaded ^ empty) & -(loaded ^ empty);
-		return cue(
-			'The empty row controls reads. Which owner saved this part?',
-			'[data-stamp="2-' + changed + '"]',
-		);
-	}
+	if (loaded !== empty) return stamp(2, loaded ^ empty, 'Empty controls reads. Which owner saved each part?');
 	return finish('Test both disks. Can each read find its kit in time?');
 }
 function hosts(b: Bench) {
 	const [blueprint, route, a1, a2, b1, b2, , , , , floorA, floorB] = b.pins;
-	if (blueprint === 3)
-		return tool(
-			b,
-			'Router',
-			0,
-			'Replace the missing blueprint Router.',
-			'Fit it on the blueprint inlet on the left.',
-		);
-	if (blueprint === 4)
-		return b.selection === '1/0'
-			? cue('Connect to the host with the Filter.', pad(a1 === 1 || a2 === 1 ? 2 : 3))
-			: cue('Select the left Router. A new Router has no fiber yet.', bay(1, 0));
 	if (floorA || floorB) {
-		if (!b.ran) return finish('You edit the roof. Both floors share one outage. Check the CPU bill.');
-		return cue(
-			'Remove the extra floor. One host still loses both floors together.',
-			'[data-floor-scale="' + (floorA ? 2 : 3) + '"]',
-		);
+		if (!b.ran) return finish('Both floors share one outage. Check the CPU bill.');
+		return turn(floorA ? 10 : 11, 'Remove the extra floor. All floors lose power together.');
 	}
-	if (route === 0 && a1 === 2 && a2 === 2 && b1 === 1 && !b2) {
-		if (!b.attempted)
-			return cue('Try stacking A. The lower floor copies every tool on top.', '[data-floor-scale="2"]');
-		return swivel(b, 3, 'Tap Node.js B to add a second route for packages.');
-	}
-	if (route === 3)
-		return tool(
-			b,
-			'Router',
-			1,
-			'Replace the missing package Router.',
-			'Fit it on the package inlet on the right.',
-		);
-	if (route !== 2) return swivel(b, route === 1 ? 2 : 3, 'Add the other host so packages can reach both.');
-	if (a1 === 2 && a2 === 2 && b1 === 1 && !b2) {
-		if (b.selection === '2/1' || b.selection === '2/0')
-			return cue('Move it to B’s empty side bay. The front would chain it to Filter.', bay(3, 1));
-		return cue('B needs an Assembler. Select one of A’s two instead of renting a fourth CPU.', bay(2, 1));
-	}
-	return b.ran ? reset() : finish('Keep one Assembler on each host. Test both outages.');
+	if (route === 0 && a1 === 2 && a2 === 2 && b1 === 1 && !b2 && !b.attempted)
+		return turn(10, 'Try a second floor on A. It copies every fitted tool.');
+	if (route !== 2) return turn(1, 'Set Package to Both. Either host can be down.');
+	if (a1 === 2 && a2 === 2 && !b2) return turn(3, 'Release one of A’s two Assemblers.');
+	if (b2 !== 2) return turn(5, 'Fit an Assembler on B to cover A’s outage.');
+	if (blueprint !== 1 && b1 === 1) return turn(0, 'Send blueprint searches to the host with Filter.');
+	return b.ran ? reset() : finish('Test both outages with an Assembler on each host.');
 }
-function chain(b: Bench, board: Shift) {
-	const route = b.pins[1];
-	const host = platformsFor(board.card).find((h) => h.pad === 2)!;
-	const tools = deckTiles(host, b.pins).map((slot) => slot && toolAt(slot, b.pins[slot.index]));
-	const filter = tools.indexOf('filter');
-	const assembler = tools.indexOf('assemble');
-	if (filter < 0 || assembler < 0) return reset();
-	if (assembler !== 2) {
-		if (b.selection === '2/' + assembler)
-			return cue('Tap the front bay. Its inlet meets the Filter outlet.', bay(2, 2));
-		if (b.selection === '2/2') return cue('Tap the Assembler to put it after Filter.', bay(2, assembler));
-		return filter === 2
-			? cue('Assembler runs first. Select the front Filter to swap them.', bay(2, 2))
-			: cue('Side by side, Filter returns IDs alone. Select the Assembler on A.', bay(2, assembler));
-	}
-	if (route === 2)
-		return b.ran
-			? swivel(b, 2, 'Tap A to unplug it. Direct orders can use B while A builds search results.')
-			: finish('Both requests now want A’s Assembler. Check the wait.');
-	return b.ran ? reset() : run('Follow the search from Filter into Assembler. B takes the direct orders.');
+function chain(b: Bench) {
+	const [, route, a1, a2, , , out] = b.pins;
+	if (a1 !== 1 || a2 !== 2) return reset();
+	if (out !== 1) return turn(6, 'Filter finds IDs. Pass CPU 1’s output to CPU 2 for assembly.');
+	if (route === 2 && !b.ran) return finish('Both requests want A’s Assembler. Check the wait.');
+	if (route !== 1) return turn(1, 'Send packages to B while A builds the search results.');
+	return b.ran ? reset() : run('Follow the search from Filter into Assembler. B takes direct orders.');
 }
 export const lessons: readonly Lesson[] = [
-	practice('first-server/1', 'Store and clone', first, firstTrip),
+	pipeLesson,
 	practice(
 		'catalog/1',
 		'Queues and capacity',
 		(b) => {
 			if (!b.ran && b.pins[0] === 0)
-				return finish('Twelve crews arrive 15 ms apart. Finish to find the first late kit.');
+				return finish('12 crews, 15 ms apart. Which kit is late first?');
 			if (b.pins[0] === 0)
-				return cue('Each read takes 32 ms. Add a disk lane to start two at once.', '[data-increase="0"]');
+				return cue('32 ms per read. Add a lane to run two at once.', '[data-increase="0"]');
 			if (b.pins[0] === 2)
-				return cue('Four lanes cost too much. Reduce the lease and try again.', '[data-decrease="0"]');
+				return cue('Four lanes exceed budget. Rent fewer.', '[data-decrease="0"]');
 			return b.ran ? reset() : run('Run again. The crosshair compares deadlines and lease costs.');
 		},
-		'Watch the lift and the side drawer. Each can handle one tray at a time.',
+		'Lift and side drawer each handle one tray.',
 	),
 	practice(
 		'app-outages/1',
 		'Spread workers',
 		spread,
-		'A dark host loses all its workers. Which host can still serve the crew?',
+		'A dark host loses every worker. Who’s left?',
 	),
 	practice(
 		'sharding/1',
 		'Stamps and owners',
 		owners,
-		'Filter marks the B stamps. Router sends every other pallet to A.',
+		'The Call uses the same ticket stamp for both the save and the read.',
 	),
 	practice(
 		'night/1/extra',
 		'Stacks and outages',
 		hosts,
-		'Watch A and B lose power in turn. A second floor shares the host outage.',
+		'Watch A and B go dark. Stacked floors fail together.',
 	),
 	practice(
 		'night/3/extra',
 		'Chain an assembler',
 		chain,
-		'The Filter finds matching blueprints. A connected Assembler looks up their parts.',
+		'Filter finds blueprints. Assembler fetches their parts.',
 	),
 	practice(
 		'dispatch/1',
@@ -377,7 +319,7 @@ export const lessons: readonly Lesson[] = [
 			if (turns === 2) {
 				if (b.ran && b.pins[2])
 					return cue('The nozzles waited too long. Free the last turn for a tank.', '[data-turn="2"]');
-				return run('Watch both Celery workers share this repeating pickup order.');
+				return run('Watch NGINX send the next pickup to a free Node.js server.');
 			}
 			return cue('Tap a tank to reserve an earlier nozzle turn.', '[data-turn="' + b.pins.indexOf(0) + '"]');
 		},
@@ -390,12 +332,12 @@ export const lessons: readonly Lesson[] = [
 			if (!b.pins[0]) return connect(0, 'Reconnect the replica to receive copies.');
 			if (!b.pins[1]) return connect(1, 'Draw fiber from Node.js to the replica for public reads.');
 			return !b.ran && b.pins[2]
-				? finish('The replica is still copying. Check which version Rae gets after her save.')
+				? finish('The replica is still copying. Check which version the tray with a receipt gets.')
 				: b.pins[2]
-					? socket(b, 1, 2, 'On Node.js, route reads With receipt to a shelf that already has the write.', 0)
-					: run('Compare Rae’s copy with a visitor’s using the arrows by the pallet.');
+					? socket(b, 1, 2, 'On Node.js, route With receipt to the shelf with the edit.', 0)
+					: run('Use the pallet arrows to compare reads with and without a receipt.');
 		},
-		'Visitors accept either edition. Rae needs the new nozzle immediately.',
+		'A read with a receipt needs the new nozzle. Other reads accept either edition.',
 	),
 	practice(
 		'edge-cdn/2',
@@ -403,7 +345,7 @@ export const lessons: readonly Lesson[] = [
 		(b) =>
 			b.pins[1]
 				? run('Count the origin reads after the shelf is cleared.')
-				: socket(b, 3, 1, 'CDN keeps the old clone. Open On write to decide when to discard it.', 1),
+				: socket(b, 3, 1, 'On the CDN, open On write to discard stale copies.', 1),
 		'Two scans share one address. Which copy survives the edit?',
 		(b) => {
 			if (!b.pins[0]) return connect(0, 'The scans bypassed the CDN. Reconnect its shelf.');
@@ -417,7 +359,7 @@ export const lessons: readonly Lesson[] = [
 			!b.pins[0]
 				? socket(b, 2, 0, 'A scan checks 73 blueprints. File them by tank on PostgreSQL.', 1)
 				: !b.pins[1]
-					? socket(b, 2, 1, 'Tank slot can hold a tag or the part itself. Try embedding the part.', 1)
+					? socket(b, 2, 1, 'Tank slot · Embed the part instead of its tag.', 1)
 					: b.pins[2]
 						? socket(b, 1, 2, 'The tank is inside each row. Can Node.js skip the extra lookup?', 0)
 						: run('Compare Stored row and Delivery in the magnifier.'),
@@ -429,7 +371,7 @@ export const lessons: readonly Lesson[] = [
 		(b) =>
 			b.pins[0]
 				? cue(
-						'One reader per edit. Tap Pack on write to clear the bank and avoid unused copies.',
+						'One reader per edit. Clear Pack on write to skip unused copies.',
 						'[data-bank="0"]',
 					)
 				: b.pins[1]
@@ -450,11 +392,11 @@ export const lessons: readonly Lesson[] = [
 							b,
 							1,
 							0,
-							'Artists poll by ID. Issue it once the job is queued, before the preview is ready.',
+							'Issue the ID when queued so artists can poll.',
 							1,
 						)
-					: run('Open Receipts after the run. Compare the first working ID with job completion.'),
-		'An ID lets the artist ask for status while Celery is busy.',
+					: run('Receipts · Compare ID availability with completion.'),
+		'An ID lets the artist ask for status while the worker is busy.',
 	),
 	practice(
 		'receipts/1',
@@ -492,7 +434,7 @@ export const lessons: readonly Lesson[] = [
 		'Scheduled parcels',
 		(b) =>
 			!b.pins[1]
-				? socket(b, 2, 1, 'Cron A fires before the edit at 100 ms. Move its first dispatch later.', 1)
+				? socket(b, 2, 1, 'Move Cron A’s first dispatch past the 100 ms edit.', 1)
 				: b.ran
 					? reset()
 					: run('Open Cron A to inspect dispatches. Every lit stamp adds work to the batch.'),
@@ -503,15 +445,15 @@ export const lessons: readonly Lesson[] = [
 		'Worker eligibility',
 		(b) =>
 			!b.pins[0]
-				? cue('Each film needs a GPU. Flip the left switch on the render host.', '[data-pod="hardware"]')
+				? cue('Switch CPU to GPU for the film workers.', '[data-pod="hardware"]')
 				: !b.pins[2]
-					? cue('The host is reserved. Add a toleration to the Job so its Pods can use it.', '[data-pod="toleration"]')
-					: b.pins[3] !== 2
-						? cue('One Pod takes 4.5 seconds per film. Stamp the third socket to request three Pods.', '[data-pod="parallel-3"]')
+					? cue('Use the key to add a toleration for this host.', '[data-pod="toleration"]')
+					: !b.pins[3]
+						? cue('Try two or three Pods. Each film takes 4.5 s.', '[data-pod="parallel-2"]')
 						: !b.pins[1]
-							? cue('All three Pods share one host. Switch from Spot to Owned before the 5 s cut.', '[data-pod="purchase"]')
-							: finish('Check six completed exports against the lease.'),
-		'Watch the first batch at 5 seconds. Can the workers finish their jobs?',
+							? cue('Spot cuts power at 5 s. Try Owned.', '[data-pod="purchase"]')
+							: finish('Can you ship six films by 18 s for 8 cr or less?'),
+		'Follow film #1. Does it finish on the first try?',
 		(b) =>
 			b.pins[4] === 2
 				? socket(b, 3, 4, 'Extra Node.js slots cost rent without speeding up GPU work.', 0)
@@ -532,82 +474,35 @@ export const lessons: readonly Lesson[] = [
 					'Turn off those same live reads. Keep the 256-crew launch on demand.',
 					'[data-route="2-1"]',
 				);
-			if (!left && !right)
-				return tool(
-					b,
-					'Clone',
-					0,
-					'Select Clone to collect the prefilled boxes.',
-					'Use the left bay for Clone. The right Filter reads live launches in parallel.',
-				);
-			if (!index)
-				return cue('Turn on the crew index to fetch the newest receipts first.', '[data-switch="5"]');
-			if (outA === 2 || outB === 2)
-				return b.selection === '1/2'
-					? cue('Move it to the empty side to read independently.', bay(1, outA === 2 ? 1 : 0))
-					: cue('A full tray can skip the second reader. Pick the front module.', bay(1, 2));
+			if (left !== 1) return turn(1, 'Fit Clone on CPU 1 to collect the prefilled boxes.');
+			if (right !== 0) return turn(6, 'Fit Filter on CPU 2 to read live launches in parallel.');
+			if (!index) return turn(5, 'Turn on the crew index to fetch the newest receipts first.');
+			if (outA || outB) return turn(outA ? 7 : 8, 'Set both outputs to Reply. A full tray can skip a linked reader.');
 			return b.ran ? reset() : run('Inspect a delivery. Box and direct receipts share one tray.');
 		},
-		'The two bays work independently. The reply merges receipts by launch ID.',
+		'The two readers work independently. The reply merges receipts by launch ID.',
 	),
 	practice(
 		'knowledge-assistant/2',
 		'Access before reuse',
-		(b, board) => {
+		(b) => {
 			const [rule, , ttl, evict, index, stream, resume] = b.pins;
 			if (!index) return connect(4, 'Reconnect the search index to Node.js.');
 			if (!stream)
 				return connect(5, 'Connect the Kafka edit log to the search reader.');
 			if (!resume) return socket(b, 5, 6, 'Elasticsearch missed an edit. Resume from its bookmark.', 1);
 			if (!evict) return socket(b, 3, 3, 'Redis also holds a copy. Drop it when the source changes.', 1);
-			// The same logical CPU can occupy a side or the front. Follow the
-			// actual machines so a mirrored installation keeps its other fittings.
-			const host = platformsFor(board.card)[0];
-			const tools = deckTiles(host, b.pins).map((slot) => slot && toolAt(slot, b.pins[slot.index]));
-			const filter = tools.indexOf('filter');
-			const clone = tools.indexOf('clone');
-			if (clone < 0) {
-				const front = filter === 0 || filter === 1;
-				return tool(
-					b,
-					'Clone',
-					front ? 2 : 0,
-					'Choose Clone to reuse saved answers.',
-					front ? 'Put Clone in front so Filter checks each reader first.' : 'Fit Clone in the left bay.',
-				);
-			}
-			if (filter < 0)
-				return tool(
-					b,
-					'Filter',
-					clone === 2 ? 0 : 2,
-					'Choose Filter to check membership on the draft.',
-					clone === 2
-						? 'Fit Filter on the left to check requests before Clone.'
-						: 'Try it in front of Clone. Does every cache hit reach the check?',
-				);
-			if (rule !== 1)
-				return cue('Set Filter to Members. Public requests must still pass.', '[data-access-policy]');
-			if (!ttl)
-				return cue('The next question arrives after 3 s. Keep the answer longer.', '[data-increase="2"]');
-			if (clone !== 2) {
-				if (!b.ran)
-					return finish(
-						filter === 2
-							? 'Check whether the draft stays private when Clone runs first.'
-							: 'Side bays work independently. Does Filter check a saved answer?',
-					);
-				if (b.selection === '1/' + clone)
-					return cue('Put Clone in the front bay so Filter checks first.', bay(1, 2));
-				if (b.selection === '1/2') return cue('Tap Clone to send it to the front bay.', bay(1, clone));
-				if (b.selection)
-					return cue(
-						'Clear the current selection first.',
-						b.selection.includes('/') ? bay(1, filter) : '[data-module-part="' + b.selection + '"]',
-					);
-				return filter === 2
-					? cue('A cache hit skipped the check. Select the front Filter.', bay(1, 2))
-					: cue('Select Clone to put it after Filter.', bay(1, clone));
+			const [, first, , , , , , second, path] = b.pins;
+			const reversed = first === 0 && second !== 1;
+			if (first !== (reversed ? 0 : 1)) return socket(b, 1, 1, 'Fit Filter to check membership.', 1);
+			if (second !== (reversed ? 2 : 1))
+				return reversed ? socket(b, 1, 7, 'Fit Filter to check membership.', 2)
+					: socket(b, 1, 7, 'Fit Clone to reuse saved answers.', 1);
+			if (rule !== 1) return socket(b, 1, 0, 'Set Filter to Members. Public requests must still pass.', 1);
+			if (!ttl) return socket(b, 3, 2, 'The next question arrives after 3 s. Keep the answer longer.', 2);
+			if (path !== (reversed ? 2 : 1)) {
+				if (!b.ran) return finish('Check whether the draft stays private when a saved answer skips Filter.');
+				return socket(b, 1, 8, 'Run Filter before Clone so every saved hit is checked.', reversed ? 2 : 1);
 			}
 			return run('Watch a refusal stop at Filter, then a public read continue to Clone.');
 		},
@@ -624,7 +519,7 @@ export const lessons: readonly Lesson[] = [
 					: b.pins[0] < 2
 						? socket(b, 2, 0, 'Keep some hosts ready between peaks. Coverage changes the bill only.', 2)
 						: finish('Check service and cost together in Targets.'),
-		'One day plays in a quarter second at 1×. Watch the first hour of the rush in Receipts.',
+		'1× plays 4 days/s. Check the rush’s first hour in Receipts.',
 		(b) =>
 			b.pins[1] < 2
 				? socket(b, 2, 1, 'The rental limit caps the warm and peak hosts together.', 2)

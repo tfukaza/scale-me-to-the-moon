@@ -1,5 +1,4 @@
 <script lang="ts">
-	import type { readFilter } from './platform';
 	import type { OrderCard } from './types';
 	import RecipeIcon from './RecipeIcon.svelte';
 	import { frames } from './parts.json';
@@ -7,6 +6,7 @@
 	let {
 		card,
 		slots,
+		installed, live,
 		reader,
 		newSize,
 		sample,
@@ -14,16 +14,19 @@
 		place,
 		compact,
 	}: {
+		installed?: number;
+		live?: number;
 		card: OrderCard;
 		slots: readonly number[];
 		sample: number;
-		reader?: ReturnType<typeof readFilter>;
+		reader?: 'ready' | 'missing' | 'unwired';
 		newSize?: number;
 		pins: readonly number[];
 		place: (index: number, value: number) => void;
 		compact: boolean;
 	} = $props();
 
+	const damaged = $derived(installed !== undefined && live !== undefined && installed > live);
 	const first = $derived(card.controls?.[slots[0]]);
 	const recipe = $derived(first?.kind === 'switch' ? first.ingredient : undefined);
 	const fittedOutput = $derived(
@@ -45,6 +48,7 @@
 			class="rail"
 			data-reader={reader}
 			class:parts={rail.keys[0].part !== undefined}
+			class:pair={rail.keys[0].part !== undefined && rail.keys.length === 2}
 			style:grid-template-columns={'repeat(' + Math.min(rail.keys.length, compact ? 3 : 6) + ', 1fr)'}
 		>
 			{#if rail.keys[0].part !== undefined}
@@ -95,7 +99,7 @@
 		</div>
 	{/if}
 	{#if switches.length}
-		<div class="switches" class:recipe={!!recipe}>
+		<div class="switches" class:recipe={!!recipe} class:tight={compact && switches.length > 2 && !recipe}>
 			{#each switches as i}
 				{@const socket = card.sockets[i]}
 				{@const control = card.controls?.[i]}
@@ -105,6 +109,7 @@
 					{#if recipe && i !== slots[0]}<b aria-hidden="true">{control.output ? '→' : '+'}</b>{/if}
 					<button
 						class:lit={!!value}
+						class:damaged
 						class:inset={filter !== undefined}
 						aria-label={socket.title + ' · ' + socket.options[value] + ' → ' + socket.options[next]}
 						aria-pressed={socket.options.length === 2 ? !!value : undefined}
@@ -117,10 +122,10 @@
 						{:else if control.ingredient}
 							<div class="piece"><RecipeIcon {sample} kind={control.ingredient.part} /></div>
 						{/if}
-						<small>{control.label}</small>
+						<small>{damaged ? 'Live' : control.label}</small>
 						<span class:tag={control.ingredient && value}>
 							{#if control.ingredient && value}<RecipeIcon {sample} kind="key" />{/if}
-							{control.settings?.[value] ?? socket.options[value]}
+							{damaged ? live + ' / ' + installed : control.settings?.[value] ?? socket.options[value]}
 						</span>
 					</button>
 				{/if}
@@ -164,6 +169,16 @@
 		padding: 1px;
 		background: #243745;
 	}
+	.rail.parts.pair {
+		grid-template-columns: auto auto auto !important;
+	}
+	.rail.pair .all {
+		grid-column: 1;
+		min-width: 40px;
+		gap: 0;
+		flex-direction: column;
+	}
+	.rail.pair button { min-width: 42px; }
 	.rail .all::after {
 		display: none;
 	}
@@ -265,6 +280,14 @@
 		flex: 1 auto;
 		min-width: 58px;
 	}
+	.switches button.damaged { border-color: var(--lunar-coral); }
+	.switches button.damaged::after { background: var(--lunar-coral); }
+	.switches.tight button {
+		min-width: 42px;
+		padding-inline: 2px;
+		font-size: 12px;
+	}
+	.switches.tight button small { font-size: 10px; }
 	.switches button.inset {
 		flex-direction: row;
 		gap: 8px;

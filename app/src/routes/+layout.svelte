@@ -12,7 +12,8 @@
 		document.documentElement.style.setProperty('--animation-fps', String(animationFps));
 	});
 	const gamePage = $derived(!/^\/(guide|preview)(\/|$)/.test(page.url.pathname));
-	const scenarioPage = $derived(/^\/(access|clickstream|database|everything|factory|incidents|link-exchange|queues|sandbox|scaling|scenarios|tutorial|video|workshops)(\/|$)/.test(page.url.pathname));
+	// The menu and its gallery play the title score; every level, drill and sandbox plays the scenario score.
+	const scenarioPage = $derived(!/^\/(gallery(\/|$)|$)/.test(page.url.pathname));
 	$effect(() => setMusicTrack(scenarioPage ? 'scenario' : 'title'));
 	$effect(() => {
 		if (!gamePage) return;

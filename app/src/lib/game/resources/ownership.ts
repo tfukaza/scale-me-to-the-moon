@@ -11,12 +11,16 @@ export function position(key: string) {
 	x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
 	return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
 }
-export function tokens(count: number, strategy: Strategy, expanded: boolean): Token[] {
+/** Each optional marker assigns a prefix of an existing owner's arc to
+ * the joining disk. Zero leaves that arc intact. */
+export function tokens(count: number, strategy: Strategy, expanded: boolean, markers?: readonly number[]): Token[] {
+	if (markers && (strategy === 'modulo' || markers.length !== count ||
+		markers.some(m => !Number.isFinite(m) || m < 0 || m >= 1))) throw new RangeError('Invalid ring markers');
 	const map: Token[] = [];
 	for (let i = 0; i < count; i++) {
 		map.push({ end: ((i + 1) % count) / count, owner: i });
-		if (expanded && (strategy === 'virtual' || i === 0))
-			map.push({ end: (i + (strategy === 'virtual' ? 1 / (count + 1) : 0.5)) / count, owner: count });
+		const cut = markers?.[i] ?? (strategy === 'virtual' ? 1 / (count + 1) : i === 0 ? 0.5 : 0);
+		if (expanded && cut > 0) map.push({ end: (i + cut) / count, owner: count });
 	}
 	return map.sort((a, b) => a.end - b.end);
 }
@@ -29,9 +33,10 @@ export class Ownership {
 	constructor(
 		readonly count: number,
 		readonly strategy: Strategy,
+		markers?: readonly number[],
 	) {
 		this.before = tokens(count, strategy, false);
-		this.after = tokens(count, strategy, true);
+		this.after = tokens(count, strategy, true, markers);
 	}
 	owner(key: string, expanded: boolean) {
 		if (this.strategy === 'modulo') return hash(key) % (this.count + Number(expanded));

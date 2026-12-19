@@ -1,10 +1,12 @@
-import { Engine } from '../../game/engine/engine';
+import { FiniteRun } from '../../game/engine/finite-run';
 import { BrokerQueue, type Delivery } from '../../game/resources/broker';
 import { WorkerSlots } from '../../game/resources/workers';
 import { Continuations, groupKey } from '../../game/resources/workflow';
 import type { Mark } from './types';
 import { workClass, type Batch, type StationPlan, type Tape, type Work } from './line-core';
 import { Effects, ms } from './line-effects';
+import { jobProducer } from './line-producer';
+import { productionClients } from './production-clients';
 import { intakeFor, jobCost } from './host-work';
 import { messageHopMs } from '../../game/traffic';
 
@@ -14,33 +16,25 @@ interface Parcel extends Delivery {
 	queued?: Mark;
 }
 type Queue = BrokerQueue<Parcel>;
-type Event = { run: (at: number) => void };
 
 /** The same admission, slot and acknowledgement path for every finite work batch. */
 export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tape) {
-	const engine = new Engine<Event>(
-		{
-			open() {},
-			close() {},
-			handle(at, event) {
-				event.run(at);
-			},
-		},
-		seed,
-	);
-	const schedule = (at: number, run: Event['run']) => engine.schedule(at, { run });
+	const run = new FiniteRun(seed, batch.duration, batch.linkLoss);
+	const { schedule } = run;
 	const effects = new Effects(batch, plan, tape);
 	const intake = intakeFor(batch, plan, tape, effects, schedule);
+	const producer = plan.producer && jobProducer(run, plan.producer, tape, effects);
+	const preferred = producer ? 'express' : batch.priority;
 	const next = new Continuations<Parcel>();
 	const held = new Map<number, Parcel>();
 	const rules = {
-		capacity: batch.work.length,
+		capacity: plan.brokerCapacity ?? batch.work.length,
 		ack: plan.confirm,
 		deliveries: plan.tries,
 		policy: {
 			discipline: plan.discipline,
 			turns: [plan.first, plan.second, plan.third],
-			preferred: batch.priority ?? '',
+			preferred: preferred ?? '',
 			ordering: 'keyed' as const,
 		},
 	};
@@ -49,7 +43,11 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 	const workers = new WorkerSlots<Parcel, Queue>();
 	const capacity = plan.slots + plan.extra;
 	tape.count('lease', (batch.base ?? 0) + capacity * batch.lease);
-	if (intake) workers.add('2', plan.subscribed ? [general] : [], capacity);
+	const gate = plan.balancer;
+	if (gate !== undefined) {
+		if (plan.upstream && plan.serverA) workers.add('2', [general], Math.ceil(capacity / 2));
+		if (plan.upstream && plan.serverB) workers.add('3', [general], Math.floor(capacity / 2));
+	} else if (intake) workers.add('2', plan.subscribed ? [general] : [], capacity);
 	else if (plan.reserved) {
 		// Slots check their own lane before helping, and never interrupt a running job.
 		workers.add('2', plan.lend ? [general, quick] : [general], plan.slots - plan.reserved);
@@ -77,7 +75,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 		{
 			tier: workers.slots.filter((s) => s.node === '3').length,
 			sources: sources('3'),
-			offline: !workers.slots.some((s) => s.node === '3'),
+			offline: gate === undefined && !workers.slots.some((s) => s.node === '3'),
 			...(batch.publish !== undefined && { encoder: { slots: plan.extra, archive: false } }),
 		},
 	];
@@ -91,6 +89,8 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 			offline: batch.signals ? !plan.durable : batch.publish !== undefined && !plan.privateA && !plan.privateB,
 		});
 
+	if (gate !== undefined) tape.fitted[gate] = {};
+
 	// A preview and a final can share a business key. Track the broker's delivery
 	// across every handoff and retry, even when a slot helps the other queue.
 	function identify(mark: Mark | undefined, job: Parcel, source: Queue) {
@@ -99,15 +99,30 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 		// departure below after reserving the delivery.
 		if (mark.from !== undefined) mark.departed = mark.at;
 		mark.deliveryId = job.id;
-		if (job.work.product) mark.inFlight = effects.inputFor(job.work);
+		if (gate !== undefined && (mark.op === 'work' || mark.op === 'copy' || (mark.op === 'wait' && mark.from === 0))) {
+			const part = job.work.box?.payload[0];
+			if (part) {
+				mark.kitPart = part.part;
+				mark.version = part.revision;
+			}
+		}
+		if (job.work.product || producer) mark.inFlight = effects.inputFor(job.work);
 		mark.lane = lane(source);
-		if ((mark.op === 'wait' || mark.op === 'work') && job.kind === batch.priority) mark.urgent = true;
+		if ((mark.op === 'wait' || mark.op === 'work') && job.kind === preferred) mark.urgent = true;
 	}
 
 	function admit(job: Parcel, at: number) {
-		const q = plan.reserved && job.kind === batch.priority ? quick : general;
+		const q = plan.reserved && job.kind === preferred ? quick : general;
 		job.eligible = at;
-		q.admit(job);
+		if (!q.admit(job)) {
+			const rejection = tape.record(at, 1, 'drop', job.work.key, job.work.kind + ' · Queue full', 0);
+			identify(rejection, job, q);
+			if (rejection) {
+				rejection.bufferFull = 'intake';
+				if (intake || producer) rejection.departed = at - messageHopMs;
+			}
+			return false;
+		}
 		job.queued = tape.record(
 			at,
 			1,
@@ -118,8 +133,16 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 			batch.duration,
 		);
 		identify(job.queued, job, q);
-		if (intake && job.queued) job.queued.departed = at - messageHopMs;
+		if ((intake || producer) && job.queued) job.queued.departed = at - messageHopMs;
 		schedule(at, pump);
+		return true;
+	}
+	function submit(job: Parcel, at: number) {
+		// A producer stamps a delivery, never the customer's original.
+		// The worker still owes exactly the pieces and deadline on that job.
+		if (producer) producer(job.work, job.id, at, (arrival, priority) =>
+			admit({ ...job, kind: priority ? 'express' : 'standard' }, arrival));
+		else admit(job, at);
 	}
 	function release(key: number, at: number, success: boolean) {
 		const job = held.get(key);
@@ -127,7 +150,49 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 		held.delete(key);
 		next.resolve(key, success, at);
 		if (job.terminal) tape.record(at, 0, 'drop', key, 'Cancelled #' + key + ' · failed reservation');
-		else admit(job, job.eligible);
+		else submit(job, job.eligible);
+	}
+	function lost(job: Parcel, source: Queue, from: number, to: number, depart: number, at: number) {
+		const mark = tape.record(at, to, 'drop', job.work.key, 'Packet lost on the fiber', from);
+		if (mark) {
+			identify(mark, job, source);
+			mark.loss = { kind: 'link', at, from, to, departed: depart, due: at };
+		}
+		const due = at + plan.delay;
+		if (source.fail(job, due) === 'retry') schedule(due, pump);
+		else tape.count('lost');
+	}
+
+	// A reply takes the same physical path back. The worker can accept
+	// new work while its confirmation is still crossing the two fibers.
+	function reply(job: Parcel, queue: Queue, pad: number, at: number, text: string,
+		receive: (arrival: number, from: number) => Mark | undefined) {
+		if (gate === undefined) {
+			identify(receive(at, pad), job, queue);
+			return;
+		}
+		const via = at + messageHopMs;
+		run.arrival(String(pad), String(gate), via, arrival => {
+			const ack = tape.record(arrival, gate, 'reply', job.work.key, text, pad);
+			identify(ack, job, queue);
+			if (ack) {
+				ack.departed = at;
+				ack.gate = 'return';
+			}
+			run.arrival(String(gate), '1', arrival + messageHopMs, end => {
+				const result = receive(end, gate);
+				identify(result, job, queue);
+				if (result) result.departed = via;
+				schedule(end, pump);
+			}, end => lost(job, queue, gate, 1, via, end));
+		}, arrival => lost(job, queue, pad, gate, at, arrival));
+	}
+
+	function acknowledge(job: Parcel, source: Queue, pad: number, at: number, text: string) {
+		reply(job, source, pad, at, text, (arrival, from) => {
+			if (plan.confirm === 'commit') source.settle(job);
+			return tape.record(arrival, 1, 'reply', job.work.key, text, from);
+		});
 	}
 
 	function complete(job: Parcel, pad: number, queue: Queue, started: number, at: number) {
@@ -147,29 +212,26 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 			case 'credit': {
 				const failure = effects.credit(w, at, pad, job.attempts);
 				if (failure) {
-					const due = at + plan.delay;
-					const result = queue.fail(job, due);
-					const retry = result === 'retry';
-					const status = retry ? 'Retry at ' + due + ' ms' : result === 'dead' ? 'Quarantined' : 'Lost';
-					job.queued = tape.record(
-						at,
-						1,
-						retry ? 'wait' : 'drop',
-						w.key,
-						'#' + w.key + ' · ' + failure + ' · ' + status,
-						pad,
-						retry ? due : undefined,
-					);
-					identify(job.queued, job, queue);
-					if (job.queued && retry) job.queued.retryAt = job.eligible;
-					if (job.queued && w.box) effects.receipt(w, job.queued);
-					if (retry) schedule(due, pump);
-					else if (result === 'dead' && !w.credit?.valid) tape.count('quarantine');
-					else tape.count('lost');
+					reply(job, queue, pad, at, failure, (arrival, from) => {
+						const due = arrival + plan.delay;
+						const result = queue.fail(job, due);
+						const retry = result === 'retry';
+						const status = retry ? 'Retry at ' + due + ' ms' : result === 'dead' ? 'Quarantined' : 'Lost';
+						job.queued = tape.record(arrival, 1, retry ? 'wait' : 'drop', w.key,
+							'#' + w.key + ' · ' + failure + ' · ' + status, from, retry ? due : undefined);
+						if (job.queued && retry) job.queued.retryAt = job.eligible;
+						if (job.queued && w.box) effects.receipt(w, job.queued);
+						if (retry) schedule(due, pump);
+						else if (result === 'dead' && !w.credit?.valid) tape.count('quarantine');
+						else tape.count('lost');
+						return job.queued;
+					});
 					return;
 				}
-				if (plan.confirm === 'commit')
-					identify(tape.record(at, 1, 'reply', w.key, 'ACK #' + w.key, pad), job, queue);
+				if (plan.confirm === 'commit') {
+					acknowledge(job, queue, pad, at, 'ACK #' + w.key);
+					return;
+				}
 				break;
 			}
 		}
@@ -177,7 +239,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 	}
 	// A subscribed slot reserves its job during the broker → worker hop.
 	// Start the measured service only after the payload reaches the worker.
-	const transfer = intake ? messageHopMs : 0;
+	const transfer = gate !== undefined ? 2 * messageHopMs : intake || producer ? messageHopMs : 0;
 	function pump(at: number) {
 		workers.finish(at, (job, slot, source) => complete(job, Number(slot.node), source, slot.started + transfer, at));
 		workers.dispatch(
@@ -192,31 +254,45 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 				const turn = source.lastTurn < 0 ? '' : ' · Turn ' + (source.lastTurn + 1);
 				const info = w.credit ? ' · Try ' + job.attempts : ' · Picked up after ' + ms(at - job.eligible) + ' ms';
 				const done = at + transfer + service;
+				const via = gate === undefined ? at : at + messageHopMs;
 				const receive = (arrival: number) => {
-					const pickup = tape.record(arrival, pad, 'work', w.key, label + turn + info, 1, done);
+					const pickup = tape.record(arrival, pad, 'work', w.key, label + turn + info, gate ?? 1, done);
 					if (!pickup) return;
 					identify(pickup, job, source);
-					pickup.departed = at;
+					pickup.departed = via;
 					pickup.workerSlot = slot.index;
+					if (plan.confirm === 'handoff')
+						acknowledge(job, source, pad, arrival, 'ACK before write #' + w.key);
 					if (done > batch.duration) pickup.serviceEnd = done;
 				};
-				if (transfer) schedule(at + transfer, receive);
+				const miss = (from: number, to: number, depart: number) => (time: number) => {
+					workers.interrupt(time, candidate => candidate === job);
+					lost(job, source, from, to, depart, time);
+					schedule(time, pump);
+				};
+				if (gate !== undefined) run.arrival('1', String(gate), via, time => {
+					const routed = tape.record(time, gate, 'copy', w.key, label + ' · Forward to Node.js ' + pad, 1);
+					identify(routed, job, source);
+					if (routed) { routed.departed = at; routed.gate = 'forward'; }
+					run.arrival(String(gate), String(pad), time + messageHopMs, receive, miss(gate, pad, time));
+				}, miss(1, gate, at));
+				else if (transfer) run.arrival('1', String(pad), at + transfer, receive, miss(1, pad, at));
 				else receive(at);
-				if (plan.confirm === 'handoff')
-					identify(tape.record(at, 1, 'reply', w.key, 'ACK before write #' + w.key, pad), job, source);
 				schedule(done, pump);
 				return transfer + service;
 			},
+			plan.routing,
 		);
 	}
 
 	const outage = batch.incident;
 	if (outage)
 		schedule(outage.start, (at) => tape.record(at, 0, 'off', 0, 'Public uploads offline', undefined, outage.end));
-	for (const [i, w] of batch.work.entries()) {
+	for (const w of batch.work) {
+		const id = run.engine.allocateId();
 		const job: Parcel = {
-			id: i + 1,
-			key: groupKey(plan.group, w.key, i + 1, 0),
+			id,
+			key: groupKey(plan.group, w.key, id, 0),
 			kind: workClass(w),
 			work: w,
 			attempts: 0,
@@ -241,19 +317,18 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 		}
 		schedule(w.at, (at) => {
 			if (outage && at >= outage.start && at < outage.end) effects.blocked(w, at);
-			else if (intake) intake(w, (arrival) => admit(job, arrival));
-			else admit(job, at);
+			else if (intake) intake(w, (arrival) => submit(job, arrival));
+			else submit(job, at);
 		});
 	}
-	for (const signal of batch.signals ?? []) {
-		schedule(signal.at, (at) => effects.arrive(signal.key, signal.field, at, signal.item));
-		schedule(signal.at + (plan.durable ? 50 : 0), (at) => {
+	if (batch.signals) for (const signal of batch.signals.arrivals) {
+		schedule(signal.at, (at) => effects.arrive(signal, at));
+		schedule(signal.at + (plan.durable ? batch.signals.writeMs : 0), (at) => {
 			if (effects.remember(signal, at, held.has(signal.key))) release(signal.key, at, true);
 		});
 	}
 	if (batch.restart !== undefined) schedule(batch.restart, (at) => effects.restart(at));
-	// Include a completion exactly on the last allowed millisecond.
-	engine.advanceTo(batch.duration + 1);
+	run.finish();
 	for (const job of held.values()) effects.pending(job.work);
 	for (const queue of [general, quick]) {
 		for (const job of queue.jobs) {
@@ -307,4 +382,5 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 		if (box) tape.review = { box, note: late + ' late · both groups have on-time quotas' };
 	}
 	if (priority) tape.count('quickRate', Math.round((1000 * (tape.values.priority ?? 0)) / priority) / 10);
+	if (producer) tape.clients = productionClients(batch, tape, effects);
 }

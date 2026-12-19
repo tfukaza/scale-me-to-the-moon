@@ -4,6 +4,7 @@ import { releaseFrame } from './models.js';
 import { dark, iron, pewter, nickel, lamp } from './mechanics.js';
 import { storage, bench } from './storage.js';
 import { finish } from './clockwork.js';
+import { rollers, rollerPitch } from './roller-bed.js';
 
 const blue = 0x28506a, enamel = 0x357384, ink = 0x101923;
 const rowOffset = 40 - 24 * Math.SQRT2;
@@ -30,6 +31,10 @@ function drum(m) {
 			f.box(u + t * 12, 41, 19, 1, 1, 25, iron);
 		}
 		for (let i = 0; i < 6; i++) f.box(u - 4 * i * s + 9 * s, 45, 16, 2.8, 10, 1.8, nickel);
+		// A ticket can rise on the outer guide without sharing the carton lift.
+		f.box(u + s * 20, 46.8, 15.35, 16, 7.7, 1.8, iron);
+		f.box(u + s * 20, 46.8, 17.15, 14.5, 6.2, 1, nickel);
+		f.box(u + s * 20, 50.3, 16.3, 14.5, 1.1, 2.5, enamel);
 	}
 }
 
@@ -57,6 +62,17 @@ function rim(m, side, pose) {
 	f.box(u, 44.4, 16, 16, 1, 2.6, pose ? lamp(light) : iron);
 }
 
+function rowLift(m, side) {
+	const f = bench(m, side > 0 ? Math.PI / 2 : 0), u = -side * rowOffset;
+	f.box(u, 40, 18.6, 28, 13.8, 1.9, iron);
+	rollers({ shaft: f.axle }, u - 2 * rollerPitch, 40, 22.8, 5, 12.8);
+	for (const edge of [-1, 1]) {
+		f.box(u + 13.7 * edge, 41, 19.9, 1.6, 13.5, 3.3, enamel);
+		f.box(u + 13.7 * edge, 41.1, 23.2, 1.6, 12.3, 0.8, nickel);
+	}
+	f.box(u, 46.9, 19, 27, 1.5, 1.3, nickel);
+}
+
 export function mysqlFrame(kind, pose, reverse) {
 	return releaseFrame((m, count, move, scene) => {
 		const first = count();
@@ -68,7 +84,8 @@ export function mysqlFrame(kind, pose, reverse) {
 			move(first, 40.3);
 		} else if (kind === 'front') {
 			for (const s of [-1, 1]) rim(m, s);
-		} else rim(m, kind === 'right' ? 1 : -1, pose);
+		} else if (kind === 'lift') rowLift(m, pose ? 1 : -1);
+		else rim(m, kind === 'right' ? 1 : -1, pose);
 		for (let i = first; i < count(); i++) scene.children[i].renderOrder = reverse ? count() - i : i;
 	}, 160, 176, 80, 122, 6).data;
 }

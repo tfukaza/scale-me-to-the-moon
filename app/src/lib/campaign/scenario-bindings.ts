@@ -58,17 +58,19 @@ function burst(...controls: (keyof typeof packetControls)[]): BoardBinding {
 	};
 }
 
-const edgeDelivery: BoardBinding = ({ board, paths, settings, recipe }) => {
-	const cdn = paths.receiver('cdn');
-	const assets = policy(recipe.id, 'assets', cdn ?? board.nodes.find(node => node.tool === 'cdn'));
-	const fiber = paths.receiver('fiber');
-	// A pass-through Cloudflare forwards every request, so either path reaches the origin uncached.
-	const throughCdn = cdn && paths.downstream(cdn, 'app');
-	const route = assets === 'Origin' ? throughCdn ?? (fiber && paths.downstream(fiber, 'app')) : throughCdn;
-	if (!route) return missingPath(assets === 'Origin' ? 'Connect Public fiber to Node.js, directly or through Cloudflare.' : 'Connect Public fiber to Cloudflare, then connect Cloudflare to Node.js.');
-	const publish = recipe.id === 'edge-opening' ? 'Overwrite' : policy(recipe.id, 'publish', route);
-	return models.staticAssets({ ...settings, assets, publish }, deliveryBoard(board));
-};
+function edgeDelivery(fixedPublish?: string): BoardBinding {
+	return ({ board, paths, settings, recipe }) => {
+		const cdn = paths.receiver('cdn');
+		const assets = policy(recipe.id, 'assets', cdn ?? board.nodes.find(node => node.tool === 'cdn'));
+		const fiber = paths.receiver('fiber');
+		// A pass-through Cloudflare forwards every request, so either path reaches the origin uncached.
+		const throughCdn = cdn && paths.downstream(cdn, 'app');
+		const route = assets === 'Origin' ? throughCdn ?? (fiber && paths.downstream(fiber, 'app')) : throughCdn;
+		if (!route) return missingPath(assets === 'Origin' ? 'Connect Public fiber to Node.js, directly or through Cloudflare.' : 'Connect Public fiber to Cloudflare, then connect Cloudflare to Node.js.');
+		const publish = fixedPublish ?? policy(recipe.id, 'publish', route);
+		return models.staticAssets({ ...settings, assets, publish }, deliveryBoard(board));
+	};
+}
 const uploadDelivery: BoardBinding = ({ board, paths, settings, recipe }) => {
 	const app = paths.receiver('app');
 	if (!app) return missingPath('Connect public fiber to Node.js to receive uploads.');
@@ -96,9 +98,9 @@ export const boardBindings: Readonly<Partial<Record<string, BoardBinding>>> = {
 	'buffer-admission': uploadDelivery,
 	'upload-status': uploadDelivery,
 	'async-receipt': uploadDelivery,
-	'edge-opening': edgeDelivery,
-	'edge-ticket': edgeDelivery,
-	'edge-cdn': edgeDelivery,
+	'edge-opening': edgeDelivery('Overwrite'),
+	'edge-ticket': edgeDelivery(),
+	'edge-cdn': edgeDelivery(),
 	'network-bandwidth': burst('bandwidth', 'threads'),
 	'send-buffer': burst('buffer'),
 	'server-queue': burst('bandwidth', 'buffer', 'depth', 'threads'),

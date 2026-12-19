@@ -43,7 +43,7 @@ const designs: Design[] = [
 		constraints: [max('First token p95 (ms)', 800)],
 		challenge: [],
 		assumptions:
-			'Urgent chats produce 24 tokens after 80 ms of prompt processing. Routine jobs start with 300 ms. Routine summaries grow from 100 to 180 during the incident. A single slot takes 12 ms per token. Two or more healthy slots on one worker can batch at 7 ms per token with a 100 ms wait.',
+			'Urgent chats produce 24 tokens after 80 ms of prompt processing. Routine jobs start with 300 ms. Summaries produce 100 tokens normally and 180 during the incident. A single slot takes 12 ms per token. Two or more healthy slots on one worker can batch at 7 ms per token with a 100 ms wait.',
 		reference: [
 			'Give the shared Celery worker two slots.',
 			'Wire separate urgent and routine queues to Node.js. Give urgent work one dedicated slot and routine work a three-slot worker. The largest worker loses a slot.',
@@ -52,11 +52,11 @@ const designs: Design[] = [
 ];
 const prompts: Record<Work, [string, string]> = {
 	search: [
-		'Estimate the storage for ten million passages with 768 float32 values each. What would you measure before adding another retrieval stage?',
-		'Source checks trade latency for freshness. Versioned indexes can reduce reads when permissions change rarely, provided revocations still take effect on time.',
+		'How can Rae get all twelve answers within 600 ms each when the budget buys only seven generations?',
+		'A faster lookup cuts the wait on a miss. Reusing an answer saves 400 tokens. What happens if Rae loses access while the answer is still cached?',
 	],
 	inference: [
-		'At 100 chats per second, how many output tokens per second must the fleet sustain? Which measurements are missing for a capacity plan?',
+		'How much capacity can you lease for $18 an hour while keeping chat first tokens within 800 ms at p95?',
 		'Shared slots handle uneven traffic well. Reservations protect a class of requests when long jobs could occupy every slot.',
 	],
 };

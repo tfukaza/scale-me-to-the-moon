@@ -1,11 +1,12 @@
 // Native deck fittings and loom. Each pose uses the same camera as the
 // foundation. The origin is the optical contact on the vertical wall.
 import * as T from 'three';
+import { fabricRail } from './fabric.js';
 import { finish } from './clockwork.js';
 import { dark, iron, nickel, lamp } from './mechanics.js';
 import { releaseFrame } from './models.js';
 
-function fitting(m, face, selected) {
+function fitting(m, face, selected, lit) {
 	const alongX = face === 'right' || face === 'left';
 	const sign = face === 'left' || face === 'top' ? -1 : 1;
 	const pos = (t, across = 0) => alongX ? [t * sign, across] : [across, t * sign];
@@ -17,48 +18,70 @@ function fitting(m, face, selected) {
 	}
 	// A shallow octagonal flange, knurled collet and two rubber ribs. Keep
 	// the light on the keeper clear of the outline even in the rear views.
-	const pilot = lamp(selected ? 0xffdc73 : 0x76c9bd);
+	const pilot = lamp(lit ? 0xffffff : selected ? 0xffdc73 : 0x76c9bd);
 	collar(-1, 1.5, 6.6, dark, 8);
 	collar(0.5, 1.4, 6.5, selected ? pilot : nickel, 8);
 	collar(1.9, 1.9, 5.95, iron, 12);
-	collar(3.8, 1.2, 5.6, selected ? 0xbb7851 : 0x528786);
+	collar(3.8, 1.2, 5.6, lit ? pilot : selected ? 0xbb7851 : 0x528786);
 	collar(5, 4.4, 4.9, dark, 36, 4);
 	for (const t of [5.4, 7.5]) collar(t, 1.12, 5.14 - 0.19 * (t - 5), iron);
 	m.box(...pos(3), 3.8, alongX ? 3.8 : 2.1, alongX ? 2.1 : 3.8, 0.9, pilot);
 	// Terminate the actual glass at the last strain relief, with the
 	// surrounding cable drawn behind the fitting.
-	collar(9.4, 0.28, 3.7, 0x364b55);
+	collar(9.4, 0.28, 3.7, lit ? pilot : 0x364b55);
 	m.box(...pos(8.7), 1.55, alongX ? 2 : 1.45, alongX ? 1.45 : 2, 0.85, pilot);
 }
 
-export function connector({ face, selected, origin, scale }) {
+export function connector({ face, selected, origin, scale, lit }) {
 	const { x, y } = origin;
-	return releaseFrame((m) => fitting(m, face, selected), 2 * x + 1, 2 * y + 1, x + 0.5, y + 0.5, scale).data;
+	return releaseFrame((m) => fitting(m, face, selected, lit), 2 * x + 1, 2 * y + 1, x + 0.5, y + 0.5, scale).data;
+}
+
+// The run continues through an open steel lintel below a machine.
+// The three-sided casting leaves the glass visible at the mouth.
+export function underpass({ face, size, scale }) {
+	const axis = face === 'left' || face === 'right';
+	const toward = face === 'left' || face === 'top' ? -1 : 1;
+	const gap = 5 + 6 * size;
+	return releaseFrame((m) => {
+		function block(length, across, z, depth, width, height, color) {
+			const along = length * toward;
+			m.block(axis ? along : across, axis ? across : along, z,
+				axis ? depth : width, axis ? width : depth, height, color);
+		}
+		// This face fits mostly outside the wall, so the building can
+		// occlude the run and the inboard heel of the rear sleeve.
+		block(2, 0, 3.9, 10, 2 * gap + 7, 3.8, dark);
+		block(3.2, 0, 6.8, 9.4, 2 * gap + 7, 1.4, 0x697d83);
+		block(8.1, 0, 5.5, 2.2, 2 * gap + 8, 3.2, 0xbecac0);
+		for (const s of [-1, 1]) {
+			const u = s * (gap + 1.6);
+			block(3, u, -6, 10, 4.5, 11, iron);
+			block(6.6, u, -5.5, 2.9, 3.3, 9.7, nickel);
+			block(6, u, 6.8, 3, 2.2, 1.5, 0xb2a583);
+			block(8, u, -6.4, 5, 5.1, 1.5, dark);
+		}
+	}, 88, 64, 44.5, 32.5, scale).data;
 }
 
 const slope = 14 / 24;
 const lift = Math.sqrt(1 - slope ** 2);
 const unit = Math.SQRT2;
 
-// A run springs from horizontal tangents at both ends. The path is the
-// glass centreline, sampled in the same projection as the packet traces.
-function run({ down, span, dip }) {
-	const v = (x) => {
-		const slack = Math.abs(x) < span / 2 ? dip * (1 + Math.cos(2 * Math.PI * x / span)) / 2 : 0;
-		return new T.Vector3(down ? x * unit : 0, -slack / lift, down ? 0 : -x * unit);
-	};
+// Single leads and parallel banks use the same rigid straight section.
+function run({ down, span }) {
+	const p = x => new T.Vector3(down ? x * unit : 0, 0, down ? 0 : -x * unit);
 	const edge = span / 2 + 6;
-	return new T.CatmullRomCurve3(Array.from({ length: 2 * edge + 1 }, (_, i) => v(i - edge)));
+	return new T.LineCurve3(p(-edge), p(edge));
 }
 
 // Two quarter-turns on closely spaced ports would kink the glass. Ease
 // the whole sideways transfer across one tile with flat leads at each end.
-function jog({ down, offset, dip }) {
+function jog({ down, offset }) {
 	const p = (u) => {
 		const t = Math.max(0, Math.min(1, (u + 12) / 24));
 		const v = offset * t * t * (3 - 2 * t);
-		const h = -dip * Math.sin(Math.PI * t) ** 2 / lift;
-		return new T.Vector3((down ? u : v) * unit, h, -(down ? v : u) * unit);
+		return new T.Vector3((down ? u : v) * unit, 0, -(down ? v : u) * unit);
 	};
 	return new T.CatmullRomCurve3(Array.from({ length: 61 }, (_, i) => p(i / 2 - 15)));
 }
@@ -90,6 +113,7 @@ function elbow({ xSign, zSign, radius, flat }) {
 
 function hose(m, spec, mask) {
 	const path = spec.radius ? elbow(spec) : spec.offset ? jog(spec) : spec.flat ? straight(spec) : run(spec);
+	if (spec.fabric) return fabricRail(m, path, true, mask);
 	const enamel = (color, tint = false) => mask ? lamp(tint ? 0xffffff : 0) : color;
 	const pipe = (r, forward, h, color) =>
 		m.part(new T.TubeGeometry(path, 156, r, 36), forward, forward, h, color);
@@ -97,18 +121,6 @@ function hose(m, spec, mask) {
 	// filament. Its offset along the camera ray preserves the exact path.
 	pipe(3.76, 0, -2.55, enamel(finish(0x121b22)));
 	pipe(2.93, 0.68, -1.15, enamel(finish(0x62717a), true));
-	if (spec.dip && spec.span >= 48) {
-		const pos = path.getPointAt(0.5);
-		const axis = path.getTangentAt(0.5);
-		const band = (offset, r, length, color) => {
-			const p = pos.clone().addScaledVector(axis, offset);
-			const steel = m.part(new T.CylinderGeometry(r, r, length, 32), p.x, p.z, p.y - 2.1, enamel(finish(color)));
-			steel.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), axis);
-		};
-		band(0, 4.72, 5.1, dark);
-		band(0, 4.84, 2.1, 0x889895);
-		band(-1.45, 4.83, 0.72, 0x53616b);
-	}
 	pipe(1.13, 2.73, 2.15, enamel(lamp(0x2b5863)));
 	pipe(0.49, 3.76, (unit * 3.76 * slope) / lift, enamel(lamp(0x64afbb)));
 }

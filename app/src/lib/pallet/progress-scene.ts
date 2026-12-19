@@ -55,12 +55,12 @@ export function statusWiring(b: Board) {
 const noop = () => {};
 export function progressScene(canvas: HTMLCanvasElement, b: Board, art: YardArt, run: ProgressRun) {
 	const { all, conveyor } = art;
-	const { c, a, pad, ground, frame, machine, spindle } = deck(canvas, b, art);
+	const { c, a, pad, ground, frame, machine, service: paintService } = deck(canvas, b, art);
 	const sites = stations(b);
 	const { client: d, api: g, db: p, queue: q, worker: w } = sites;
 	const paths = statusWiring(b);
 	const lines = new Map<string, ReturnType<typeof fiber>>();
-	for (const loc of Object.values(sites)) pad(loc.x, loc.y - 16);
+	for (const loc of Object.values(sites)) pad(loc.x, loc.y - 16, false, loc === g);
 	for (const [name, path] of Object.entries(paths)) {
 		if (name === 'worker>db' && !run.design.linked) continue;
 		const line = fiber(
@@ -151,9 +151,8 @@ export function progressScene(canvas: HTMLCanvasElement, b: Board, art: YardArt,
 		const service = run.intake.serving;
 		if (service) {
 			const progress = (now - service.start) / (service.end - service.start);
-			// Only the live service rides the spindle. Use the read docket for a status check.
-			spindle(g.x, g.y, service.kind === 'read', still ? 7 : Math.floor(24 * progress));
-		} else machine('nodejs', g.x, g.y - 16, false, time);
+			paintService(g.x, g.y, still ? 0.5 : progress);
+		} else paintService(g.x, g.y);
 		admit(run.intake, now, still);
 		if (!paintSorter(c, all.sorter, run.queue, q.x, q.y - 16, now, still, 3))
 			machine('rabbitmq', q.x, q.y, run.queue.depth > 0, time);

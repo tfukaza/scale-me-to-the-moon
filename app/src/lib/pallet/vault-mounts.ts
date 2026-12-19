@@ -1,4 +1,5 @@
-import { boxSeat, traySeat } from './cargo';
+import type { Pad } from './works/types';
+import { boxSeat } from './cargo';
 import type { Point } from '../game/polyline';
 import { groundOffset, type WorldPoint, type WorkshopCamera } from './works/workshop-camera';
 import atlas from './vault.json';
@@ -10,7 +11,8 @@ function offset([x, y]: readonly number[], seat = 0): Point {
 	return { x, y: y - groundOffset + seat };
 }
 
-export const waitingDock = offset(atlas.apron.center, traySeat);
+// Roof ventilators sit 105.75 foundry units above the raised pedestal.
+export const vaultRoofHeight = 86;
 export const shelfSeats = atlas.pockets.map(pocket => offset(pocket, boxSeat));
 export const copyPort = offset(atlas.copy);
 const receiver = offset(atlas.positions[0].table);
@@ -23,7 +25,6 @@ export function vaultMounts(pivot: Point) {
 	return {
 		pivot,
 		receiver: place(receiver),
-		apron: place(waitingDock),
 		dispatch: place(copyPort),
 		shelves: shelfSeats.map(place),
 		drawers: atlas.magazine.offsets.map(dy => {
@@ -44,9 +45,6 @@ export function registerVault(camera: WorkshopCamera, base: WorldPoint) {
 
 export type VaultMounts = ReturnType<typeof vaultMounts>;
 
-export function postgresPads(pads: readonly { name: string; kind: string }[]) {
-	const hasPostgres = pads.some((pad) => pad.name === 'PostgreSQL');
-	return pads.map(
-		(pad) => /^PostgreSQL\b/.test(pad.name) || (hasPostgres && pad.kind === 'replica' && pad.name === 'Replica'),
-	);
+export function postgresPads(pads: readonly Pad[]) {
+	return pads.map(pad => pad.equipment === 'postgresql' || pad.equipment === 'postgresql-replica');
 }

@@ -21,10 +21,43 @@ export interface BoxRead {
 	readonly ids: readonly number[];
 	readonly examined: number;
 }
+function follows(reader: number, count: number, members?: readonly number[]) {
+	return members ? members.includes(reader) : reader < count;
+}
+
+/** What publishers promised, independent of the chosen keys, fan-out, queries or cache.
+ * Immutable replacements let concurrent visits hold different editions of a page. */
+export class PublicationHistory {
+	private readonly issued = new Map<number, readonly number[]>();
+
+	constructor(
+		private readonly audiences: readonly number[],
+		private readonly pageSize: number,
+		private readonly members?: readonly (readonly number[])[],
+		private readonly order: Keying = 'revision',
+	) {}
+
+	publish(author: number, post: number) {
+		// Publication numbers increase in commit order. Only the newest page per author can qualify.
+		const previous = this.issued.get(author) ?? [];
+		this.issued.set(author, this.order === 'slot' ? [post] : [post, ...previous].slice(0, this.pageSize));
+	}
+
+	snapshot(reader: number) {
+		const sources = new Map<number, readonly number[]>();
+		const ids: number[] = [];
+		for (let author = 0; author < this.audiences.length; author++) {
+			if (!follows(reader, this.audiences[author], this.members?.[author])) continue;
+			const posts = this.issued.get(author) ?? [];
+			sources.set(author, posts);
+			ids.push(...posts);
+		}
+		if (this.order === 'revision') ids.sort((a, b) => b - a);
+		return { sources, expected: ids.slice(0, this.pageSize) };
+	}
+}
+
 export class FeedProjection {
-	// Independently issued receipts for workloads that specify a customer order.
-	// At most a page per source, never populated from a player's store.
-	private readonly issued = new Map<number, number[]>();
 	private readonly source: PackageStore;
 	private readonly prepared: PackageStore;
 	private readonly slots = new Map<number, number>();
@@ -49,11 +82,6 @@ export class FeedProjection {
 	}
 	publish(author: number, post: number) {
 		this.source.put(author, author, post);
-		if (this.order) {
-			const history = this.issued.get(author) ?? [];
-			const limit = this.order === 'slot' ? 1 : this.pageSize;
-			this.issued.set(author, combine([...history, post], 'revision', this.slots, limit));
-		}
 		if (this.plan?.key === 'slot' || this.order === 'slot') this.slots.set(post, author);
 		const followers = this.audiences[author];
 		const selected = this.plan ? this.plan.distribute.includes(author) : followers <= this.prepareThrough;
@@ -64,7 +92,7 @@ export class FeedProjection {
 	}
 	private sourceFor(reader: number, author: number): FeedSource | undefined {
 		const followers = this.audiences[author];
-		if (this.members ? !this.members[author].includes(reader) : reader >= followers) return;
+		if (!follows(reader, followers, this.members?.[author])) return;
 		const pull = this.plan
 			? this.plan.fetch.includes(author)
 			: followers > (this.reads?.above ?? this.prepareThrough);
@@ -72,19 +100,15 @@ export class FeedProjection {
 	}
 	/** Route the request before any data is fetched. A selected list still
 	 * needs a read when empty. An unmatched direct selector does no work. */
-	selected(reader: number, captureOrder = false) {
-		// Publication replaces a history array. Holding the issued references
-		// pins the order even if the CPU queue crosses the next publication.
-		const issued = captureOrder && this.order ? new Map<number, number[]>() : undefined;
+	selected(reader: number) {
 		let list = this.reads?.list ?? false, direct = false;
 		for (let author = 0; author < this.audiences.length; author++) {
 			const source = this.sourceFor(reader, author);
 			if (!source) continue;
-			issued?.set(author, this.issued.get(author) ?? []);
 			if (source === 'direct') direct = true;
 			if (!this.reads && source === 'list') list = true;
 		}
-		return { list, direct, issued };
+		return { list, direct };
 	}
 	read(
 		reader: number,
@@ -93,26 +117,22 @@ export class FeedProjection {
 		trace?: SourceRead[],
 		source?: FeedSource,
 		tray?: readonly number[],
-		issued: ReadonlyMap<number, number[]> = this.issued,
 	) {
-		const ordering = this.order ?? this.plan?.key ?? 'revision';
-		const expected: number[] = [],
-			result: number[] = tray ? [...tray] : [];
+		const ordering = this.order ?? 'revision';
+		const result: number[] = tray ? [...tray] : [];
 		let lookups = 0,
 			usesList = source === 'direct' ? false : this.reads?.list ?? false;
 		for (let author = 0; author < this.audiences.length; author++) {
 			const route = this.sourceFor(reader, author);
 			if (!route) continue;
-			const ids = this.order ? (issued.get(author) ?? []) : this.source.clone(author, this.pageSize);
-			expected.push(...ids);
 			if (route === 'direct' && source !== 'list') {
 				lookups++;
-				const available = this.order ? this.source.clone(author, this.pageSize) : ids;
+				const available = this.source.clone(author, this.pageSize);
 				const pulled = lookup ? lookup(author, available) : available;
 				result.push(...pulled);
-				trace?.push({ author, ids, pulled });
+				trace?.push({ author, ids: [], pulled });
 			} else {
-				trace?.push({ author, ids });
+				trace?.push({ author, ids: [] });
 				if (!this.reads && source !== 'direct') usesList = true;
 			}
 		}
@@ -138,7 +158,6 @@ export class FeedProjection {
 		}
 		return {
 			lookups,
-			expected: page(expected),
 			result: received,
 			...(this.plan?.index && { box: saved, scanned: usesList ? saved?.examined : 0 }),
 		};

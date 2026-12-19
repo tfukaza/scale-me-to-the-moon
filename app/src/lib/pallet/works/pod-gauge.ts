@@ -1,6 +1,6 @@
 import type { Playback } from './playback';
 import { rackDemand } from './rack-demand';
-import { podRack, rackSurface, rackMounts } from './pod-rack';
+import { podRack, rackSurface, rackLayout } from './pod-rack';
 import type { Fitted, PodState, Socket } from './types';
 import { atOffset, groundOffset, halfTile, type Foundation, type WorkshopCamera } from './workshop-camera';
 
@@ -32,13 +32,21 @@ function stampRow(camera: WorkshopCamera, base: Foundation, count: number) {
 	}));
 }
 
+// The bare plate sits ten pixels above the deck. The motor's skid
+// projects 26 pixels toward the operator. Register its front edge for
+// picking, keeping the sheet's transparent bottom margin out of the hit.
+function motorFoot(camera: WorkshopCamera, base: Foundation) {
+	return camera.pixel(atOffset(base, 0, -1, 10), { x: 0, y: 26 });
+}
+export const motorMargin = 11;
+
 /** A fixed template shows the controller's requests without offering
  * a second set of handles for changing the worker's reservations. */
 export function fixedStamps(camera: WorkshopCamera, base: Foundation, template?: Fitted['fixedPods']) {
 	if (!template) return;
 	const cells = stampRow(camera, base, Math.min(4, template.maximum));
 	return {
-		motor: camera.anchor(atOffset(base, 0, -1, 14)),
+		motor: motorFoot(camera, base),
 		paint: (c: Pen, pods?: PodState) => paintDies(c, cells, template.base, true, pods),
 	};
 }
@@ -49,7 +57,7 @@ export function podGauge(camera: WorkshopCamera, base: Foundation, sockets: read
 	const index = sockets.findIndex(s => s.pad === base.pad && s.podGauge);
 	if (index < 0) return;
 	const { axis, stops, unitLabel = 'Pod' } = sockets[index].podGauge!;
-	const motor = camera.anchor(atOffset(base, 0, -1, 14));
+	const motor = motorFoot(camera, base);
 	if (axis === 'minimum') {
 		// One whole tile per die. Project each center directly so a drag
 		// follows the same four faces even at a fractional display density.
@@ -64,8 +72,9 @@ export function podGauge(camera: WorkshopCamera, base: Foundation, sockets: read
 	}
 	// A controller occupies the rear two rows. Keep the front two for
 	// the stamps. H1 has the same pattern raised on its service shelf.
-	const { x, y } = axis === 'units' ? rackSurface(camera, base, 'lid') : camera.anchor(atOffset(base, 0, 1, groundOffset + 17));
-	const cells = rackMounts(stops.at(-1)!).map(({ dx, dy, slot }) => ({
+	const { x, y } = axis === 'units' ? rackSurface(camera, base, 'lid') : camera.pixel(atOffset(base, 0, 1, 17));
+	const { mounts, order } = rackLayout(stops.at(-1)!);
+	const cells = mounts.map(({ dx, dy, slot }) => ({
 		x: x + dx, y: y + dy, slot,
 	}));
 	const choices = stops.map((count, value): Detent => {
@@ -85,26 +94,35 @@ export function podGauge(camera: WorkshopCamera, base: Foundation, sockets: read
 			width, height, clip: `polygon(${v}% 0, 100% ${u}%, ${u}% 100%, 0 ${v}%)`,
 		};
 	});
-	return { axis, index, stops, choices, motor, cells: cells.sort((a,b) => a.y - b.y) };
+	return { axis, index, stops, choices, motor, cells: order.map((slot) => cells[slot]) };
 }
 
 export type PodGauge = NonNullable<ReturnType<typeof podGauge>>;
 
 /** Get placements at the edit instant from the same measured run used for play.
  * A drag owns only this preview, without advancing or editing the live board. */
-export function tryFit(play: Playback, choice: Detent, at: number, camera: WorkshopCamera, bases: readonly Foundation[]) {
+export function tryFit(play: Playback, choice: Pick<Detent, 'index' | 'value'>, at: number, camera: WorkshopCamera, bases: readonly Foundation[]) {
 	if (play.pins[choice.index] === choice.value) return;
 	const pins = play.pins.with(choice.index, choice.value);
-	const fitted = play.shift.measure(pins).fitted!;
+	const receipt = play.shift.measure(pins);
+	const fitted = receipt.fitted!;
 	const templates = fitted.map(s => s.controller?.findLast(state => state.at <= at));
 	// Each host owns its own reservations and power state. Starting a rental
 	// in the preview must not depend on whether it was leased in the live run.
 	const hosts = fitted.map(({ host }, pad) => {
 		if (!host || !host.placements.length) return;
 		const reservation = host.placements.findLast(state => state.at <= at);
-		return { reservation, paint: podRack(host), demand: rackDemand(camera, bases[pad], host) };
+		return { reservation, paint: podRack(host, undefined, undefined, undefined, play.addresses?.counters), demand: rackDemand(camera, bases[pad], host) };
 	});
-	return { pins, templates, hosts, at };
+	const counters = new Map<number, { installed: boolean; ready: boolean }>();
+	if (receipt.addresses?.hosts) for (const [service, pads] of receipt.addresses.hosts) {
+		counters.set(service, {
+			installed: pads.length > 0,
+			ready: pads.some(pad => hosts[pad]?.reservation?.pods.some(p =>
+				p.servicePad === service && p.ready && !p.failed)),
+		});
+	}
+	return { index: choice.index, pins, templates, hosts, at, counters };
 }
 
 export type PodPreview = ReturnType<typeof tryFit>;

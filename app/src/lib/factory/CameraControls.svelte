@@ -7,6 +7,8 @@
 			readonly canZoomIn: boolean;
 			zoomBy: (direction: number) => void;
 			fitNetwork: () => void;
+			rotateView?: () => void;
+			readonly canRotate?: boolean;
 		};
 	} = $props();
 </script>
@@ -18,6 +20,12 @@
 		onclick={() => controls?.fitNetwork()}><PixelIcon name="Scan" size={15} /></button>
 	<button type="button" aria-label="Zoom in" data-hud-tip="Zoom in" disabled={!controls?.canZoomIn}
 		onclick={() => controls?.zoomBy(1)}><PixelIcon name="Plus" size={15} /></button>
+	{#if controls?.rotateView}
+		<button type="button" aria-label="Rotate view 90° clockwise" data-hud-tip="Rotate view 90° clockwise"
+			disabled={!controls.canRotate} onclick={() => controls?.rotateView?.()}>
+			<PixelIcon name="RotateCcw" class="clockwise" size={15} />
+		</button>
+	{/if}
 </div>
 
 <style>
@@ -33,4 +41,5 @@
 		color: var(--lunar-text);
 	}
 	button:hover:enabled { background: var(--lunar-raised); border-color: var(--lunar-rim); }
+	button :global(.clockwise) { transform: scaleX(-1); }
 </style>

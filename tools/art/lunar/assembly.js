@@ -12,6 +12,9 @@ export function assemble(scene, first, m, art, i) {
 	});
 	const height = bounds.max.y - bounds.min.y;
 	const small = art.startsWith('pod-');
+	// The tall tape and fiche drums fit the casing with a short lift. Longer
+	// assembly strokes take the upper rim outside the registered cell.
+	const stroke = small ? 6 : (art === 'elasticsearch' || art === 'kafka') ? 5 : 14;
 	const base = art === 'crane' ? 0 : bounds.min.y;
 	const core = scene.children.length;
 	if (art !== 'crane' && !small && height > 30) {
@@ -41,7 +44,7 @@ export function assemble(scene, first, m, art, i) {
 		if (i < 12) {
 			const t = clamp((i - stage * 1.85 + 0.7) / 3.5);
 			p.visible = t > 0;
-			p.position.y += (1 - t * t) * (small ? 6 : 14);
+			p.position.y += (1 - t * t) * stroke;
 			if (shell && art !== 'crane') p.position.x += Math.sign(c.x) * (1 - t) * 10;
 			if (t < 0.55 && p.material?.clone) {
 				p.material = p.material.clone();

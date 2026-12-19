@@ -1,3 +1,5 @@
+import { deskLog as kafka } from './pallet-log.js';
+import { deskSearch as elasticsearch } from './search-reader.js';
 // Storage, indexing and media machinery. The working head includes its own
 // skid. Stack extensions sit below this datum so the outlet travels with it.
 import * as T from 'three';
@@ -211,81 +213,6 @@ export function reel(f, x, z, y, r, holes, turn, paint, stock) {
 	f.axle(x, z + 2.6, y, r * 0.11, 0.8, nickel);
 }
 
-function kafka(m, q) {
-	m.skid(iron);
-	const deck = motor(m, q, pewter);
-	const f = bench(m);
-	// Four guide rings branch off a common capstan. The graph of the
-	// Kafka mark is the tape path, read by a head between the lower arms.
-	const hub = [-9, 53],
-		guides = [
-			[-9, 73],
-			[14, 65],
-			[14, 41],
-			[-9, 33],
-		];
-	f.box(-9, -7, deck, 10, 13, 39, iron);
-	f.box(14, -7, deck, 9, 13, 35, pewter);
-	for (const [x, h] of guides) {
-		f.rod([hub[0], -7, hub[1]], [x, -7, h], 4.5, iron);
-		f.axle(x, -5, h, 3, 14, nickel);
-	}
-	f.axle(-9, 0, 53, 6, 18, iron);
-	f.axle(-9, 1, 53, 11, 8, iron);
-	f.axle(-9, 5, 53, 10.5, 4, white);
-	f.axle(-9, 7, 53, 6.4, 1, dark);
-	f.axle(-9, 8, 53, 3.1, 1, nickel);
-	for (const [x, h] of guides) {
-		const r = x < 0 ? 7.9 : 10.6;
-		f.rod([-9, 2, 53], [x, 2, h], 2.3, white);
-		reel(f, x, 5, h, r, 4, q.turn / 4, white, dark);
-	}
-	const line = [
-		[-16.4, 2, 33],
-		[-16.4, 2, 73],
-		[-9, 2, 80.4],
-		[16, 2, 74.7],
-		[24, 2, 65],
-		[24, 2, 41],
-		[14, 2, 31],
-		[-9, 2, 25.6],
-		[-16.4, 2, 33],
-	];
-	f.line(line, 1, corn);
-	// Index marks move together along the tape. The take-up shoe rides
-	// between flanges as it appends a record.
-	f.box(24, 2, 44, 1, 5, 18, ivory);
-	for (let i = 0; i < 4; i++) f.box(24.6, 2, 44 + i * 4 + 4 * q.travel, 0.4, 3, 1.2, iron);
-	const gap = 5 * (1 - q.stroke) + q.gap;
-	f.box(29 + gap, 2, 48, 6, 10, 10, navy);
-	f.box(25.5 + gap, 2, 49, 1.4, 8, 8, nickel);
-	for (const y of [50, 56]) f.rod([11, -6, y], [30 + gap, -6, y], 1.6, nickel);
-	f.box(29 + gap, -4, 50, 4, 4, 6, iron);
-	// Perforated outgoing tape rolls over the front guide into the bowels
-	// of the machine. The marks only advance when a record is appended.
-	f.box(-3, 15, deck, 29, 12, 4, pewter);
-	f.box(-3, 15, deck + 4, 18, 11, 0.6, ivory);
-	for (const z of [10, 20]) {
-		f.rod([-16, z, deck + 5], [10, z, deck + 5], 1.4, nickel);
-		for (const x of [-15, 9]) f.box(x, z, deck + 2, 3, 3, 5, navy);
-	}
-	for (let i = 0; i < 3; i++) {
-		const z = 11 + (i + q.travel) * 2.7;
-		for (const x of [-10, 4]) f.box(x, z, deck + 4.6, 1.2, 1.3, 0.2, copper);
-		f.box(-3, z, deck + 4.6, i % 2 ? 3 : 7, 1.2, 0.2, iron);
-	}
-	m.tube(
-		[
-			[20, -9, deck],
-			[23, -14, deck + 5],
-			[28, -18, deck + 5],
-		],
-		1.3,
-		nickel,
-	);
-	return relief(m, q, 26, -23, 53, navy);
-}
-
 function cassandra(m, q) {
 	m.skid(teal);
 	const deck = disks(m, q, navy);
@@ -441,57 +368,6 @@ function s3(m, q) {
 	f.box(0, 27.2 + q.gap, 33, 16, 1.6, 11, jade);
 	for (let i = -2; i <= 2; i++) f.box(2.6 * i, 28.1 + q.gap, 36, 1.1, 0.4, 5, green);
 	return relief(m, q, 23, -19, 47, green);
-}
-
-function elasticsearch(m, q) {
-	m.skid(teal);
-	const y = disks(m, q, teal, 1),
-		f = bench(m, 0.59);
-	// Three shelves cut from one round index. The contrasting segments
-	// and seams preserve the stacked negative spaces of the Elastic mark.
-	f.box(0, -8, y, 16, 12, 39, iron);
-	for (let i = -1; i <= 1; i++) {
-		const h = y + 23 + i * 14 + i * q.gap;
-		const r = 23,
-			bottom = i * 14 - 6.2,
-			top = i * 14 + 6.2;
-		const half = (v) => Math.sqrt(r * r - v * v);
-		const slice = new T.Shape();
-		slice.moveTo(-half(bottom), -6.2);
-		slice.lineTo(half(bottom), -6.2);
-		slice.quadraticCurveTo(2 * half(i * 14) - (half(bottom) + half(top)) / 2, 0, half(top), 6.2);
-		slice.lineTo(-half(top), 6.2);
-		slice.quadraticCurveTo((half(top) + half(bottom)) / 2 - 2 * half(i * 14), 0, -half(bottom), -6.2);
-		f.plate(slice, 0, -5, h, 12, [0x47bcbb, navy, 0xffc450][i + 1]);
-		f.box(-2, 7.2, h - 2.7, 17, 0.5, 1.1, dark);
-		for (let j = -4; j <= 3; j++) f.box(j * 2.4, 7.7, h - 2.8, 1.1, 0.4, 1.3, j % 2 ? nickel : ivory);
-	}
-	// The lens slides along the front rail, physically linked to the
-	// shoe and rack. Keep a clear aperture over the index labels.
-	const x = -12 + 24 * q.stroke + 2 * q.idle + q.shake;
-	for (const x of [-24, 24]) f.box(x, 16, y, 2.8, 6, 11, navy);
-	for (const z of [14, 19]) f.rod([-25, z, y + 7], [25, z, y + 7], 1.3, nickel);
-	f.box(x + 5, 17, y + 5, 12, 8, 5, pewter);
-	f.rod([x + 8, 17, y + 7], [x, 17, y + 23], 2.3, iron);
-	for (const [z, r, d, c] of [
-		[13, 12.7, 5, iron],
-		[18, 12.1, 1.6, ivory],
-		[19.6, 10, 0.6, teal],
-	]) {
-		const rim = circle(r);
-		rim.holes.push(circle(8.8));
-		f.plate(rim, x, z, y + 26, d, c);
-	}
-	f.line(
-		[
-			[x - 7, 20, y + 27],
-			[x - 5, 20, y + 31],
-			[x - 2, 20, y + 33],
-		],
-		0.75,
-		white,
-	);
-	return relief(m, q, -23, 5, 48, teal);
 }
 
 function clickhouse(m, q) {

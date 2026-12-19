@@ -1,5 +1,6 @@
 import { attachment } from './local-bay';
 import { aiGoals } from '../../campaign/ai-design';
+import type { PlatformLoad } from '../../campaign/platform-design';
 import { refundModel } from '../../campaign/run-platform';
 import type { Target } from '../../campaign/runtime';
 import type { Piece } from '../../game/resources/order';
@@ -9,9 +10,10 @@ import { runChecks } from './staff-ai-agents';
 import { runOrders } from './staff-ai-requests';
 import { accessLayout, type AccessCosts } from './access-layout';
 import { modulePins } from './modules';
-import { platformsFor } from './platform';
-import type { Line, OrderCard } from './types';
+import { installedLanes } from './service-lanes';
+import type { FloorControl, Line, OrderCard } from './types';
 
+type Intake = 'All jobs' | 'Routine' | 'Urgent' | 'Closed';
 export interface StationSettings {
 	poll: number;
 	cpu: number;
@@ -31,8 +33,8 @@ export interface StationSettings {
 	index: boolean;
 	log: boolean;
 	resume: boolean;
-	a: 'All jobs' | 'Routine' | 'Urgent';
-	b: 'Routine' | 'Urgent';
+	a: Intake;
+	b: Intake;
 	lend: boolean;
 }
 const defaults: StationSettings = {
@@ -59,6 +61,7 @@ const defaults: StationSettings = {
 	lend: false,
 };
 export interface Batch {
+	linkLoss?: readonly import('../../game/engine/link-loss').LinkLoss[];
 	kind: 'platform';
 	clients: number;
 	orders: { at: number; parts: Piece[]; interrupt?: number }[];
@@ -78,11 +81,11 @@ interface Card extends OrderCard {
 const pin = socket<StationSettings>();
 const platform = deck(
 	['client', 'Crews'],
-	['app', 'Node.js'],
-	['queue', 'RabbitMQ'],
-	['worker', 'Celery'],
-	['store', 'PostgreSQL'],
-	['cache', 'Redis'],
+	['app', 'Node.js', 'nodejs'],
+	['queue', 'RabbitMQ', 'rabbitmq'],
+	['worker', 'Celery', 'celery'],
+	['store', 'PostgreSQL', 'postgresql'],
+	['cache', 'Redis', 'redis'],
 );
 const checks = [
 	pin(
@@ -127,7 +130,7 @@ const checks = [
 		`Celery uses 600 tokens. Node.js runs ${refundModel.batches} batches of ${refundModel.tokensPerBatch} tokens, ${refundModel.msPerBatch} ms each at 1×. Other requests can run between batches.`,
 		['Enqueue', false],
 		['Local', true],
-	), 1, 'celery'),
+	), 1, 'celery', 1, { remote: 3, part: 1, name: 'Fin' }),
 	pin(
 		2,
 		'split',
@@ -192,16 +195,15 @@ const checks = [
 ];
 const retrieval = deck(
 	['client', 'Crews'],
-	['app', 'Node.js'],
-	['store', 'PostgreSQL'],
-	['cache', 'Redis'],
-	['queue', 'Kafka'],
-	['store', 'Elasticsearch'],
+	['app', 'Node.js', 'nodejs'],
+	['store', 'PostgreSQL', 'postgresql'],
+	['cache', 'Redis', 'redis'],
+	['queue', 'Kafka', 'kafka'],
+	['store', 'Elasticsearch', 'elasticsearch'],
 );
 function accessBay(left: boolean): Port<StationSettings> {
 	const tools = left ? (['clone', 'filter', 'empty'] as const) : (['empty', 'clone', 'filter'] as const);
 	const names = { clone: 'Clone', filter: 'Filter', empty: 'Empty' };
-	const sprites = { clone: 2, filter: 1, empty: 0 };
 	const parts = tools.map((tool) => names[tool]);
 	return {
 		pad: 1,
@@ -209,7 +211,7 @@ function accessBay(left: boolean): Port<StationSettings> {
 		help: 'Filter and Clone each take 20 ms here. A saved hit can skip a later Filter.',
 		parts: tools.map(() => ({})),
 		options: parts,
-		module: { input: 'access-cpu', tools, parts, sprites: tools.map((tool) => sprites[tool]) },
+		accessTools: tools,
 	};
 }
 const search: Port<StationSettings>[] = [
@@ -279,19 +281,19 @@ const search: Port<StationSettings>[] = [
 	{
 		pad: 1,
 		title: 'Application path',
-		help: 'Touching mounts pass the request on. A saved answer can return immediately at Clone.',
-		options: ['Independent', 'Left to front', 'Right to front'],
+		help: 'Link two processors to run them in order. A saved answer can return immediately at Clone.',
+		options: ['Independent', '1 → 2', '2 → 1'],
 		parts: [{}, {}, {}],
-		patch: { from: 1, to: 7, reversible: true },
+		accessLink: true,
 	},
 ];
 const gpu = deck(
 	['client', 'Crews'],
-	['app', 'Node.js'],
-	['queue', 'RabbitMQ A'],
-	['worker', 'GPU A'],
-	['queue', 'RabbitMQ B'],
-	['worker', 'GPU B'],
+	['app', 'Node.js', 'nodejs'],
+	['queue', 'RabbitMQ A', 'rabbitmq'],
+	['worker', 'GPU A', 'gpu'],
+	['queue', 'RabbitMQ B', 'rabbitmq'],
+	['worker', 'GPU B', 'gpu'],
 );
 const inference = [
 	pin(
@@ -302,6 +304,7 @@ const inference = [
 		['All', 'All jobs'],
 		['Tanks', 'Routine'],
 		['Cones', 'Urgent'],
+		['Closed', 'Closed'],
 	),
 	pin(
 		4,
@@ -310,6 +313,8 @@ const inference = [
 		'Queue B sees only requests skipped by A. Unmatched requests get no output.',
 		['Cones', 'Urgent'],
 		['Tanks', 'Routine'],
+		['All', 'All jobs'],
+		['Closed', 'Closed'],
 	),
 	pin(
 		3,
@@ -343,6 +348,30 @@ const inference = [
 	),
 ];
 
+// A turn advances one fitted switch. The Local seat and fiber keep
+// their existing placement gestures. Both routes use the same part rail.
+const turn = (label: string, ...settings: string[]): FloorControl => ({
+	kind: 'switch', label, settings: settings.length ? settings : undefined,
+});
+const manual = { kind: 'module' } as const;
+const jobControls = [
+	turn('Poll'), turn('CPU'), turn('Checks', '1 by 1', 'All'), turn('ID', 'End', 'Start', 'Queue'),
+	manual, turn('Capsule', 'Main', 'Fast'), turn('Ack', 'Take', 'Done'), turn('Tries'),
+	turn('Main'), turn('Fast'), turn('Stamps'), manual,
+];
+const gates = (label: string, socket: Port<StationSettings>, key: 'a' | 'b'): FloorControl => ({
+	kind: 'filter', label,
+	masks: socket.parts.map(part => {
+		const lane = part[key];
+		return lane === 'All jobs' ? 3 : lane === 'Urgent' ? 1 : lane === 'Routine' ? 2 : 0;
+	}),
+	keys: [{ bit: 1, name: 'Cones', part: 0 }, { bit: 2, name: 'Tanks', part: 4 }],
+});
+const inferenceControls = [
+	gates('First', inference[0], 'a'), gates('Then', inference[1], 'b'),
+	turn('Slots'), turn('Slots'), manual,
+];
+
 const briefs = [
 	[
 		'Each wave brings a three-part review, an urgent capsule dispute and two routine fin jobs. Collect all three checks, use the tool and publish. Keep support under 950 ms and reviews under 1,650 ms.',
@@ -370,7 +399,7 @@ const briefs = [
 	],
 	[
 		'Each wave starts with a long summary followed by three short chats. Serve all 12. A chat needs its first token within 800 ms at p95, even while other answers are still being generated.',
-		'The first token marks the end of prompt processing here. The slot remains busy during decoding. Larger groups of healthy slots change both costs.',
+		'The timer stops when the first token reaches the crew. The GPU keeps its slot until it sends the last token. Extra healthy slots on that GPU trade more setup for faster decoding.',
 	],
 	[
 		'The largest GPU loses a slot. Three 180-token summaries arrive before the first chat. Keep all seven chats responsive and complete all five summaries within the 12 s shift.',
@@ -388,21 +417,16 @@ const starts = [
 	[0, 0, 1, 0, 0],
 ];
 
-function jobs(stage: number): Batch {
-	const mix = stage >= 2 ? [0, 0, 3, 1, 1] : [0, 3, 1, 1];
+function jobs(load: PlatformLoad): Batch {
+	const parts = { review: [0, 2, 4], dispute: [3], refund: [1] };
 	return {
 		kind: 'platform',
-		clients: stage >= 2 ? 6 : stage ? 3 : 0,
-		orders: [0, 5000, 10000].flatMap((start, wave) =>
-			mix.map((part, i) => {
-				const at = start + i * 32;
-				return {
-					at,
-					parts: (part === 0 ? [0, 2, 4] : [part]).map((p) => piece(p, at)),
-					interrupt: stage === 3 && wave === 0 ? [3, 4][i] : undefined,
-				};
-			}),
-		),
+		clients: load.clients,
+		orders: load.requests.map(({ start, kind, interrupt }) => ({
+			at: start,
+			parts: parts[kind].map(p => piece(p, start)),
+			interrupt,
+		})),
 	};
 }
 function orders(kind: Orders['kind'], stress: boolean): Orders {
@@ -425,7 +449,7 @@ function orders(kind: Orders['kind'], stress: boolean): Orders {
 	};
 }
 const cards: Card[] = aiGoals.map((g, i) => {
-	const load = 'stage' in g ? jobs(g.stage) : orders(g.design.kind, g.stress);
+	const load = 'load' in g ? jobs(g.load) : orders(g.design.kind, g.stress);
 	const [brief, lesson] = briefs[i];
 	const [pads, sockets] =
 		load.kind === 'platform'
@@ -442,6 +466,9 @@ const cards: Card[] = aiGoals.map((g, i) => {
 		lesson,
 		pads,
 		sockets,
+		controls: load.kind === 'inference' ? inferenceControls : load.kind === 'platform' ? jobControls : undefined,
+		aisles: load.kind === 'inference' ? [[0, 1], [2, 4], [3, 5]]
+			: load.kind === 'platform' ? [[0, 1], [2, 3], [4, 5]] : undefined,
 		start: starts[i],
 		goals: g.targets,
 		load,
@@ -452,9 +479,11 @@ export const staffAI: Line<Card> = {
 	run(card, pins, seed) {
 		const mounted = modulePins(card.sockets, pins);
 		const settings = fit(defaults, card.sockets, mounted);
-		const access = card.load.kind === 'search' ? accessLayout(platformsFor(card)[0], mounted) : undefined;
-		return card.load.kind === 'platform'
+		const access = card.load.kind === 'search' ? accessLayout(card.sockets, mounted) : undefined;
+		const receipt = card.load.kind === 'platform'
 			? runChecks(card.load, settings, card.goals, seed)
 			: runOrders(card.load, settings, card.goals, seed, access);
+		if (access) receipt.installedPrograms = [installedLanes(receipt, 1, access.roof)];
+		return receipt;
 	},
 };

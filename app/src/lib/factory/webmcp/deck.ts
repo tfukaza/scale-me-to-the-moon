@@ -1,6 +1,6 @@
 import { clampPlacement, deckPlacement, suggestedCache } from '../isometric';
 import {
-	cableDirection, carriesReplies, deckBounds, extensionLength, footprintOccupied, machines, tileSize, wireExplanation,
+	cableDirection, carriesReplies, deckBounds, extensionLength, footprintOccupied, footprintRadius, machineRadius, machines, tileSize, wireExplanation,
 	type Board, type Connection, type Kind, type Machine,
 } from '../topology';
 import type { RouteInspection } from '../connections';
@@ -44,12 +44,14 @@ export function deckView(board: Board, offset: number, limit: number) {
 	};
 }
 
-function pointOnDeck(board: Board, p: Point, moving?: string) {
+function pointOnDeck(board: Board, p: Point, moving?: string, kind?: Kind) {
+	const node = moving && board.nodes.find(n => n.id === moving);
+	const radius = node ? footprintRadius(node.kind, node.art) : kind ? footprintRadius(kind) : machineRadius;
 	const bounds = deckBounds(board);
 	const target = moving
-		? p.x >= 0 && p.x <= bounds.width && p.y >= bounds.y && p.y <= bounds.y + bounds.height && clampPlacement(p, bounds)
-		: deckPlacement(p, bounds);
-	available(target && !footprintOccupied(board, target, moving), 'Choose a free tile within the board bounds.');
+		? p.x >= 0 && p.x <= bounds.width && p.y >= bounds.y && p.y <= bounds.y + bounds.height && clampPlacement(p, bounds, radius)
+		: deckPlacement(p, bounds, radius);
+	available(target && !footprintOccupied(board, target, moving, radius), 'Choose a free tile within the board bounds.');
 	return target;
 }
 
@@ -94,7 +96,7 @@ export function deckActions(actions: DeckActions) {
 			const suggestion = actions.suggestion?.(kind) ?? (kind === 'cache' ? suggestedCache : undefined);
 			const chosen = x !== undefined && y !== undefined ? { x, y } : x === undefined && y === undefined ? suggestion : undefined;
 			available(chosen, 'Provide both x and y in board coordinates.');
-			const node = actions.place(kind, pointOnDeck(board, chosen));
+			const node = actions.place(kind, pointOnDeck(board, chosen, undefined, kind));
 			available(node, `${machines[kind].name} cannot be placed in the current stage.`);
 			return node;
 		}),

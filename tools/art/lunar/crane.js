@@ -10,6 +10,14 @@ const red = 0xb95241,
 const trim = 0xb28052,
 	linen = 0xdacdb1,
 	teal = 0x2a5a66;
+// The service line uses tinted glass cladding around the whole strand.
+// A subdued base color keeps the unlit cable visible from the back.
+const serviceCladding = new T.MeshStandardMaterial({
+	color: 0x24333a,
+	roughness: 0.66,
+	emissive: 0x528397,
+	emissiveIntensity: 0.3,
+});
 
 // Machinery below the revolving deck. The two ceramic bushings take the
 // incoming pair through the centre of the turntable into the cable plinth.
@@ -244,16 +252,16 @@ function lattice(m, pose, span) {
 	}
 }
 
-export function crane(m, pose, stage = () => {}, span = boomLength) {
+export function crane(m, pose, stage = () => {}, span = boomLength, vertical = false) {
  stage(0);
 	pedestal(m);
 	stage(1); cabin(m);
 	stage(2); derrick(m, pose);
 	stage(3); lattice(m, pose, span);stage(4);
 	for (const s of [-1, 1]) {
-		const curve = opticalRun(pose, s, span);
+		const curve = opticalRun(pose, s, span, vertical);
 		const conduit = (path, r, c) => m.part(new T.TubeGeometry(path, 380, r, 16, false), 0, 0, 0, c);
-		conduit(curve, 3.35, finish(0x202e38));
+		conduit(curve, 3.35, vertical ? serviceCladding : finish(0x202e38));
 		conduit(strand(curve, 1.18), 2.58, finish(0x627880));
 		conduit(strand(curve, 2.3), 1.66, finish(0x174757));
 		conduit(strand(curve, 3.7), 1.04, lamp(s > 0 ? 0x60c6bd : 0x5899bb));

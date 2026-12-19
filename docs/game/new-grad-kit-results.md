@@ -72,7 +72,7 @@ The last tray takes another 41 ms in every row for app waiting, app service and 
 | Remote | Released | No route | No route | 0/2 |
 | Remote | Rented | Nozzle in 53 ms | Nozzle in 53 ms | 2/2 |
 
-Only one of these four extra arrangements works. Each run starts fresh. The two local files are independent snapshots. Time alone will never copy this edit. The [separate directory test](../../app/src/lib/game/resources/__tests__/packet-line.test.ts) also writes from B, then reads from both hosts to distinguish local persistence from lost updates.
+Only one of these four extra arrangements works. Each run starts fresh. The two local files are independent snapshots. Time alone will never copy this edit. The separate directory test also writes from B, then reads from both hosts to distinguish local persistence from lost updates.
 
 ## Follow one component through chapters 4–6
 
@@ -208,9 +208,9 @@ The eight first-shift wins mirror which host has the Filter and where each worke
 
 ## Reproduce the comparison
 
-From the study worktree, use the server on port 5197. Run `node tools/art/lunar/verify-new-grad-kits.mjs`. Setting `KIT_PROOF` to a JSON output path also saves the measurements, tested pin positions and counts. The [browser check](../../tools/art/lunar/verify-new-grad-kits.mjs) uses the same buttons available to a player for the paired builds, plus direct simulator calls for the full combination sweep. The [course tests](../../app/src/lib/pallet/works/__tests__/kit-course.test.ts) check the syllabus, grades, two seeds and stepping through simultaneous orders. Family tests also replace the story and alter goals without changing the work observed.
+Replay the paired builds using the controls on each board. Record the settings and measurements before changing the design. The study used direct simulator calls for the full combination sweep and checked the syllabus, grades, two seeds and stepping through simultaneous orders. Family tests also replaced the story and altered goals without changing the work observed.
 
-The [earlier Works browser check](../../tools/art/lunar/verify-works.mjs) replays all 88 prior goals, including the 52 Junior goals. Its saved desktop measurements matched the baseline byte for byte. The original Yard, construction bench and campaign routes remain separate.
+The earlier Works browser check replayed all 88 prior goals, including the 52 Junior goals. Its saved desktop measurements matched the baseline byte for byte. The original Yard, construction bench and campaign routes remain separate.
 
 ## What changed after independent play
 

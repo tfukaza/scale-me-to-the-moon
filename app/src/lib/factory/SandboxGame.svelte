@@ -980,6 +980,9 @@
 							closeLabel="Close inspector" dismiss={closeInspector}>
 <aside data-window-content class="inspector">
 								<div class="inspect-body sandbox-inspect-body">
+									{#if node.kind === 'client'}
+										<AudienceTable rows={data.audience} />
+									{/if}
 									<ReplyControls board={data.board} {selected} {sim} {revision} change={blockReplies} />
 									{#if data.routing}
 										<RoutingInspector view={data.routing} promote={() => promote(selected)} change={(field,value) => {
@@ -988,7 +991,6 @@
 										}}/>
 									{/if}
 									{#if node.kind === 'client'}
-										<AudienceTable rows={data.audience} />
 										{#if data.network.lastTrace}
 											{@const t = data.network.lastTrace}
 											<details><summary>Inspect request #{t.id} · {t.kind}</summary>
@@ -1420,7 +1422,6 @@
 	}
 	.product h2 {
 		font-size: 20px;
-		letter-spacing: -0.6px;
 		margin-top: 4px;
 	}
 	.audience strong {
@@ -1577,7 +1578,6 @@
 	}
 	.wave h2 {
 		font-size: 19px;
-		letter-spacing: -0.5px;
 		margin: 3px 0;
 	}
 	.wave-name p,
@@ -1616,10 +1616,11 @@
 	}
 	.settings-fields { display:grid; gap:6px; }
 	.settings-fields label { display:grid; grid-template-columns:1fr minmax(90px,48%); gap:8px; align-items:center; color:var(--lunar-text); }
-	.settings-fields :is(input:not([type='checkbox']),select) {
+	.settings-fields :where(input:not([type='checkbox']),select) {
 		min-width:0; min-height:34px; padding:6px 8px; border:1px solid var(--lunar-edge);
-		background:var(--lunar-inset); color:var(--lunar-light); font:inherit;
+		background-color:var(--lunar-inset); color:var(--lunar-light); font:inherit;
 	}
+	.settings-fields select { padding-inline-end:var(--ui-select-arrow); }
 	.settings-fields .check-setting { display:flex; min-height:30px; flex-wrap:wrap; }
 	.settings-fields small { color:var(--lunar-sand); }
 	.settings-fields [type='checkbox'] { accent-color:var(--lunar-cyan); }
@@ -1654,7 +1655,6 @@
 	.capacity strong,
 	.reading strong {
 		font: 600 27px var(--mono);
-		letter-spacing: -1.5px;
 	}
 	.capacity span,
 	.reading span {
@@ -1779,8 +1779,9 @@
 	select {
 		border: 1px solid var(--lunar-edge);
 		color: var(--ink);
-		background: var(--lunar-raised);
+		background-color: var(--lunar-raised);
 		padding: 5px 7px;
+		padding-inline-end: var(--ui-select-arrow);
 		border-radius: 4px;
 		font-size: 11px;
 	}

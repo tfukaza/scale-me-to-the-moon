@@ -2,12 +2,15 @@
 	import { onMount } from 'svelte';
 	import { curbRise } from './yard-paint';
 	import { alignedSpan } from './pixel-density';
+	import rig from '../pallet/works/modem.json';
 	import {
 		beacon,
 		mount,
 		YardMotion,
 		drawRegion,
 		loadSprites,
+		landing,
+		queueSeat,
 		sceneHeight,
 		sceneWidth,
 		screen,
@@ -71,15 +74,31 @@
 	let start = $state<Cell>(),
 		cursor = $state<Cell>(),
 		source = $state('');
-	let pixels = $state(1),
-		pitch = $state(1),
+	let unit = $state(1),
 		compact = $state(false),
-		unit = $derived(compact ? pitch / 2 : pitch),
 		still = $state(false),
 		error = $state(false);
 	let hosts = $derived(plan.hosts.filter((h) => h.region === region.id));
 	let active = $derived(hosts.find((h) => h.id === selected));
 	let control = $derived(region.control && screen(region.control.x + 1.5, region.control.y + 1.5));
+	// Register the caption to the top of the 64px antenna, above its 36px
+	// support. The text keeps its CSS size even as the deck zooms out.
+	const mastRise = 36 + 48;
+	const adapterRight = landing.x + Math.max(...rig.frames.map(f => f[4] + f[2]));
+	const mastTop = landing.y - rig.clearance;
+	const caption = $derived.by(() => {
+		if (!control) return;
+		const tip = control.y - mastRise;
+		const above = Math.max(0, tip * unit - 4);
+		// The crane and the control plane share an aisle. Let the edge of
+		// the actual button clear the adapter without shifting a distant tag.
+		const adjacent = control.x >= adapterRight && tip >= mastTop &&
+			(tip - landing.y - 28) * unit < 40;
+		return {
+			above,
+			clearance: adjacent ? (adapterRight - control.x) * unit + 4 + 'px' : '-100%',
+		};
+	});
 	let rect = $derived.by(() => {
 		if (!start || !cursor || source) return;
 		if (resizing) {
@@ -97,10 +116,9 @@
 			height: Math.abs(t.y - start.y) + 1,
 		};
 	});
-	const span = $derived(alignedSpan(compact ? sceneWidth / 2 : sceneWidth, pitch));
-	const height = $derived(alignedSpan(compact ? sceneHeight / 2 : sceneHeight, pitch));
-	const width = $derived(span * pitch);
-	let back: HTMLCanvasElement, small: HTMLCanvasElement;
+	const span = $derived(alignedSpan(sceneWidth, unit));
+	const height = $derived(alignedSpan(sceneHeight, unit));
+	const width = $derived(span * unit);
 	const wire = $derived.by(() => {
 		const h = hosts.find((n) => n.id === source);
 		return h && cursor ? { from: beacon(h), to: cursor } : undefined;
@@ -123,8 +141,11 @@
 		function sync() {
 			const base = Number.parseFloat(getComputedStyle(parent).getPropertyValue('--art-unit')) || 1;
 			compact = container.clientWidth < sceneWidth * base;
-			pitch = base * level;
-			pixels = Math.max(1, Math.round(pitch * devicePixelRatio));
+			// Keep every native texel, including the radio overlay. The
+			// scrollable surface handles boards wider than a 1× raster.
+			const fit = Math.floor(container.clientWidth * devicePixelRatio / sceneWidth);
+			const pixels = Math.max(1, Math.min(fit, Math.round(base * devicePixelRatio)));
+			unit = pixels * level / devicePixelRatio;
 		}
 		const ro = new ResizeObserver(sync);
 		ro.observe(container);
@@ -137,32 +158,38 @@
 	});
 	$effect(() => {
 		const parent = canvas.parentElement!;
+		const surface = parent.parentElement!;
+		const sky = canvas.closest<HTMLElement>('.platforms')!;
+		const pitch = unit;
+		// Carry the local sky with its scrollable region at inspection zoom.
+		// A fixed background would drift a device pixel on a half-step pan.
+		surface.style.background = 'var(--orbital-scene)';
+		surface.style.backgroundAttachment = 'local';
+		sky.style.backgroundSize = surface.style.backgroundSize = 960 * pitch + 'px auto';
 		const observer = new ResizeObserver(() => {
 			// Neighboring platforms share one physical origin, including when
 			// centered in columns with independent fractional margins.
 			const box = parent.getBoundingClientRect();
 			const step = alignedSpan(1, pitch) * pitch;
-			const snap = (value: number) => Math.round(value / step) * step - value;
-			canvas.style.left = signals.style.left = snap(box.left) + 'px';
-			canvas.style.top = signals.style.top = snap(box.top) + 'px';
+			const snap = (value: number) => Math.round(value / step) * step;
+			const origin = sky.getBoundingClientRect();
+			const bounds = surface.getBoundingClientRect();
+			surface.style.backgroundPosition = `${snap(origin.left - bounds.left)}px ${snap(origin.top - bounds.top)}px`;
+			const x = box.left - bounds.left + surface.scrollLeft;
+			const y = box.top - bounds.top + surface.scrollTop;
+			parent.style.setProperty('--plate-x', snap(x) - x + 'px');
+			parent.style.setProperty('--plate-y', snap(y) - y + 'px');
 		});
 		observer.observe(parent);
-		observer.observe(parent.parentElement!);
+		observer.observe(surface);
 		observer.observe(parent.closest('.workspace')!);
 		return () => observer.disconnect();
 	});
 	$effect(() => {
-		const ctx = canvas.getContext('2d');
+		const world = canvas.getContext('2d');
 		void span;
 		void height;
-		void pixels;
-		if (!ctx || !art) return;
-		if (!back) {
-			back = document.createElement('canvas');
-			back.width = sceneWidth;
-			back.height = sceneHeight;
-		}
-		const world = back.getContext('2d')!;
+		if (!world || !art) return;
 		const radio = drawRegion(
 			world,
 			art,
@@ -185,26 +212,9 @@
 			world.fillStyle = '#fff9df';
 			world.fillRect(p.x - 3, p.y - 3, 7, 7);
 		}
-		ctx.imageSmoothingEnabled = false;
-		ctx.clearRect(0, 0, canvas.width, canvas.height);
-		// Bake the compact composition at native resolution before integer physical zoom.
-		if (compact) {
-			if (!small) {
-				small = document.createElement('canvas');
-				small.width = sceneWidth / 2;
-				small.height = sceneHeight / 2;
-			}
-			const low = small.getContext('2d')!;
-			low.imageSmoothingEnabled = false;
-			low.clearRect(0, 0, small.width, small.height);
-			low.drawImage(back, 0, 0, small.width, small.height);
-		}
-		const raster = compact ? small : back;
-		ctx.drawImage(raster, 0, 0, raster.width * pixels, raster.height * pixels);
 		const overlay = signals.getContext('2d')!;
 		overlay.resetTransform();
 		overlay.clearRect(0, 0, span, height);
-		if (compact) overlay.scale(0.5, 0.5);
 		radio.paint(overlay);
 	});
 	function point(e: PointerEvent) {
@@ -257,11 +267,13 @@
 				if (!target && (close(beacon(h), p, 12) || inside(h, tile({ x: p.x, y: p.y + curbRise })))) target = h.id;
 			}
 			if (!target && control && close({ x: control.x, y: control.y - 25 }, p, 42)) target = 'control';
-			if (!target && close(screen(1, 4.5), p, 30)) target = 'fiber';
+			if (!target && (close({ x: landing.x, y: landing.y - 6 }, p, 42) ||
+				close({ x: landing.x - 72, y: landing.y - 78 }, p, 35) ||
+				close({ x: landing.x - 132, y: landing.y - 100 }, p, 30))) target = 'fiber';
 			if (
 				!target &&
 				frame.districts.some((d) => d.id === region.id && d.waiting !== undefined) &&
-				close({ x: 470, y: 55 }, p, 30)
+				close({ x: queueSeat.x, y: queueSeat.y - 16 }, p, 30)
 			)
 				target = 'queue';
 			pick(target, e.clientX);
@@ -270,11 +282,11 @@
 	}
 </script>
 
-<div class="plate" class:compact style:width={width + 'px'} style:height={height * pitch + 'px'}>
+<div class="plate" class:compact style:width={width + 'px'} style:height={height * unit + 'px'}>
 	<canvas
 		bind:this={canvas}
-		width={span * pixels}
-		height={height * pixels}
+		width={span}
+		{height}
 		class:drawing={!!tool || !!(active && allowResize)}
 		onpointerdown={down}
 		onpointermove={(e) => {
@@ -287,11 +299,14 @@
 	></canvas>
 
 	{#if !tool && !source && details}
-		{#if control}
+		{#if control && caption}
 			<button
 				class="tag control"
 				style:left={control.x * unit + 'px'}
-				style:top={Math.max(0, (control.y - 108) * unit) + 'px'}
+				style:top={caption.above + 'px'}
+				style:--headroom={-caption.above + 'px'}
+				style:--clearance={caption.clearance}
+				aria-label={compact ? 'K8s control plane' : 'Control plane'}
 				onclick={() => pick('control')}>{compact ? 'K8s' : 'Control plane'}</button
 			>
 		{/if}
@@ -344,6 +359,11 @@
 		z-index: 1;
 		pointer-events: none;
 	}
+	canvas,
+	.signals {
+		left: var(--plate-x, 0px);
+		top: var(--plate-y, 0px);
+	}
 	canvas.drawing {
 		touch-action: none;
 		cursor: crosshair;
@@ -360,6 +380,8 @@
 		transform: translateX(-50%);
 	}
 	.tag {
+		margin-left: var(--plate-x, 0px);
+		margin-top: var(--plate-y, 0px);
 		cursor: pointer;
 		font-size: 11px;
 	}
@@ -373,6 +395,7 @@
 		padding: 2px 4px;
 	}
 	.control {
+		transform: translate(max(-50%, var(--clearance)), max(-100%, var(--headroom)));
 		color: var(--lunar-mint);
 	}
 	.indicator {

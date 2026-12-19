@@ -41,7 +41,7 @@ export class MediaJobs {
 	private signature = '';
 
 	/** `allocate` hands out request ids, for the requests that carry finished work to storage. */
-	constructor(readonly allocate: () => number) {}
+	constructor(readonly allocate: () => number, private readonly pickup?: (job: MediaJob, slot: number, at: number) => void) {}
 
 	queue(id: string) {
 		let queue = this.queues.get(id);
@@ -82,7 +82,11 @@ export class MediaJobs {
 
 	/** Starts queued jobs on free slots. `start` returns how long each one takes and is told which slot took it. */
 	dispatch(at: number, start: (job: MediaJob, slot: Slot) => number) {
-		this.slots.dispatch(at, () => true, (job, slot) => start(job, slot));
+		this.slots.dispatch(at, () => true, (job, slot) => {
+			const duration = start(job, slot);
+			this.pickup?.(job, slot.index, at);
+			return duration;
+		});
 	}
 
 	/** Frees the slots whose jobs are due by `at` and hands each finished job to `done`. */

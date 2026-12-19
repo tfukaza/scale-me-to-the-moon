@@ -83,17 +83,37 @@ export const profiles: Record<string, ReturnType<typeof profile>> = {
 		},
 	),
 };
-export const specs: Record<string, [string, string, string, string, string]> = {
-	'new-products': ['product-catalog', 'Beyond books', 'product', 'Book columns', 'Category tables'],
-	'product-page': ['product-catalog', 'One product page', 'product', 'Category tables', 'MongoDB document'],
-	'supplier-edit': ['product-catalog', 'A supplier changes its name', 'supplier', 'Copy', 'Reference'],
-	'find-events': ['history-store', 'Find my activity', 'historyKey', 'Event', 'User'],
-	'latest-events': ['history-store', 'Newest first', 'historyOrder', 'Event ID', 'Newest first'],
-	'archive-events': ['history-store', 'A year of activity', 'historyKey', 'User', 'User + month'],
-	'direct-friends': ['people', 'Who knows Jo?', 'network', 'SQL scan', 'SQL index'],
-	'mutual-friends': ['people', 'Friends of friends', 'depth', '1 hop', '2 hops'],
-	'popular-friends': ['people', 'The popular organizer', 'depth', '2 hops', '2 hops · cap 8'],
-	'market-storage': ['marketplace', 'Opening day', 'orders', 'Separate writes', 'Transaction'],
+interface StorageDemand {
+	spacingMs: number;
+	products?: readonly string[];
+	renameListings?: number;
+	historySize?: number;
+	contacts?: { query: 'direct' | 'mutual'; hub: string; fans: number };
+	routeByService?: boolean;
+	interruptedCheckout?: boolean;
+}
+type StorageSpec = [chapter: string, title: string, key: string, initial: string, example: string, demand: StorageDemand];
+const catalog = { spacingMs: 60, products: ['book', 'shirt', 'laptop'] };
+const organizer = { query: 'mutual', hub: 'Bo', fans: 140 } as const;
+export const specs: Record<string, StorageSpec> = {
+	'new-products': ['product-catalog', 'Beyond books', 'product', 'Book columns', 'Category tables', catalog],
+	'product-page': ['product-catalog', 'One product page', 'product', 'Category tables', 'MongoDB document',
+		{ ...catalog, spacingMs: 34 }],
+	'supplier-edit': ['product-catalog', 'A supplier changes its name', 'supplier', 'Copy', 'Reference',
+		{ ...catalog, renameListings: 100 }],
+	'find-events': ['history-store', 'Find my activity', 'historyKey', 'Event', 'User', { spacingMs: 60, historySize: 16 }],
+	'latest-events': ['history-store', 'Newest first', 'historyOrder', 'Event ID', 'Newest first', { spacingMs: 60, historySize: 90 }],
+	'archive-events': ['history-store', 'A year of activity', 'historyKey', 'User', 'User + month', { spacingMs: 60, historySize: 365 }],
+	'direct-friends': ['people', 'Who knows Jo?', 'network', 'SQL scan', 'SQL index',
+		{ spacingMs: 60, contacts: { query: 'direct', hub: 'Other', fans: 140 } }],
+	'mutual-friends': ['people', 'Friends of friends', 'depth', '1 hop', '2 hops',
+		{ spacingMs: 60, contacts: { query: 'mutual', hub: 'Other', fans: 140 } }],
+	'popular-friends': ['people', 'The popular organizer', 'depth', '2 hops', '2 hops · cap 8',
+		{ spacingMs: 60, contacts: organizer }],
+	'market-storage': ['marketplace', 'Opening day', 'orders', 'Separate writes', 'Transaction', {
+		spacingMs: 22, products: ['laptop'], historySize: 90, contacts: organizer,
+		routeByService: true, interruptedCheckout: true,
+	}],
 };
 export function starter(id: string) {
 	const [chapter, , key, initial] = specs[id];

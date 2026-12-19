@@ -26,18 +26,47 @@ export interface Page {
 	session: string; cursorSlot: string;
 }
 export type OperationDef = Mutation | Page;
-export interface Expected { status: 'accepted' | 'declined' | 'conflict' | 'page'; result?: Value[] }
+export interface Expected {
+	status: 'accepted' | 'declined' | 'conflict' | 'page';
+	result?: Value[];
+	reason?: 'outbid' | 'closed';
+}
 export interface Arrival {
 	at: number; id: string; op: string; input: Row; expect: Expected; incident: string;
 	after?: string; lost?: boolean; logicalId?: string; refresh?: boolean;
+	/** Show this arrival on the timeline or in the decision trace. */
+	announce?: boolean;
+	traceDecision?: boolean;
 }
 export interface Wave {
 	name: string; objective: string; initial: Row[]; arrivals: Arrival[];
 	final: Row[]; exactCount?: number;
 }
+/** Select fields for a readout of competing offers. The write rule still
+ * decides what was stored. These fields only explain the returned result. */
+export interface BidBook {
+	operation: string;
+	bidder: string;
+	amount: string;
+	highBid: string;
+	winner: string;
+	closesAt: string;
+	closing: readonly [slot: string, enabled: string];
+}
+export interface FieldVariant {
+	waves?: Wave[];
+	showClosing?: boolean;
+	showStorageBudget?: boolean;
+	observeUntilMs?: number;
+}
 export interface DatabaseScenario {
 	id: string; number: string; name: string; client: string; storeName: string; engine?: 'mysql' | 'postgresql';
 	description: string; promise: string;
+	roles?: Readonly<Record<string, string>>;
+	bids?: BidBook;
+	sampleMs?: number;
+	variants?: Readonly<Record<string, FieldVariant>>;
+	progressVersion?: number;
 	fields: Fields; request: Fields; idField: string;
 	group?: string; order?: Order<Row>[]; orderedSlot?: string;
 	slots: Slot[]; operations: Record<string, OperationDef>; waves: Wave[];
@@ -98,6 +127,15 @@ export function validate(def: DatabaseScenario) {
 		return t;
 	};
 	type(def.fields, def.idField);
+	if (def.bids) {
+		const b = def.bids;
+		if (def.operations[b.operation]?.kind !== 'write') throw new Error('Expected an offer write');
+		compatible(type(def.request, b.bidder), type(def.fields, b.winner));
+		compatible(type(def.request, b.amount), 'number');
+		compatible(type(def.fields, b.highBid), 'number');
+		compatible(type(def.fields, b.closesAt), 'number');
+		if (!slot(b.closing[0]).options.some(([key]) => key === b.closing[1])) throw new Error('Unknown closing option');
+	}
 	for (const group of options(def.group ?? def.idField)) type(def.fields, group);
 	for (const item of def.order ?? []) type(def.fields, item.field);
 	if (def.orderedSlot) slot(def.orderedSlot);

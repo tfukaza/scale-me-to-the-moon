@@ -1,8 +1,62 @@
 import type { ReplayScale } from '../../game/pace';
+import { kitFrame } from './grid-cargo';
 import type { LocalPasses } from './local-passes';
+import type { ProgramReplay } from './roof-program';
 import type { Mark } from './types';
 
 interface Visit { mark: Mark; until: number }
+interface Transfer { start: number; end: number; frame: number; seated?: boolean }
+
+/** The gallery is the boundary of the whole program. Intake, Filter,
+ * Call and Reply can each use the CPU without a new external delivery. */
+export function programGallery(program: ProgramReplay, pad: number, marks: readonly Mark[]) {
+	const host = program.hosts.find(h => h.pad === pad);
+	if (!host) return;
+	const inputs: Transfer[] = [], outputs: Transfer[] = [];
+	const brakes = new Map<number, Mark>();
+	const waiting = new Map<Mark, number>();
+	for (const m of marks) {
+		if (m.pad === pad && m.op === 'wait' && m.from !== undefined && m.until !== undefined)
+			brakes.set(m.until, m);
+	}
+	for (const trace of host.traces) {
+		const first = trace.steps[0], last = trace.steps.at(-1);
+		if (!first || !last) continue;
+		const send = trace.steps.find(step => step.call)?.call;
+		const response = trace.steps.findLast(step => step.call)?.call;
+		const terminal = program.grid[last.index]?.kind;
+		const delivers = !trace.stop && (terminal === 'reply' || terminal === 'empty');
+		if (!first.returnOnly) {
+			const frame = kitFrame(trace.initial, false, program.options?.broker, trace.stamp);
+			const wait = brakes.get(first.start);
+			if (wait) waiting.set(wait, frame);
+			const end = send?.depart ?? (delivers ? last.arrive : last.end);
+			inputs.push({ start: first.start, end, frame, seated: !!wait });
+		}
+		if (delivers) {
+			const receipt = trace.initial !== undefined && trace.value !== undefined && response?.found !== false;
+			outputs.push({ start: response?.liftAt ?? last.arrive, end: last.end, frame: kitFrame(trace.value, receipt, program.options?.broker, trace.stamp) });
+		}
+	}
+	// The inlet and outlet are independent. A following admission can
+	// close the first window early while its owner is still processing.
+	inputs.sort((a, b) => a.start - b.start);
+	outputs.sort((a, b) => a.end - b.end);
+	for (let i = 1; i < inputs.length; i++) inputs[i - 1].end = Math.min(inputs[i - 1].end, inputs[i].start);
+	for (let i = 1; i < outputs.length; i++) outputs[i].start = Math.max(outputs[i].start, outputs[i - 1].end);
+	return { inputs, outputs, waiting };
+}
+
+function passing(strokes: readonly Transfer[], now: number) {
+	let lo = 0, hi = strokes.length;
+	while (lo < hi) {
+		const mid = (lo + hi) >>> 1;
+		if (strokes[mid].end <= now) lo = mid + 1;
+		else hi = mid;
+	}
+	const stroke = strokes[lo];
+	return stroke && stroke.start <= now ? stroke : undefined;
+}
 
 /** Motion on the two sides of one local CPU. Zero is the working head and
  * one is the sill. A negative value means the parcel is inside the casing. */
@@ -11,6 +65,7 @@ export class LocalFlow {
 	outlet = -1;
 	key = 0;
 	version = 1;
+	kitPart?: number;
 	read = false;
 	loaded = false;
 	hold = 0;
@@ -23,8 +78,11 @@ export class LocalFlow {
 	inside = false;
 	press = -1;
 	film = false;
+	inFrame?: number;
+	outFrame?: number;
 
-	constructor(private readonly pace: ReplayScale, private readonly passes: LocalPasses) {}
+	constructor(private readonly pace: ReplayScale, private readonly passes: LocalPasses,
+		readonly gallery?: ReturnType<typeof programGallery>) {}
 
 	private approach(wait: Mark, time: number, since: number, ramp: number) {
 		// Returning work already travelled to the brake in the previous
@@ -43,6 +101,7 @@ export class LocalFlow {
 		this.inside = false;
 		this.key = 0;
 		this.version = 1;
+		this.kitPart = undefined;
 		this.read = this.loaded = false;
 		this.hold = this.brake = 0;
 		const time = this.pace.screenAt(now);
@@ -58,8 +117,25 @@ export class LocalFlow {
 				this.raise = this.approach(under, time, arrival, Math.min(lift, release - arrival));
 			}
 			// Retract the gate just before pickup. A host failure never opens it.
-			this.brake = queued.hostVisit?.start === queued.until && ramp > 0
+			this.brake = (queued.hostVisit?.start === queued.until || this.gallery?.waiting.has(queued)) && ramp > 0
 				? Math.min(this.hold, (release - time) / Math.min(100, ramp)) : this.hold;
+		}
+		if (this.gallery) {
+			const entering = passing(this.gallery.inputs, now);
+			const leaving = passing(this.gallery.outputs, now);
+			this.inFrame = entering?.frame;
+			this.outFrame = leaving?.frame;
+			if (entering) {
+				const start = this.pace.screenAt(entering.start), end = this.pace.screenAt(entering.end);
+				this.inlet = (entering.seated ? 0.75 : 1) * (end - time) / (end - start);
+				if (entering.seated && queued && queued.at <= entering.start)
+					this.departing = Math.max(0, Math.min(1, (this.inlet - 0.33) * 4));
+			}
+			if (leaving) {
+				const start = this.pace.screenAt(leaving.start), end = this.pace.screenAt(leaving.end);
+				this.outlet = (time - start) / (end - start);
+			}
+			return;
 		}
 		if (!stroke) return;
 		const m = stroke.mark;
@@ -71,6 +147,7 @@ export class LocalFlow {
 		if (end <= start || time < start || time >= end) return;
 		this.key = Math.abs(m.stockKey ?? m.key);
 		this.version = m.version ?? 1;
+		this.kitPart = m.kitPart;
 		this.read = visit ? visit.action === 'read' : m.op === 'read' || m.waitingFor === 'read';
 		// A forwarded lookup still needs its row from storage. Only a
 		// completed local lookup or a known revision can fill that pallet.

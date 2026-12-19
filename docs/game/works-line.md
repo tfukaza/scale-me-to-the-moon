@@ -6,7 +6,7 @@ These are isolated physical adaptations of the existing chapter scripts. The scr
 
 - **Simulation** keeps the existing Engine and its ordered events. BrokerQueue, WorkDispatcher and WorkerSlots already handle contested pickups, group exclusion, retry limits, queue sharing and non-preemption. ConfirmationJoin and Continuations handle barriers and restart. FeedProjection, Reservations and the shared cache functions already support ranked lists, serialized reads and stale author copies. uploadService owns byte staging, worker slots, status records and requests. No second time source or special station.
 - **Application** fits socket positions to those resources. A timed offer can start work, release a continuation, record facts, publish a file, deliver credit, or populate a reader's list. Marks come from the operation that ran. Independent fan-out filters can leave holes or overlap. The upload line reads measured jobs directly. No legacy campaign score or solution key enters the application.
-- **Cards** supply data, faults, sockets and targets. Test fixtures alone contain example passing positions. Retain workflow changes across the three separate fulfillment desks as in the original scripts. Give the other chapters stable controls. Pin positions have meaning independently of localized names.
+- **Cards** supply data, faults, sockets and targets. Keep example passing positions in playtest notes, separate from grading. Retain workflow changes across the three separate fulfillment desks as in the original scripts. Give the other chapters stable controls. Pin positions have meaning independently of localized names.
 
 ## Script and transfer checks
 
@@ -25,7 +25,7 @@ Use synthetic, deterministic batches and simulated milliseconds. These are teach
 
 ## Measured transfer
 
-All 18 starters failed and the corresponding examples passed on seeds 7143 and 4919. The schedules are fixed, so there is no intentional seed variation. The [line tests](../../app/src/lib/pallet/works/__tests__/line.test.ts) also replace the labels, change only grading thresholds and check event order and pad references. A local sweep of legal socket positions found at least one passing and failing combination per goal, before the more detailed fan-out animation was added.
+All 18 starters failed and the corresponding examples passed on seeds 7143 and 4919. The schedules are fixed, so there is no intentional seed variation. The line tests also replace the labels, change only grading thresholds and check event order and pad references. A local sweep of legal socket positions found at least one passing and failing combination per goal, before the more detailed fan-out animation was added.
 
 | Comparison | Observed result |
 | --- | --- |

@@ -6,7 +6,7 @@ import { messageHopMs as hop } from '../../game/traffic';
 import { fit, type Port } from './fitting';
 import { reviewIndexed } from './indexed-evidence';
 import { Trial, type Goal } from './records-core';
-import type { Mark, OrderCard } from './types';
+import type { Application, Mark, OrderCard } from './types';
 
 export type Blueprint = { id: number; maker: number; cone: number; revision: number; date: number };
 type Stamp = 'maker' | 'cone';
@@ -34,7 +34,7 @@ const part = (r: Blueprint, via: 'primary' | 'secondary' | 'cache' = 'primary') 
 
 /** Each request asks for the snapshot at storage admission. Page candidates
  * come from the actual row index. The separate packing list only grades delivery. */
-export function runIndexed(card: IndexedCard, pins: readonly number[], seed: number) {
+export function runIndexed(card: Application<IndexedCard>, pins: readonly number[], seed: number) {
 	const p = fit<IndexPlan>(
 		{ index: 'none', buckets: 1, unit: 2, shelf: false, purge: false },
 		card.sockets,

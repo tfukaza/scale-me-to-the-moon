@@ -104,7 +104,7 @@ const scale: Model = (s, board) => {
 };
 const access: Model = s => {
 	const scenario = accessScenarios.find(item => item.id === s.scenario)!;
-	const sim = new AccessSession(scenario);
+	const sim = new AccessSession(scenario, scenario.defaults, Number(s.workloadSeed ?? 7143));
 	for (const key of ['read','write'] as const) {
 		const rule = scenario[key === 'read' ? 'readOptions' : 'writeOptions'].find(rule => accessRuleLabels[rule] === s[key]);
 		if (rule) sim.changePolicy({ [key]: rule });
@@ -116,14 +116,14 @@ const access: Model = s => {
 		events: () => monitor.read(sim.snapshot().monitor), advanceTo: byInterval(1000, () => sim.tick()), metrics() {
 		const snap = sim.snapshot();
 		return { 'Correct requests': snap.correct, 'Unauthorized writes': snap.unwantedWrites, 'Protected releases': snap.releases,
-			...Object.fromEntries(snap.market?.rows.map(row => [row.label, row.correct]) ?? []) };
-	}, visuals: () => sim.snapshot().market?.profiles.map(profile => ({ label: profile.label,
+			...Object.fromEntries(snap.breakdown?.rows.map(row => [row.label, row.correct]) ?? []) };
+	}, visuals: () => sim.snapshot().breakdown?.profiles.map(profile => ({ label: profile.label,
 			detail: profile.latest ? profile.correct + '/' + profile.offered + ' correct · ' + profile.latest.resourceLabel + ' · ' + profile.latest.decision : 'Awaiting first request',
 			status: profile.latest ? profile.latest.correct ? 'good' : 'missed' : 'waiting' })) ?? [],
 		evidence: () => {
-			const { market, traces } = sim.snapshot();
-			if (market) return [{ title: 'Market permissions', columns: ['Promise', 'Correct', 'Offered'],
-				rows: market.rows.map(row => [row.label, String(row.correct), String(row.offered)]) }];
+			const { breakdown, traces } = sim.snapshot();
+			if (breakdown) return [{ title: breakdown.title, columns: ['Promise', 'Correct', 'Offered'],
+				rows: breakdown.rows.map(row => [row.label, String(row.correct), String(row.offered)]) }];
 			const failed = traces.find(trace => !trace.correct);
 			return [{
 				title: 'Permission decisions',

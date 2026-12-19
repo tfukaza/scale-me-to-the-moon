@@ -39,6 +39,9 @@ export interface Layout {
 	delivery?: DeliveryPolicy;
 }
 export interface Item {
+	code?: string;
+	kitPart?: number;
+	cargo?: string;
 	key: number;
 	version: number;
 	expires?: number;

@@ -50,7 +50,7 @@ const sockets = [
 		['Evict', true],
 	),
 ];
-const pads = deck(['client', 'Crews'], ['app', 'Node.js'], ['store', 'PostgreSQL'], ['cache', 'Redis']);
+const pads = deck(['client', 'Crews'], ['app', 'Node.js', 'nodejs'], ['store', 'PostgreSQL', 'postgresql'], ['cache', 'Redis', 'redis']);
 const initial: Blueprint[] = Array.from({ length: 800 }, (_, id) => ({
 	id,
 	maker: id % 10,

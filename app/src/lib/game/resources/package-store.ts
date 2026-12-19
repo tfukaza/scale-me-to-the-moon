@@ -42,8 +42,12 @@ export class PackageStore {
 	}
 }
 /** A merge consumes each identity just once. Pick the newest revision before applying a limit. */
+export function newestDistinct(ids: readonly number[], limit: number) {
+	return [...new Set(ids)].sort((a, b) => b - a).slice(0, limit);
+}
+
 export function combine(ids: readonly number[], key: Keying, slots: ReadonlyMap<number, number>, limit: number) {
-	if (key === 'revision') return [...new Set(ids)].sort((a, b) => b - a).slice(0, limit);
+	if (key === 'revision') return newestDistinct(ids, limit);
 	const latest = new Map<number, number>();
 	for (const id of ids) {
 		const slot = slots.get(id);

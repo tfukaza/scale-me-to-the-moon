@@ -14,11 +14,12 @@ export const platform: ModuleCard = {
 	cargo: 'order',
 	promise: '6 rush · 2 in outages · 80 ms each',
 	brief:
-		'Rent up to 3 CPUs. Filter two blueprint searches and assemble four packages at once. Then A and B go offline in turn for one package each. Allow 80 ms per order. Each job takes 32 ms plus 16 ms round trip.',
+		'Rent up to 3 CPUs. Filter two blueprint searches and assemble four packages at once. Then each Node.js platform goes offline in turn for one package. Allow 80 ms per order. Each job takes 32 ms plus 16 ms round trip.',
 	lesson:
-		'Two Assemblers on A shared the burst but stopped together. Splitting them kept one available. The Filter could stay on one host because no searches arrived during maintenance.',
+		'Two Assemblers on Node.js shared the burst but stopped together. Splitting them kept one available. The Filter could stay on one platform because no searches arrived during maintenance.',
 	pads: platforms,
 	sockets,
+	controls: sockets.map(s => ({ kind: 'switch', label: s.title, settings: s.options })),
 	start: [1, 0, 2, 2, 1, 0, 0, 0, 0, 0, 0, 0],
 	service: 32,
 	limit: 80,
@@ -67,16 +68,16 @@ export const platform: ModuleCard = {
 		['lease', 'CPUs', 3, true],
 	],
 };
-// The same stamp that was searched during the burst now comes back while B is off.
+// The same stamp that was searched during the burst now comes back while Node.js 2 is off.
 export const lateSearch: ModuleCard = {
 	...platform,
 	goal: 2,
 	title: 'The late search',
 	reviewAt: 620,
 	brief:
-		'Same rush, 3 CPUs and 80 ms per order. While A is down, a crew asks for package 2. While B is down, a crew now searches for cone X. Each CPU takes 32 ms plus a 16 ms round trip.',
+		'Same rush, 3 CPUs and 80 ms per order. While Node.js is down, a crew asks for package 2. While Node.js 2 is down, a crew now searches for cone X. Each CPU takes 32 ms plus a 16 ms round trip.',
 	lesson:
-		'Only B needed to assemble during maintenance. A could run the search. The first rush still needed two Assemblers working in parallel. Both can live on B or one can live on each host.',
+		'Only Node.js 2 needed to assemble during maintenance. Node.js could run the search. The first rush still needed two Assemblers working in parallel. Both can live on Node.js 2 or one can live on each platform.',
 	start: [1, 2, 2, 0, 1, 2, 0, 0, 0, 0, 0, 0],
 	visits: [...platform.visits.slice(0, -1), { ...platform.visits[0], at: 620 }],
 };
@@ -88,7 +89,7 @@ export const matchAndAssemble: ModuleCard = {
 	title: 'Match and assemble',
 	promise: 'Assemble matches · 112 ms each',
 	brief:
-		'Crews want parts for every matching blueprint. Two searches arrive with three package orders. A goes offline during one more package order, B during a search. Rent up to 3 CPUs. Allow 32 ms per stage and 16 ms per round trip.',
+		'Crews want parts for every matching blueprint. Two searches arrive with three package orders. Node.js goes offline during one more package order, Node.js 2 during a search. Rent up to 3 CPUs. Allow 32 ms per stage and 16 ms per round trip.',
 	lesson:
 		'The Filter passed matching blueprints to the Assembler. Sharing that CPU with direct orders would delay the second search. The other host could serve all three direct orders in 112 ms.',
 	start: [0, 2, 1, 2, 2, 0, 0, 0, 0, 0, 0, 0],

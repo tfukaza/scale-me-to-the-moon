@@ -276,10 +276,10 @@
 						{/each}
 					{/if}
 					<WorkloadVisuals items={visuals} paused={!running} />
-					{#if snap.done && design.stage === 'receipt' && snap.jobs.some(job => job.id === 3 && job.status === 'dead')}
+					{#if snap.repairableJobId !== undefined}
 						<button onclick={() => {
 							if (!trial.repairMalformed()) return;
-							selectedId = 3;
+							selectedId = snap.repairableJobId;
 							snap = trial.snapshot();
 							running = true;
 						}}>Repair and redrive malformed job</button>

@@ -4,7 +4,7 @@
 
 Each line compares the starter to **one** successful build on the same workload. Bold measurements show where the starter broke a promise. A change in a second measurement can explain what it cost to fix the first one. The numbers come from the simulation. They measure fictional workloads, not real service performance or player learning. Each link opens a fresh practice board.
 
-The [browser check](../../tools/art/lunar/verify-works.mjs) opened every goal and applied the example parts through the machine controls at both screen sizes. The table uses its desktop measurements at seed 7143. Smaller numbers are desirable for ceilings (≤), larger numbers for minimums (≥). Values are rounded to two decimal places after grading.
+The browser check opened every goal and applied the example parts through the machine controls at both screen sizes. The table uses its desktop measurements at seed 7143. Smaller numbers are desirable for ceilings (≤), larger numbers for minimums (≥). Values are rounded to two decimal places after grading.
 
 ## New Grad
 

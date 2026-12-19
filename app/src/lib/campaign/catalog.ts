@@ -142,20 +142,30 @@ for (const scenario of accessScenarios) {
 		[goal('Correct requests',scenario.requests.length)],{scenario:scenario.id}),
 		observations: market ? ['Guest reads correct','Owner edits correct','Wrong-listing edits blocked','Unauthorized writes'] : undefined});
 }
-const fixedRules: Record<string,Settings> = {
-	'auction-night':{check:'commit',queue:'perKey',closing:'on'}, 'last-seat':{check:'commit',owner:'holdId',expiry:'on'},
-	'checkout-retries':{identity:'purchaseId',match:'amount'}, 'chat-catch-up':{cursor:'2',group:'channel',ordered:'on'},
+interface FieldProfile {
+	rules: Settings;
+	receiver?: Experiment['receiver'];
+	waveBySlot?: Partial<Record<string, number>>;
+}
+const fieldProfiles: Record<string, FieldProfile> = {
+	'auction-night': { rules: {check:'commit',queue:'perKey',closing:'on'} },
+	'last-seat': { rules: {check:'commit',owner:'holdId',expiry:'on'}, receiver: 'mysql', waveBySlot: { owner: 0 } },
+	'checkout-retries': { rules: {identity:'purchaseId',match:'amount'} },
+	'chat-catch-up': { rules: {cursor:'2',group:'channel',ordered:'on'} },
 };
 const fieldTopics: Record<string,string> = { check:'Atomic conditional writes', queue:'Per-auction serialization', closing:'Closing-time checks',
 	owner:'Reservation identity',expiry:'Hold expiration',identity:'Payment idempotency keys',match:'Conflicting payment retries',
 	cursor:'Composite pagination cursors',group:'Channel partition keys',ordered:'Ordered history index' };
 for (const definition of databaseScenarios) {
+	const profile = fieldProfiles[definition.id];
 	for (const slot of definition.slots) {
 		if (definition.id === 'last-seat' && slot.id === 'check') continue;
-		const config: Settings = {...fixedRules[definition.id],scenario:definition.id,wave:String(slot.unlock ?? 0)};
+		const unlock = slot.unlock ?? 0;
+		const wave = profile?.waveBySlot?.[slot.id] ?? unlock;
+		const config: Settings = {...profile?.rules,scenario:definition.id,wave:String(wave)};
 		const tier = definition.id === 'auction-night' || definition.id === 'chat-catch-up' ? 'Junior' : definition.id === 'checkout-retries' ? 'Senior' : 'New Grad';
 		for (const later of definition.slots) {
-			if ((later.unlock ?? 0) > Number(config.wave)) config[later.id] = later.options[0][0];
+			if ((later.unlock ?? 0) > unlock) config[later.id] = later.options[0][0];
 		}
 		const label = fieldTopics[slot.id];
 		const controls = [dial(slot.id,slot.label,slot.options.map(option => option[1]),definition.promise)];
@@ -167,7 +177,7 @@ for (const definition of databaseScenarios) {
 		recipes.push({...exercise(tier,'field',[definition.storeName, stackNames[definition.engine ?? 'postgresql']],definition.id === 'last-seat' && slot.id === 'expiry' ? 6 : 15)(definition.id+'-'+slot.id,label,
 			auction && slot.id === 'closing' ? 'This auction uses the time storage makes its decision. Decline the bid that enters before the bell and reaches storage after it.' : definition.waves[slot.unlock ?? 0].objective,
 			controls,[goal('Customer promises met',1)],config),
-			interval: auction ? 50 : undefined,
+			receiver: profile?.receiver, interval: auction ? 50 : undefined,
 			observations: auction ? ['Wrong replies','Late replies','Record errors','Bid checks at storage','Bid reply p95 (ms)'] : undefined});
 	}
 }
@@ -184,9 +194,9 @@ facility('Staff','network',['DNS','Public fiber'],7,'resolver-ttl','DNS resolver
 	dial('ttl','DNS lifetime (s)',['8','4','2'],'Resolvers retain a previously leased address until expiry.'),goal('Successful connections',295),[event(1,'cut')]);
 facility('Staff','network',['DNS','Public fiber'],1,'weighted-dns','Weighted DNS','Assign at least half of the first 60 connections to the second IP.',
 	dial('weight','Second IP weight',['0','1','3'],'A new lookup selects an address in proportion to its weight.'),goal('Connections assigned to second IP',30));
-facility('Junior','city',['Chat','Durable fan-out'],15,'chat-reconnect','Chat catch-up after reconnection','Deliver at least one message missed during a public link interruption.',
-	dial('chat','Client recovery',['Wait for traffic','Resubscribe'],'Subscriptions track the last delivery the client saw.'),goal('Recovered chat messages',1),
-	[event(0,'subscribe'),event(8,'cut'),event(9,'reconnect'),event(9,'message'),event(13,'resume-chat')]);
+recipes.push({...exercise('Junior','city',['Chat','Durable fan-out'],15)('chat-reconnect','Chat catch-up after reconnection','Deliver at least one message missed during a public link interruption.',
+	[dial('chat','Client recovery',['Wait for traffic','Resubscribe'],'Subscriptions track the last delivery the client saw.')],[goal('Recovered chat messages',1)],undefined,
+	[event(0,'subscribe'),event(8,'cut'),event(9,'reconnect'),event(9,'message'),event(13,'resume-chat')]), receiver: 'app'});
 facility('Junior','city',['Geospatial search','Location index'],12,'location-index','Nearby-driver index','Publish new positions after the index link drops. Expose an updated position by close.',
 	dial('index','Index feed',['Leave offline','Reconnect index'],'The location index consumes position updates independently of the writer.'),goal('Indexed location version',2),
 	[event(0,'lose-index'),event(4,'location'),event(6,'restore-index')]);
@@ -313,7 +323,7 @@ recipes.push(
 		[goal('Health reports received',4)],{},[event(0,'cut'),event(4,'repair')]),
 	{...ordered('late-audit','Late-joining audit reader','An audit reader joins at second twelve. Give both the reporting reader and auditor the complete 32-event history.',
 		[dial('storage','Broker storage',['Shared queue','8 seconds','20 seconds'],'A queue distributes work, while a retained log lets a new reader start from an earlier offset.')],
-		[goal('Customer promises met',1)],{stage:'audit'}), tier: 'Junior'},
+		[goal('Customer promises met',1)],{stage:'audit'}), tier: 'Junior', receiver: 'log'},
 );
 const partitions = exercise('Senior','partitioning',['Apache Kafka','Partition keys'],16);
 recipes.push(

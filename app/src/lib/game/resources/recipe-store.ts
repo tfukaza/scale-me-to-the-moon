@@ -93,6 +93,23 @@ export class RecipeStore<K extends string> {
 		return { product, keys: [...keys], strokes };
 	}
 
+	/** Tags in this physical record, including its embedded children.
+	 * A prepared value is read whole even when its source plan uses keys. */
+	references(key: number) {
+		const row = this.rows.get(key);
+		if (!row) throw new RangeError('Missing ingredient');
+		const targets = new Set<number>();
+		const visit = (field: Field<K>) => {
+			if ('key' in field) targets.add(field.key);
+			else if (!field.built && field.fields) {
+				visit(field.fields[0]);
+				visit(field.fields[1]);
+			}
+		};
+		visit(row);
+		return [...targets];
+	}
+
 	/** Stage one atomic edit. A copied child replaces its enclosing value.
 	 * A tag protects a plan from rewrites. A finished product still
 	 * depends on the resolved value behind the tag. */

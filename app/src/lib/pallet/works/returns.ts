@@ -1,5 +1,5 @@
 import { frames as pieces, ghosts } from './parts.json';
-import { stampPart } from './loose-part';
+import { stampPiece } from './loose-part';
 import type { Joint } from '../../game/packet-mark';
 import { coupled, tags, bands } from './joints.json';
 import { stamp } from '../cargo';
@@ -9,23 +9,7 @@ import { frames, sockets } from './returns.json';
 export const returnArt = '/machines/pallet-return.png';
 const skin = { primary: 1, secondary: 2, cache: 3, missing: 4 };
 
-/** A replacement receiving deck on the same four crane posts. Records rise
- * out of their sockets after delivery. A red stop leaves a missing key open.
- * Every bay remains readable at the exact reply instant and after the lift. */
-export function receive(
-	c: CanvasRenderingContext2D,
-	sheet: HTMLImageElement,
-	x: number,
-	y: number,
-	card: Mark | undefined,
-	elapsed: number,
-	still: boolean,
-) {
-	const phase = still ? 5 : Math.min(5, Math.floor(elapsed * 10));
-	receiptRack(c, sheet, x, y - 137, card, phase);
-}
-
-/** The same ten wells fit the fixed crane and the lift on the moving client. */
+/** A red stop leaves a missing key open on the ten-well lifting bed. */
 export function receiptRack(
 	c: CanvasRenderingContext2D,
 	sheet: HTMLImageElement,
@@ -69,14 +53,14 @@ export function cargoDeck(
 	c: CanvasRenderingContext2D,
 	sheet: HTMLImageElement,
 	parts: HTMLImageElement,
+	cargo: HTMLImageElement,
 	joints: HTMLImageElement,
 	x: number,
-	y: number,
+	top: number,
 	m: Mark | undefined,
 	assembly: boolean,
 	phase: number,
 ) {
-	const top = y - 137;
 	stamp(c, sheet, x, top, frames[0][0]);
 	if (assembly) {
 		const outputs = m?.assemblies;
@@ -100,7 +84,7 @@ export function cargoDeck(
 		if (m?.order) {
 			const well = m.order.wells[i];
 			if (!well) break;
-			if (well.actual) stampPart(c, parts, x + dx, top + dy, well.actual.part, 5, well.actual.revision);
+			if (well.actual) stampPiece(c, parts, cargo, x + dx, top + dy, well.actual, 5);
 			else stamp(c, sheet, x + dx, top + dy, frames[4][5]);
 			continue;
 		}

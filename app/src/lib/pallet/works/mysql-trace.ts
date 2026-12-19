@@ -1,7 +1,7 @@
 import type { ReplayScale } from '../../game/pace';
 import type { Mark } from './types';
 
-interface Claim {
+export interface Claim {
 	readonly stock: NonNullable<Mark['stock']>;
 	readonly buyer: number;
 	readonly start: number;
@@ -14,6 +14,8 @@ class Window {
 	readonly visits: Claim[] = [];
 	held?: Claim;
 	leaving?: Claim;
+	replaced?: Claim;
+	exchange = 1;
 	sold = false;
 	soldAt = Infinity;
 	departure = 0;
@@ -22,7 +24,8 @@ class Window {
 	stroke = 0;
 
 	seek(now: number, screen: number, pace: ReplayScale) {
-		this.held = this.leaving = undefined;
+		this.held = this.leaving = this.replaced = undefined;
+		this.exchange = 1;
 		this.sold = false;
 		this.soldAt = Infinity;
 		this.departure = this.recoil = this.active.length = this.stroke = 0;
@@ -41,7 +44,14 @@ class Window {
 			} else {
 				this.sold = stock.sold;
 				if (stock.sold) this.soldAt = end;
-				if (!stock.sold) this.held = visit;
+				if (!stock.sold) {
+					// A committed replacement shares the lift with the prior
+					// carton. Clear the old seat before raising the new one.
+					const age = screen - end;
+					this.replaced = this.held && this.held.stock.expiry > commit && age < 340 ? this.held : undefined;
+					this.exchange = this.replaced ? age / 340 : 1;
+					this.held = visit;
+				}
 				this.stroke = Math.max(this.stroke, 1 - (screen - end) / 300);
 			}
 		}
@@ -52,6 +62,7 @@ class Window {
 			this.departure = Math.min(1, (screen - released) / 320);
 			if (this.departure < 1) this.leaving = this.held;
 			this.held = undefined;
+			this.replaced = undefined;
 		}
 	}
 }

@@ -1,3 +1,4 @@
+import { drawDeskPlatform, serviceArt, serviceCell, crateStrip } from './desk-platform';
 import { padFilm, padSteps } from './yard-atlas';
 import { decodeArt } from './floor-renderer';
 import { liftSheet } from './floor-sprite';
@@ -11,6 +12,8 @@ import { cableSheet, jacketSheet } from './ethernet-jack';
 import { deckRepeatSheet, deckShadowSheet, deckTileSheet } from './deck-sprites';
 import { handoffSheet, handoffStamp } from './floor-handoff';
 import { footprintRadius, machineRadius } from './topology';
+import { drawDeskVault, vaultArt, vaultCell, vaultFrames, type DeskVault } from './desk-postgres';
+import { drawQueueRegister } from '../pallet/vault';
 
 function surface(width: number, height: number) {
 	const canvas = document.createElement('canvas');
@@ -59,12 +62,12 @@ export function materialFace(tex: Texture, pts: readonly Point[], uv: number[]) 
 export function floorAtlas(images: Map<string, HTMLImageElement>) {
 	const stamps = new Map<string, HTMLImageElement | HTMLCanvasElement>(images);
 	for (const key of images.keys()) if (key.includes('/motion/') || key.includes('/life/') || key.startsWith('/lunar/')) stamps.delete(key);
-	for (const key of [deckRepeatSheet, deckTileSheet, cableSheet, handoffSheet, liftSheet]) stamps.delete(key);
+	for (const key of [deckRepeatSheet, deckTileSheet, cableSheet, handoffSheet, liftSheet, vaultArt, ...serviceArt]) stamps.delete(key);
 	for (const style of dotStyles) {
-		stamps.set(style, crateStamp(images.get('/lunar/crate-strip.png')!, style));
+		stamps.set(style, crateStamp(images.get(crateStrip)!, style));
 		stamps.set('handoff' + style, handoffStamp(images.get(handoffSheet)!, style));
 	}
-	for (const radius of [machineRadius, footprintRadius('client')]) {
+	for (const radius of [machineRadius, footprintRadius('app'), footprintRadius('client')]) {
 		const stamp = mountingPlate(radius);
 		const outline = surface(stamp.canvas.width + 8, stamp.canvas.height + 8);
 		const ctx = outline.getContext('2d')!;
@@ -147,6 +150,43 @@ export function floorAtlas(images: Map<string, HTMLImageElement>) {
 	// Motion and lifecycle strips upload separately, on first use.
 	const animations = new Map<string, Texture[]>();
 	const sources: Texture[] = [];
+	// Crop the shared vault into GPU textures only as their poses occur.
+	// The full source is wider than this floor's general-purpose atlas.
+	const vaults = new Map<number, Texture>();
+	const shutters = new Map<number, Texture>();
+	const platforms = new Map<number, Texture>();
+	function platform(stroke = 0, alarm = false) {
+		const key = stroke * 2 + Number(alarm);
+		const existing = platforms.get(key);
+		if (existing) return existing;
+		const cell = surface(serviceCell.width, serviceCell.height);
+		drawDeskPlatform(cell.getContext('2d')!, images, serviceCell.x, serviceCell.y, stroke, alarm);
+		const rendered = texture(cell);
+		platforms.set(key, rendered);
+		sources.push(rendered);
+		return rendered;
+	}
+	function postgres(vault: DeskVault, stroke = 0, alarm = false) {
+		const key = ((vault.replica ? 0 : vault.tier) * 2 + Number(alarm)) * vaultFrames + stroke;
+		const existing = vaults.get(key);
+		if (existing) return existing;
+		const cell = surface(vaultCell.width, vaultCell.height);
+		drawDeskVault(cell.getContext('2d')!, images.get(vaultArt)!, vault, vaultCell.x, vaultCell.y, stroke, alarm, null);
+		const rendered = texture(cell);
+		vaults.set(key, rendered);
+		sources.push(rendered);
+		return rendered;
+	}
+	function postgresShutters(frame: number) {
+		const existing = shutters.get(frame);
+		if (existing) return existing;
+		const cell = surface(vaultCell.width, vaultCell.height);
+		drawQueueRegister(cell.getContext('2d')!, images.get(vaultArt)!, vaultCell.x, vaultCell.y, frame);
+		const rendered = texture(cell);
+		shutters.set(frame, rendered);
+		sources.push(rendered);
+		return rendered;
+	}
 	function animation(url: string, index: number) {
 		let poses = animations.get(url);
 		if (!poses) {
@@ -172,6 +212,9 @@ export function floorAtlas(images: Map<string, HTMLImageElement>) {
 	return {
 		prepare,
 		animation,
+		postgres,
+		postgresShutters,
+		platform,
 		wire,
 		handoff: (style: DotStyle, frame: number) => handoffs.get(style)![frame],
 		get: (key: string) => textures.get(key)!,

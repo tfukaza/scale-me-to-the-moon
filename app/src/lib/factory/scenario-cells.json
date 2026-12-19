@@ -37,5 +37,6 @@
 	"neo4j": [3, 4],
 	"mongodb": [4, 4],
 	"cassandra": [5, 4],
-	"dynamodb": [6, 4]
+	"dynamodb": [6, 4],
+	"parcel": [7, 4]
 }

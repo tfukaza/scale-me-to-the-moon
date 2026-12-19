@@ -2,6 +2,8 @@ import type { ReplayScale } from '../../game/pace';
 import type { Mark } from './types';
 
 interface Parcel {
+	readonly request: Mark['request'];
+	selected: boolean;
 	readonly key: number;
 	readonly loaded: boolean;
 	readonly arrival: number;
@@ -33,6 +35,9 @@ class ReturnLane {
 export class SenderTrace {
 	readonly places: (Parcel | undefined)[];
 	readonly spills: Parcel[] = [];
+	refused = 0;
+	occupied = 0;
+	following?: Mark['request'];
 	readonly landing?: ReturnLane;
 	readonly printer?: ReturnLane;
 	private readonly events: Parcel[] = [];
@@ -54,6 +59,8 @@ export class SenderTrace {
 			if (!m.adapter && m.bufferFull !== 'sender') continue;
 			const arrival = pace.screenAt(m.at);
 			this.events.push({
+				request: m.request,
+				selected: false,
 				key: m.key,
 				loaded: m.version !== undefined,
 				arrival,
@@ -71,14 +78,23 @@ export class SenderTrace {
 		if (screen < this.screen) this.first = 0;
 		this.screen = screen;
 		this.places.fill(undefined);
-		this.spills.length = 0;
+		this.spills.length = this.refused = this.occupied = 0;
 		while (this.first < this.events.length && this.events[this.first].end <= screen) this.first++;
 		for (let i = this.first; i < this.events.length; i++) {
 			const parcel = this.events[i];
 			if (parcel.arrival > screen) break;
 			if (parcel.end <= screen) continue;
-			if (parcel.slot >= 0) this.places[parcel.slot] = parcel;
-			else if (this.spills.length < 6) this.spills.push(parcel);
+			parcel.selected = !!parcel.request && parcel.request === this.following;
+			if (parcel.slot >= 0) {
+				this.places[parcel.slot] = parcel;
+				this.occupied++;
+			} else {
+				this.refused++;
+				// Keep the two sprung catches legible, including a selected
+				// rejection from anywhere in the wave. No extra send slots.
+				if (this.spills.length < 6) this.spills.push(parcel);
+				else if (parcel.selected) this.spills[this.spills.length - 1] = parcel;
+			}
 		}
 	}
 }

@@ -24,7 +24,8 @@ const shade = new MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 const mask = new MeshBasicMaterial({ colorWrite: false });
 
 // Alternate the shaft finish to separate the rollers on the shadow side.
-export const rollerSteel = (index) => index % 2 ? alloy : nickel;
+import { rollerSteel, rollerPitch } from './roller-bed.js';
+export { rollerSteel };
 
 export function atAxis(m, axisZ) {
 	const pt = (u, v, y) => (axisZ ? [v, u, y] : [u, v, y]);
@@ -63,7 +64,7 @@ function bed({ box, post, shaft, bar }, color) {
 	// Inboard transfer rollers and two equal hoist pockets. The carriage
 	// meets the load at 18, level with the joint and both nickel rails.
 	box(0, 0, 16.1, span, 26, 0.4, ink);
-	for (let i = -2; i <= 2; i++) shaft(i * 4.7, 0, 16.45, 1.55, 20.8, rollerSteel(i));
+	for (let i = -2; i <= 2; i++) shaft(i * rollerPitch, 0, 16.45, 1.55, 20.8, rollerSteel(i));
 	for (const side of [-1, 1]) {
 		box(0, side * 11.4, 16.5, span, 1.7, 1.5, ceramic);
 		box(0, side * 14.25, 16.1, span, 4, 3.1, iron);
@@ -235,24 +236,44 @@ function router({ box, post, bar }, phase, split, route, sweep) {
 
 // The Store head addresses an incoming row. A double-acting horizontal
 // shuttle lowers a single write shoe, then retracts for the outgoing call.
-function store({ box, shaft, post }, phase, split, route, sweep) {
-	const h = sweep === undefined ? [44, 42, 39, 36, 38, 41][phase] : 44 - 8 * sweep;
-	const indicator = sweep === undefined ? phase - 2 : Math.round(3 * sweep) - 1;
-	box(0, -21, 24, 43, 10, 10, cobalt);
+// A twin-post punch. The pale crosshead rides down the exposed rods,
+// leaving a clear view of the load through the open side of the yoke.
+function store({ box, shaft, post, bar }, phase, split, route, sweep) {
+	const stroke = sweep ?? [0, 0.19, 0.58, 1, 0.76, 0.34][phase];
+	const h = 51 - 15 * stroke;
+	const brass = 0xc28a4b;
+	box(0, -21, 24, 42, 10, 9, cobalt);
+	box(0, -21, 33, 42, 10, 1.5, iron);
 	for (const side of [-1, 1]) {
-		post(side * 13, -20, 34, 4, 15, steel);
-		post(side * 13, -20, 37, 5, 9, cobalt);
+		const x = side * 14;
+		post(x, -20, 34.5, 4.9, 3, brass);
+		post(x, -20, 37.5, 2.9, 19, nickel);
+		post(x, -20, 56.5, 4, 2, iron);
+		post(x, -20, h + 2, 4.6, 4, cobalt);
 	}
-	box(0, -20, 49, 39, 11, 4, iron);
+	box(0, -20, 58.5, 38, 10, 2.5, iron);
+	box(0, -20, 61, 36, 10, 1, steel);
+	box(0, -20, 62, 35, 9, 1, cobalt);
+	for (const u of [-14, 14]) post(u, -20, 63, 2.5, 1.5, nickel);
+	// The pressure gauge reads the actual descent, including a partial
+	// stroke. Its needle rides above the moving head on the fixed beam.
+	shaft(0, -19, 66, 8.4, 7.5, iron);
+	shaft(0, -15, 66, 7.5, 1.4, brass);
+	shaft(0, -14, 66, 6.3, 1, ceramic);
+	const angle = (stroke - 0.5) * Math.PI * 0.95;
+	bar([0, -13, 65], [Math.sin(angle) * 5, -13, 65 + Math.cos(angle) * 5.2], 1.08, ink);
+	shaft(0, -12, 65, 1.6, 1.5, vermilion);
 	split();
-	box(0, -10, 50, 19, 27, 6, cobalt);
-	box(0, -9, 56, 17, 25, 1, nickel);
-	box(0, -10, 57, 13, 19, 1, cobalt);
-	for (let i = 0; i < 3; i++) box(0, -16 + i * 4, 58, 10, 2, 1, i === indicator ? ice : ink);
-	post(0, 0, h + 5, 4.5, 50 - h - 4, steel);
-	box(0, -2, h, 16, 9, 1.6, h < 38 ? ice : nickel);
-	box(0, -2, h + 1.6, 16, 8, 4.1, cobalt);
-	for (const i of [-1, 1]) shaft(i * 5, 2.1, h + 3.8, 1.5, 1.8, steel);
+	box(0, -20, h + 3, 28, 9, 4, cobalt);
+	box(0, -9, h + 3.2, 17, 24, 3.8, cobalt);
+	box(0, -9, h + 7, 17, 24, 1.2, nickel);
+	box(0, -9, h + 8.2, 14, 22, 1, cobalt);
+	for (let i = 0; i < 3; i++)
+		box(0, -14 + i * 5, h + 9.2, 10, 2.7, 0.8, i < Math.round(3 * stroke) ? ice : ink);
+	post(0, 0, h + 1, 4.5, 2.2, brass);
+	box(0, -1, h, 16, 9, 1.5, stroke >= 0.9 ? ice : nickel);
+	box(0, -1, h + 1.5, 16, 9, 1.2, iron);
+	for (const side of [-1, 1]) shaft(side * 5, 3.4, h + 5, 1.5, 1.8, brass);
 }
 
 const actions = [filter, assemble, clone, router, store];

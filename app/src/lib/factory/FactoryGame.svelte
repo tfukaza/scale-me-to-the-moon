@@ -623,7 +623,12 @@
 			rate: active.lastRate,
 			throughput: active.lastThroughput,
 			service: serviceSnapshot(active.service),
-			audience: selectedNode?.kind === 'client' ? active.audienceRows : [],
+			// Both getters use public then author. Keep the cumulative counts
+			// and take only the role and promise from the rolling profiles.
+			audience: selectedNode?.kind === 'client' ? active.audienceRows.map((row, index) => {
+				const { label, promise } = liveCustomers.profiles[index];
+				return { ...row, label, promise };
+			}) : [],
 			p95: active.p95,
 			served: active.served,
 			deadlineRate: active.lastPublicDeadlineRate,
@@ -1722,11 +1727,14 @@
 								{/if}
 							{/snippet}
 							{#if inspectingMeasurement}
-								{@render currentMachineLoad()}
-								{#if metrics.cache}
-									<p>Hits {metrics.cache.hits} · Misses {metrics.cache.misses} · Expired {metrics.cache.expired} · Evicted {metrics.cache.evicted}</p>
+								{#if selectedNode.kind === 'client'}
+									<AudienceTable rows={metrics.audience} />
+								{:else}
+									{@render currentMachineLoad()}
+									{#if metrics.cache}
+										<p>Hits {metrics.cache.hits} · Misses {metrics.cache.misses} · Expired {metrics.cache.expired} · Evicted {metrics.cache.evicted}</p>
+									{/if}
 								{/if}
-								{#if selectedNode.kind === 'client'}<AudienceTable rows={metrics.audience} />{/if}
 							{:else}
 							{#if workshopCacheInspector}
 								<CacheLifetime value={selectedNode.cachePolicy?.ttl ?? defaultCachePolicy.ttl} change={changeCacheLifetime} teach="cache-ttl" disabled={guideActive && cachePhase !== 'tune'} options={guideActive ? [2, 4, 8] : undefined} />
@@ -2285,7 +2293,7 @@
 
 	.history-filter { display:flex; align-items:center; gap:8px; min-width:0; color:var(--lunar-muted); }
 	.history-filter select { min-height:34px; color:var(--lunar-light); font:14px var(--body); }
-	.history-filter select { padding-inline:7px; border:1px solid var(--lunar-edge); background:var(--lunar-raised); }
+	.history-filter select { padding-inline:7px var(--ui-select-arrow); border:1px solid var(--lunar-edge); background-color:var(--lunar-raised); }
 	.goal-handoff { display: grid; gap: 4px; margin-bottom: 12px; }
 	.goal-handoff strong { color: var(--lunar-mint); }
 	.forecast-scorecard :global(.scorecard) { margin-top:0; padding-top:0; border-top:0; }

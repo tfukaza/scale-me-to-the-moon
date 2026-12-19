@@ -35,6 +35,8 @@ The shared scheduler supplies the Pod identity and footprint. A job lights the c
 
 ## Uploads, retries and capacity
 
+The inference measurements below predate the token delivery change. [Flight computer](scripts/llm-serving.md#follow-a-reply) now times receipt at the crew. The [new replay](recordings/flight-stream.mp4) shows the first shift’s chat p95 falling from 2,103 to 765 ms.
+
 | Goal | What we tried | What passed |
 | --- | --- | --- |
 | Did my entry arrive? | Waiting for completion was late. The first byte was premature. Both gave 0/4. | Acknowledge after enqueue for 4/4. |

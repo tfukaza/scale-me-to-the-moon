@@ -31,4 +31,4 @@ The model transfers 2 MiB per active client per 250 ms tick. A whole-body receiv
 
 Fresh direct goal-two links were also opened at 390 px. Choosing a poster policy or upload body policy, closing the inspector, and reloading preserved that setting. [Restored Cloudflare policy](../../screenshots/junior-depth/edge-cdn/390/direct-reload.jpg) · [Restored Node.js policy](../../screenshots/junior-depth/upload-intake/390/direct-reload.jpg)
 
-The older upload acknowledgement setting is mapped to the corresponding receipt policy on saved boards. Focused tests exercise the printed-link regression, premature or late receipts, concurrent byte totals, and the disconnected upload. [Regression tests](../../../../app/src/lib/campaign/__tests__/depth-transfer.test.ts)
+The older upload acknowledgement setting is mapped to the corresponding receipt policy on saved boards. Focused tests exercise the printed-link regression, premature or late receipts, concurrent byte totals, and the disconnected upload. Regression tests

@@ -3,7 +3,7 @@ import { elapsedFrames } from '../ui/animation-frames';
 import { liftFrames, workFrames, machineColumn } from './machine-cycle';
 import { interpolatePolyline } from '../game/polyline';
 import { LinkMotion, paintLead } from './link-motion';
-import { YardLeads } from './yard-leads';
+import { YardLeads, fiberBase } from './yard-leads';
 import { curbSockets, slab } from './yard-slab';
 import { mastY, yardX, yardY } from './yard-atlas';
 import { cableSheet } from './ethernet-jack';
@@ -12,7 +12,8 @@ import { RadioLayer } from './radio-layer';
 import poses from './receiver.json';
 import { lifeUrl, paintLife } from './life';
 import { concreteSheet, curbRise, paintSheet, paintRows, paintCell, glyphs, glyphY, hatch } from './yard-paint';
-import { deckVariant, stampDeckTile } from './deck-sprites';
+import { deckTileSheet, deckVariant, stampDeckTile } from './deck-sprites';
+import { deskModem, modemArt } from './desk-modem';
 import {
 	area,
 	deck,
@@ -26,15 +27,20 @@ import {
 import type { InfrastructureFrame } from '../game/infrastructure/runtime';
 
 export const sceneWidth = 624,
-	sceneHeight = 410;
+	sceneHeight = 436;
+// Leave the full crane sweep above the landing. This is the same origin
+// for hit testing, radio masts, equipment, cables and the deck.
+const deckLeft = 278, deckTop = 80;
 export function screen(x: number, y: number) {
-	return { x: 264 + Math.round((x - y) * 24), y: 36 + Math.round((x + y) * 14) };
+	return { x: deckLeft + Math.round((x - y) * 24), y: deckTop + Math.round((x + y) * 14) };
 }
 export function tile(p: Cell) {
-	const x = (p.x - 264) / 48,
-		y = (p.y - 36) / 28;
+	const x = (p.x - deckLeft) / 48,
+		y = (p.y - deckTop) / 28;
 	return { x: Math.floor(y + x), y: Math.floor(y - x) };
 }
+export const landing = screen(fiberBase.x + fiberBase.width / 2, fiberBase.y + fiberBase.height / 2);
+export const queueSeat = screen(5.5, -3);
 export function beacon(h: HostPlan) {
 	const p = screen(h.x + 0.5, h.y + h.height - 0.5);
 	return { x: p.x - 16, y: p.y - 10 - curbRise };
@@ -44,11 +50,15 @@ const urls = {
 	cable: cableSheet,
 	paint: paintSheet,
 	receiver: '/machines/receiver.png',
-	deck: '/machines/deck-tiles.png',
+	deck: deckTileSheet,
+	modem: modemArt,
 	yard: '/machines/yard.png',
 };
 type Keys = keyof typeof urls;
-export type Sprites = Record<Keys, HTMLImageElement> & { films: Record<number, HTMLImageElement>[] };
+export type Sprites = Record<Keys, HTMLImageElement> & {
+	films: Record<number, HTMLImageElement>[];
+	fiber: ReturnType<typeof deskModem>;
+};
 export async function loadSprites(menu = false) {
 	const images = {} as Sprites;
 	await Promise.all(
@@ -60,12 +70,14 @@ export async function loadSprites(menu = false) {
 			images[k] = img;
 		}),
 	);
+	images.fiber = deskModem(images.modem);
 	images.films = [];
 	if (menu) return images;
 	images.films = await Promise.all(
-		['nodejs', 'ffmpeg', 'postgresql', 'otel', 'kube-service', 'rabbitmq', 'client', 'node-cloud'].map(
+		['nodejs', 'ffmpeg', 'postgresql', 'otel', 'kube-service', 'rabbitmq', undefined, 'node-cloud'].map(
 			async (model, row) => {
 				const films: Record<number, HTMLImageElement> = {};
+				if (!model) return films;
 				await Promise.all(
 					(row < 4 ? [24, 36, 48, 72] : [72]).map(async (size) => {
 						const img = new Image();
@@ -153,6 +165,10 @@ export function machine(ctx: Ctx, art: Sprites, row: number, p: Cell, size = 72,
 		);
 }
 const images = { nodejs: 0, ffmpeg: 1, postgresql: 2, otel: 3 };
+/** A fixture builds over 800 ms; the mast rises in its last 45%. A dish turns to its controller over 450 ms. */
+export const fixtureMs = 800;
+export const mastStart = 0.55;
+export const joinMs = 450;
 export function mast(ctx: Ctx, art: Sprites, p: Cell, now: number, still = false, progress = 1) {
 	const stage = Math.min(5, Math.floor(progress * 6));
 	ctx.drawImage(art.yard, stage * 64, mastY, 64, 64, p.x - 32, p.y - 48, 64, 64);
@@ -515,12 +531,12 @@ export class YardMotion {
 	join(id: string) {
 		const state = this.joins.get(id);
 		if (!state) return 0;
-		const p = Math.min(1, Math.max(0, (this.time - state.start) / 450));
+		const p = Math.min(1, Math.max(0, (this.time - state.start) / joinMs));
 		return state.joined ? p : 1 - p;
 	}
 	progress(key: string) {
 		const f = this.fixtures.get(key);
-		return f ? Math.min(1, ((f.edit ? this.time : this.now) - f.start) / 800) : 1;
+		return f ? Math.min(1, ((f.edit ? this.time : this.now) - f.start) / fixtureMs) : 1;
 	}
 	frame(id: number | string, sidecar = false) {
 		const f = this.fixtures.get(typeof id === 'number' ? (this.ids.get(id) ?? '') + (sidecar ? '+' : '') : id);
@@ -567,6 +583,8 @@ export function drawRegion(
 	motion.radio.begin(still ? undefined : now);
 	ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
 	ctx.imageSmoothingEnabled = false;
+	const region = frame.districts.find((d) => d.id === r.id);
+	art.fiber.drop(ctx, landing.x, landing.y, now, still || !region?.fiber, 0);
 	for (let x = 0; x < deck.width; x++)
 		for (let y = 0; y < deck.height; y++) {
 			const p = screen(x, y);
@@ -580,10 +598,7 @@ export function drawRegion(
 				p.y,
 			);
 		}
-	const region = frame.districts.find((d) => d.id === r.id);
-	const jack = screen(1, 4.5),
-		control = r.control && screen(r.control.x + 1.5, r.control.y + 1.5);
-	line(ctx, { x: 0, y: jack.y - 58 }, jack, region?.fiber ? mint : coral);
+	const control = r.control && screen(r.control.x + 1.5, r.control.y + 1.5);
 	const pulse = (now % 1500) / 1500;
 	const hosts = motion.hosts;
 	const roof = control && { x: control.x, y: control.y - 36 };
@@ -597,13 +612,16 @@ export function drawRegion(
 		ctx.fillStyle = queue ? amber : mint;
 		ctx.fillRect(Math.round(p.x) - 2, Math.round(p.y) - 2, 5, 5);
 	}
+	art.fiber.paint(ctx, landing.x, landing.y, now, still || !region?.fiber, 0);
+	ctx.fillStyle = region?.fiber ? mint : coral;
+	ctx.fillRect(landing.x - 3, landing.y + 13, 6, 3);
 	for (const h of hosts) {
 		const n = frame.nodes.find((n) => n.id === h.id);
 		if (n) stampPlatform(ctx, art, h, n, selected, motion.slabProgress(h.id));
 	}
 	curbSockets(ctx, art.yard, motion.links);
 	motion.paintExits(ctx, art);
-	const queue = screen(5.5, -3);
+	const queue = queueSeat;
 	if (region?.waiting !== undefined) {
 		machine(ctx, art, 5, queue);
 		for (let i = 0; i < Math.min(region.waiting, 10); i++)
@@ -632,12 +650,10 @@ export function drawRegion(
 			ctx.fillRect(p.x - 2, p.y + 2, 5, 2);
 		}
 	}
-	machine(ctx, art, 6, jack);
-
 	if (control && roof) {
 		machine(ctx, art, 4, control, 72, 0, motion.frame('mast'));
 		const t = motion.progress('mast');
-		if (t >= 0.55) mast(ctx, art, roof, now, still, (t - 0.55) / 0.45);
+		if (t >= mastStart) mast(ctx, art, roof, now, still, (t - mastStart) / (1 - mastStart));
 	}
 	for (const h of hosts) {
 		const n = frame.nodes.find((n) => n.id === h.id);

@@ -58,9 +58,7 @@ const domainTools: Partial<Record<Extract<Experiment['model'], string>, Tool>> =
 	loadBalancer: 'gateway',
 };
 export function owner(recipe: Experiment): Tool {
-	if (recipe.id === 'last-seat-owner' || recipe.id === 'last-seat-expiry') return 'mysql';
-	if (recipe.id === 'chat-reconnect') return 'app';
-	if (recipe.id === 'late-audit') return 'log';
+	if (recipe.receiver) return recipe.receiver;
 	return typeof recipe.model === 'string' ? (domainTools[recipe.model] ?? 'app') : 'app';
 }
 const controls = new Map<Tool, Map<string, Dial>>();
@@ -189,7 +187,6 @@ export const policiesFor = (tool: Tool, tier: Tier = 'Staff') =>
 
 export function receiverSettings(recipe: Experiment, receiver: Installed): Settings {
 	const settings = { ...recipe.configuration };
-	if (recipe.id === 'last-seat-owner') settings.wave = '0';
 	for (const dial of recipe.dials) settings[dial.key] = receiver.settings[policyKey(recipe, dial)] ?? dial.choices[0];
 	if (recipe.model === 'access' || recipe.model === 'field') {
 		const dials = policiesFor(receiver.tool);

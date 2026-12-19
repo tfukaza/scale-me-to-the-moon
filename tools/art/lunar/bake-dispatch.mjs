@@ -51,7 +51,7 @@ try {
 		const step = i >= 36 ? i - 36 : (i % 12) + 1;
 		const src = await stableFrame(page,
 			async (args) => (await import('/pallet-dispatch.js')).dispatchFrame(...args),
-			[name, step], name + ' ' + step, false);
+			[name, step], name + ' ' + step, name === 'celery');
 		PNG.bitblt(src, sheet, 0, 0, 160, 160, (i % 6) * 160, Math.floor(i / 6) * 160);
 		if (i >= 36) {
 			if (step) await stencil(page, src, step);

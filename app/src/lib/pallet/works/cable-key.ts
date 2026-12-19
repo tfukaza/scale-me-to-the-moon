@@ -1,5 +1,7 @@
 /** Physical contacts per tile. This only sets the packing of the artwork. */
 export const fiberPitchLimit = 6;
+// A two-tile panel has three contacts per wall and one uplink.
+export const fabricBranches = 4 * 3 - 1;
 
 /** A physical fiber has the same key in both directions. Keep the short
  * identifiers for single-digit pads. Larger endpoints own disjoint ranges

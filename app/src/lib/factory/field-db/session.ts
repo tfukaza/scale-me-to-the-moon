@@ -5,7 +5,7 @@ import { WorkLanes } from '../../game/resources/lanes';
 import { LockTable } from '../../game/resources/locks';
 import { partitions, RowStore, type Row, type Value } from '../../game/resources/rows';
 import { CustomerMonitor } from '../monitor';
-import { allows, defaults, field, operand, validate, type Arrival, type DatabaseScenario, type Expected,
+import { allows, defaults, field, operand, validate, type Arrival, type BidBook, type DatabaseScenario, type Expected,
 	type Mutation, type Page, type Settings } from './rules';
 
 /** The disk does one round of work every ten milliseconds, five units per partition. */
@@ -20,16 +20,17 @@ interface Receipt extends Expected {
 }
 interface ClientPage { after?: Value[]; max: number }
 interface Customer { op: string; first: number; correct: boolean; delivered: boolean; firstCorrect?: number }
-function describeReply(r: Receipt) {
-	if (r.op === 'Bid' && r.status === 'accepted' && r.expected.status === 'declined'
-		&& typeof r.before?.highBid === 'number' && typeof r.input.amount === 'number' && r.before.highBid > r.input.amount)
-		return String(r.input.bidder) + ' replaced a higher bid with a lower one.';
+function describeReply(r: Receipt, bids?: BidBook) {
+	if (bids && r.op === bids.operation && r.status === 'accepted' && r.expected.status === 'declined'
+		&& Number(r.before?.[bids.highBid]) > Number(r.input[bids.amount]))
+		return String(r.input[bids.bidder]) + ' replaced a higher bid with a lower one.';
 	if (r.status !== r.expected.status)
 		return r.op + ' was ' + r.status + '. The customer expected ' + r.expected.status + '.';
 	if (r.status === 'page') return 'The reader received the wrong set or order of messages.';
 	return r.op + ' returned different data than the customer expected.';
 }
 const same = (a: Value[] = [], b: Value[] = []) => a.length === b.length && a.every((v, i) => v === b[i]);
+const decisionText = { accepted: 'Accepted', outbid: 'Outbid', closed: 'Closed' };
 
 type FieldEvent = { kind: 'disk' } | { kind: 'arrival' | 'read' | 'write' | 'reply'; id: string };
 interface Attempt {
@@ -71,7 +72,12 @@ export class FieldSession {
 	readonly duration: number;
 	private stateErrors = 0;
 	private finalProblem = '';
-	constructor(readonly definition: DatabaseScenario, readonly stage = 0, settings = defaults(definition)) {
+	constructor(
+		readonly definition: DatabaseScenario,
+		readonly stage = 0,
+		settings = defaults(definition),
+		private readonly seed = 7143,
+	) {
 		validate(definition);
 		this.settings = { ...settings };
 		for (const s of definition.slots) {
@@ -89,7 +95,7 @@ export class FieldSession {
 			open: () => undefined,
 			close() {},
 			handle: (_at, event) => this.dispatch(event),
-		}, 7143, { durationMs: this.duration });
+		}, seed, { durationMs: this.duration });
 		this.disk = new WorkLanes(partitions.map(p => 'p' + p), 'store', this.engine.traffic, () => this.engine.now);
 		for (const a of this.wave.arrivals) {
 			const logical = a.logicalId ?? a.id;
@@ -156,7 +162,7 @@ export class FieldSession {
 		if (!packet) {
 			const a = this.arrivals.get(id);
 			const op = a && this.definition.operations[a.op];
-			packet = { id: this.packets.size + 1, kind: op?.kind === 'page' ? 'read' : 'edit', key: id };
+			packet = { id: this.engine.allocateId(), kind: op?.kind === 'page' ? 'read' : 'edit', key: id };
 			this.packets.set(id, packet);
 		}
 		return packet;
@@ -175,7 +181,7 @@ export class FieldSession {
 		this.traffic.enqueue(packet, 'edge', at + messageHopMs);
 		const r: Receipt = { id: a.id, logicalId: a.logicalId ?? a.id, op: a.op, incident: a.incident, input: a.input, at, readAt: at, commitAt: at,
 			status: 'declined', expected: a.expect, latency: 0, correct: false, lost: !!a.lost, partitions: [] };
-		if (a.op === 'Bid') this.bids.set(a.id, r);
+		if (this.definition.bids?.operation === a.op) this.bids.set(a.id, r);
 		const op = this.definition.operations[a.op];
 		const attempt: Attempt = { arrival: a, trace: r };
 		this.attempts.set(a.id, attempt);
@@ -287,7 +293,7 @@ export class FieldSession {
 		if (incorrect || late) {
 			this.affected.add(a.logicalId ?? a.id);
 			if (incorrect) this.monitor.observe(time, {
-				key: cohort + '/incorrect', target: a.id, message: describeReply(r),
+				key: cohort + '/incorrect', target: a.id, message: describeReply(r, this.definition.bids),
 				detail: a.incident + ' · expected ' + [a.expect.status, ...(a.expect.result ?? [])].join(' ') +
 					', received ' + [r.status, ...(r.result ?? [])].join(' '),
 			});
@@ -342,8 +348,7 @@ export class FieldSession {
 			message: 'The final records broke ' + this.stateErrors + (this.stateErrors === 1 ? ' promise.' : ' promises.'), detail: this.finalProblem });
 	}
 	private userType(op: string) {
-		const profiles: Record<string,string> = {Bid:'Bidder', Hold:'Seat holder', Checkout:'Ticket buyer', Charge:'Shopper', Page:'Chat reader', Post:'Chat author'};
-		return profiles[op] ?? op;
+		return this.definition.roles?.[op] ?? op;
 	}
 	get roles() { return [...new Set(this.wave.arrivals.map(a => this.userType(a.op)))]; }
 	testTraffic(role: string, count: 1 | 5, settings = this.settings) {
@@ -352,14 +357,56 @@ export class FieldSession {
 		const arrivals = Array.from({ length: count }, (_,i) => ({ ...examples[i % examples.length], id: 'test-' + i,
 			logicalId: 'test-' + i, after: undefined, lost: false, at: 0 }));
 		const wave = { ...this.wave, arrivals };
-		const trial = new FieldSession({ ...this.definition, waves: this.definition.waves.map((w,i) => i === this.stage ? wave : w) }, this.stage, settings);
+		const trial = new FieldSession({ ...this.definition, waves: this.definition.waves.map((w,i) => i === this.stage ? wave : w) }, this.stage, settings, this.seed);
 		trial.tick(trial.duration);
 		return trial.snapshot().receipts.map(r => r.op + ' · ' + r.status + (r.deliveryLatency === undefined ? '' : ' · ' + r.deliveryLatency + ' ms'));
 	}
-	replay(settings = this.settings) { return new FieldSession(this.definition, this.stage, settings); }
+	replay(settings = this.settings) { return new FieldSession(this.definition, this.stage, settings, this.seed); }
 	next() {
 		return this.stage + 1 < this.definition.waves.length && this.snapshot().passed
-			? new FieldSession(this.definition, this.stage + 1, this.settings) : null;
+			? new FieldSession(this.definition, this.stage + 1, this.settings, this.seed) : null;
+	}
+	get bell() {
+		const profile = this.definition.bids;
+		const at = profile && this.wave.initial[0]?.[profile.closesAt];
+		return typeof at === 'number' ? at : undefined;
+	}
+	private offerReadout() {
+		const profile = this.definition.bids, bell = this.bell;
+		if (!profile || bell === undefined) return;
+		const rule = this.definition.operations[profile.operation];
+		if (rule.kind === 'page') return;
+		const lot = field(rule.key, this.settings);
+		const [slot, enabled] = profile.closing;
+		const enforce = this.settings[slot] === enabled;
+		const position = (ms: number) => (ms - (bell - 100)) / 2;
+		const offers = [...this.bids.values()];
+		return {
+			bell, closed: this.time >= bell,
+			storageChecks: offers.filter(bid => bid.partitions.length > 0).length,
+			bids: offers.map(bid => {
+				const commit = bid.partitions.length ? bid.commitAt : undefined;
+				const cutoff = Number(bid.before?.[profile.closesAt] ?? bell);
+				const actual = bid.status === 'accepted' ? 'accepted' :
+					enforce && (commit ?? bid.readAt) >= cutoff ? 'closed' : 'outbid';
+				const expected = bid.expected.status === 'accepted' ? 'accepted' : bid.expected.reason ?? 'outbid';
+				const delivered = bid.deliveryLatency !== undefined;
+				return {
+					id: bid.id, lot: String(bid.input[lot]), bidder: String(bid.input[profile.bidder]), amount: bid.input[profile.amount],
+					incident: bid.incident, at: bid.at, read: bid.read ? bid.readAt : undefined, highBidRead: bid.read?.[profile.highBid],
+					commit, winner: bid.after?.[profile.winner], highBid: bid.after?.[profile.highBid],
+					markers: this.arrivals.get(bid.id)?.traceDecision ? [
+						{ label: 'Arrival', at: bid.at, position: position(bid.at) },
+						...(bid.read ? [{ label: 'Read', at: bid.readAt, position: position(bid.readAt) }] : []),
+						...(commit !== undefined ? [{ label: 'Storage decision', at: commit, position: position(commit) }] : []),
+					] : [],
+					status: delivered ? decisionText[actual] : 'Waiting for reply',
+					expected: bid.expected.status, correct: delivered ? bid.correct : undefined,
+					expectedText: decisionText[expected], correctDecision: delivered && actual === expected,
+					delivery: bid.deliveryLatency,
+				};
+			}),
+		};
 	}
 	snapshot() {
 		const classes = new Map<string, { op: string; offered: number; good: number }>();
@@ -402,26 +449,7 @@ export class FieldSession {
 			{ id: 'records', label: 'Final state discrepancies', value: this.done ? stateErrors : 'Awaiting final state' },
 			{ id: 'receipts', label: 'Requests processed', value: this.receipts.length },
 		], this.time / 1000);
-		const bell = this.wave.initial[0]?.closesAt;
-		const position = (ms: number) => (ms - (Number(bell) - 100)) / 2;
-		const auction = typeof bell === 'number' && this.definition.operations.Bid ? {
-			bell, closed: this.time >= bell,
-			storageChecks: [...this.bids.values()].filter(bid => bid.partitions.length > 0).length,
-			bids: [...this.bids.values()].map(bid => ({
-				id: bid.id, lot: String(bid.input.auctionId), bidder: String(bid.input.bidder), amount: bid.input.amount,
-				incident: bid.incident, at: bid.at, read: bid.read ? bid.readAt : undefined, highBidRead: bid.read?.highBid,
-				commit: bid.partitions.length ? bid.commitAt : undefined, winner: bid.after?.winner, highBid: bid.after?.highBid,
-				markers: ['In flight at closing','After closing'].includes(bid.incident) ? [
-					{ label: 'Arrival', at: bid.at, position: position(bid.at) },
-					...(bid.read ? [{ label: 'Read', at: bid.readAt, position: position(bid.readAt) }] : []),
-					...(bid.partitions.length ? [{ label: 'Storage decision', at: bid.commitAt, position: position(bid.commitAt) }] : []),
-				] : [],
-				status: bid.deliveryLatency === undefined ? 'Waiting for reply' : bid.status === 'accepted' ? 'Accepted' :
-					(this.settings.closing === 'on' && (bid.partitions.length ? bid.commitAt : bid.readAt) >= bell ? 'Closed' : 'Outbid'),
-				expected: bid.expected.status, correct: bid.deliveryLatency === undefined ? undefined : bid.correct,
-				delivery: bid.deliveryLatency,
-			})),
-		} : undefined;
+		const auction = this.offerReadout();
 		return { monitor, stats, outcomes, latencies, finalProblem: this.finalProblem, errors: errors + stateErrors, stateErrors, time: this.time, done: this.done,
 			auction,
 			passed: this.done && !errors && !stateErrors && stats.every(c => c.good >= c.offered * 0.95),

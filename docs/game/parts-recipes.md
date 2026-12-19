@@ -1,5 +1,7 @@
 # A small recipe tree for Node.js
 
+For the next design, see [The blueprint library](blueprint-library.md). It starts with one pipe color per rocket and separates customer designs from the player’s storage layout. This page records the earlier two-input recipe experiments.
+
 **Pilot the Engine and Rocket first.** An Assembler turns two inputs into one reusable part. A player can ship that part, save copies or feed it to another Assembler. The interesting decisions are which records to pair and when to do the work. A board can supply finished engines so a player studying indexes can start halfway up the tree.
 
 | Input A | Input B | Output |
@@ -34,7 +36,7 @@ A correction rewrites each changed row once, including parents with embedded cop
 
 The first deadline rewards one read per crew. The second rewards updating the nozzle once. The third rewards sharing the intermediate part. The updated tank and nozzle both affect one of the same engine rows, which therefore needs just one rewrite. All 16 layouts per shift deliver the right revisions. Only the observed deadlines distinguish them. [The scenario script](scripts/kits-product-catalog.md) lists the fictional service costs.
 
-These first three shifts isolate data layout. The press assembles a physical rocket on every read, even when one row contains the entire blueprint. The current workloads serialize the edit before the rush. [The resource tests](../../app/src/lib/game/resources/__tests__/recipe-store.test.ts) also exercise duplicate books with a shared cover, missing keys, invalid recipes and stale commits.
+These first three shifts isolate data layout. The press assembles a physical rocket on every read, even when one row contains the entire blueprint. The current workloads serialize the edit before the rush. The resource tests also exercise duplicate books with a shared cover, missing keys, invalid recipes and stale commits.
 
 ## The repair shop
 
@@ -57,7 +59,7 @@ The second shift adds an urgent repair deadline and updates the tank as well. Th
 
 ### When an order overlaps a rebuild
 
-The first five shifts send the rush after the edit. In [controlled replays](../../app/src/lib/pallet/works/__tests__/crafting-race.test.ts) the same crews leave earlier. A request joins the database queue on arrival. The version the crew expects and the parts PostgreSQL supplies are read independently when service starts. A later commit leaves a rocket in transit intact.
+The first five shifts send the rush after the edit. In controlled replays the same crews leave earlier. A request joins the database queue on arrival. The version the crew expects and the parts PostgreSQL supplies are read independently when service starts. A later commit leaves a rocket in transit intact.
 
 For example, using the shared finished engines in **Repairs first**, a crew sent at 220 ms reaches PostgreSQL at 228 ms. The four writes committed together at 224 ms, so the first spare already contains the replacement tank and nozzle. Move the rush up to 160 ms and all eight reads reach the database while the press is still rebuilding. These crews accept the version current at pickup, so the old plans ship correctly. The write batch waits 196 ms, taking the save from 100 to 296 ms.
 
@@ -79,7 +81,7 @@ The question for the player is whether the read reached the shared lane before t
 
 First read and commit are measured from the start of the shift. The two deadlines run from the rush order. Equal timestamps mean the commit took effect before the read. A spare or rocket with two old parts counts as one stale delivery. The preflight rocket has a separate order. This exercise models one serialized database lane and one press. Other schedules and consistency rules can change which revision a reader observes.
 
-[Exhaustive tests](../../app/src/lib/pallet/works/__tests__/rush-lab.test.ts) check the 64 builds. Each of the three promises rules out a design that meets both others. In the second shift, copying all parts and pressing on order misses only the 204 ms rocket deadline by 4 ms. Using a nozzle key and pressing on save misses only the spare deadline by 8 ms. Keeping both ingredient keys makes the order fast enough but stale.
+Exhaustive tests check the 64 builds. Each of the three promises rules out a design that meets both others. In the second shift, copying all parts and pressing on order misses only the 204 ms rocket deadline by 4 ms. Using a nozzle key and pressing on save misses only the spare deadline by 8 ms. Keeping both ingredient keys makes the order fast enough but stale.
 
 ## Original interaction sketch
 

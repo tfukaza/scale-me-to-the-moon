@@ -10,17 +10,18 @@ import {
 	type Season,
 } from '../../game/resources/portfolio';
 import type { ServiceDemand } from '../../game/resources/service-line';
-import { inspectOrder, piece, requestSlip } from '../../game/resources/order';
 import { deck, fit, mount, positions } from './fitting';
 import { Slip, type Fixture } from './fleet-model';
 import { CalendarJournal } from './schedule-trace';
-import { pack } from './fleet-orders';
-import type { Mark } from './types';
+import { ContractJournal, contractRates, packLots } from './calendar-replay';
+import type { Application, Mark } from './types';
 
 type Operations = Policy & { edge: boolean; buffer: number; workers: number };
-type Measure = 'service' | 'longest' | 'cost' | 'delivered';
+type Measure = 'service' | 'longest' | 'cost' | 'delivered' | 'purchase';
 export interface Calendar extends Fixture<Operations, Measure> {
 	kind: 'portfolio';
+	/** Expose the hourly fleet, order book and per-forecast statement. */
+	planner?: boolean;
 	season: Season;
 	demand?: ServiceDemand;
 	part: number;
@@ -85,17 +86,17 @@ const purchase = pin(
 );
 const workforce = deck(
 	['client', 'Crews'],
-	['app', 'Node.js'],
-	['worker', 'Rentals'],
-	['store', 'Billing'],
-	['queue', 'RabbitMQ'],
-	['worker', 'FFmpeg'],
+	['app', 'Node.js', 'nodejs'],
+	['worker', 'Rentals', 'node-cloud'],
+	['store', 'Billing', 'terminal'],
+	['queue', 'RabbitMQ', 'rabbitmq'],
+	['worker', 'FFmpeg', 'ffmpeg'],
 );
 const warehouse = deck(
 	['client', 'Crews'],
-	['app', 'Assembly'],
-	['worker', 'Rentals'],
-	['store', 'Billing'],
+	['app', 'Assembly', 'pod-press'],
+	['worker', 'Rentals', 'node-cloud'],
+	['store', 'Billing', 'terminal'],
 	['replica', 'Hardware'],
 );
 const sports = [
@@ -265,7 +266,7 @@ export const staffCalendars = [
 	),
 ];
 
-export function planned(card: Calendar, pins: readonly number[], seed: number) {
+export function planned(card: Application<Calendar>, pins: readonly number[], seed: number) {
 	const { season, demand } = card;
 	const { workers, buffer, edge, ...policy } = fit<Operations>(
 		{
@@ -297,33 +298,35 @@ function decimal(v: number) {
 	return Number(v.toFixed(2));
 }
 
+interface OrderHour {
+	wanted: number;
+	accepted: number;
+	published: number;
+	pods: number;
+	end: number;
+}
+interface Sample {
+	origin: number;
+	cohort: OrderHour;
+	gap: number;
+}
+
 /** One real hourly cohort per demand wave, plus each wave's worst admission and publication gaps.
  * The service may split one lot over several hours. Only whole units fill the visible wells. */
 class Lots {
 	readonly journal = new CalendarJournal();
-	private readonly due = new Map<
-		number,
-		{ wanted: number; accepted: number; published: number; pods: number; end: number }
-	>();
+	readonly contract?: ContractJournal;
+	private readonly due = new Map<number, OrderHour>();
 	private accepted = 0;
 	private wave = 0;
-	private readonly samples = new Map<
-		string,
-		{
-			gap: number;
-			origin: number;
-			accepted: number;
-			published: number;
-			pods: number;
-			end: number;
-			wanted: number;
-		}
-	>();
+	private readonly samples = new Map<string, Sample>();
+	private onset?: Sample;
 	constructor(
 		private fleet: Fleet,
-		private card: Calendar,
+		private card: Application<Calendar>,
 		private slip: Slip,
 	) {
+		if (card.planner || card.pads.some(pad => pad.equipment === 'pod-press')) this.contract = new ContractJournal();
 		if (fleet.flow)
 			fleet.flow.onPublish = (origin, at, amount) => {
 				const cohort = this.due.get(origin)!;
@@ -337,13 +340,22 @@ class Lots {
 	}
 	after(at: number) {
 		const f = this.fleet;
-		this.journal.record(at, f);
+		const end = at + hour;
+		// The host count and the lots it served belong to the same hourly close.
+		this.journal.record(end, f);
 		const row = this.due.get(at / hour)!;
 		row.pods = f.running;
 		row.accepted = f.accepted - this.accepted;
 		this.accepted = f.accepted;
+		this.contract?.record(end, f, row.wanted, row.accepted);
 		if (!f.flow) row.published = row.accepted;
-		const end = at + hour;
+		// Keep the first actual order of a new shortage until it sets a
+		// record. A buffered service can publish some of its lots later.
+		if (f.shortage.current === 1) this.onset = { origin: at / hour, cohort: row, gap: 1 };
+		if (this.onset && this.onset.origin === f.shortage.longestStart) {
+			this.samples.set('longest', this.onset);
+			this.onset = undefined;
+		}
 		const forecasts = f.forecast.waves;
 		for (const [origin, cohort] of this.due) {
 			const deadline = (origin + 1 + (this.card.demand?.deadline ?? 0)) * hour;
@@ -354,31 +366,36 @@ class Lots {
 			while (this.wave + 1 < forecasts.length && forecasts[this.wave + 1][0] <= date) this.wave++;
 			const keep = (metric: string, gap: number) => {
 				const key = this.wave + metric;
-				if (gap > (this.samples.get(key)?.gap ?? 0) + 1e-8) this.samples.set(key, { ...cohort, origin, gap });
+				if (gap > (this.samples.get(key)?.gap ?? 0) + 1e-8) this.samples.set(key, { cohort, origin, gap });
 			};
 			keep('first', 1);
 			keep('admit', cohort.wanted - cohort.accepted);
 			keep('done', cohort.accepted - cohort.published);
 		}
 	}
-	report() {
+	report(forecast: number) {
 		const s = this.slip,
 			f = this.fleet;
+		const stamp = (...args: Parameters<Slip['mark']>) => {
+			const mark = s.mark(...args);
+			mark.forecast = forecast;
+			return mark;
+		};
 		const name = f.forecast.name;
 		const report = f.report();
 		const nameplate = name + ' · ';
 		for (const row of f.history) {
 			const start = (row.day - 1) * day;
 			if (row.incident)
-				s.mark(
-					start,
+				stamp(
+					start + hour,
 					f.flow ? 2 : 4,
 					'work',
 					row.day,
 					nameplate + 'day ' + row.day + ' · ' + row.incident + '.',
 				);
 			if (row.starting || row.pending || row.stopping)
-				s.mark(
+				stamp(
 					start + day,
 					2,
 					'work',
@@ -397,16 +414,14 @@ class Lots {
 				);
 		}
 		const seen = new Set<number>();
-		let first: Mark | undefined, service: Mark | undefined, delivered: Mark | undefined;
+		let first: Mark | undefined, service: Mark | undefined, delivered: Mark | undefined, shortage: Mark | undefined;
 		let deficit = 0,
 			gap = 0;
-		for (const row of this.samples.values()) {
-			const { origin, wanted, accepted, published, pods, end } = row;
+		for (const { origin, cohort } of this.samples.values()) {
+			const { wanted, accepted, published, pods, end } = cohort;
 			if (seen.has(origin)) continue;
 			seen.add(origin);
 			const label = nameplate + 'day ' + (Math.floor(origin / 24) + 1) + ' · hour ' + ((origin % 24) + 1);
-			const parts = Array.from({ length: wanted }, (_, i) => piece(this.card.part, i + 1));
-			const filled = (amount: number) => parts.slice(0, Math.floor(amount + 1e-8));
 			const ok = published + 1e-8 >= wanted;
 			const text =
 				label +
@@ -418,9 +433,9 @@ class Lots {
 				wanted +
 				(f.flow ? ' admitted · ' + decimal(published) + ' published.' : ' served.');
 			const at = origin * hour;
-			s.mark(at, 1, 'read', origin, label + ' · ' + wanted + ' lots ordered.', 0);
+			stamp(at, 1, 'read', origin, label + ' · ' + wanted + ' lots ordered.', 0);
 			if (f.flow && accepted > published + 1e-8)
-				s.mark(
+				stamp(
 					at,
 					4,
 					'wait',
@@ -429,19 +444,11 @@ class Lots {
 					1,
 					end,
 				);
-			const mark = pack(
-				s.mark(end, 0, ok ? 'reply' : 'drop', origin, text, f.flow ? 5 : 1),
-				requestSlip(at, 'Create', 'Package', label, parts),
-				parts,
-				filled(published),
-				ok ? 'Result' : 'Held',
+			const mark = packLots(
+				stamp(end, 0, ok ? 'reply' : 'drop', origin, text, f.flow ? 5 : 1),
+				at, label, this.card.part, wanted, published, f.flow ? accepted : undefined,
 			);
-			if (f.flow)
-				mark.input = {
-					label: 'Intake',
-					text: decimal(accepted) + ' admitted. A well shows one whole lot.',
-					order: inspectOrder(parts, filled(accepted)).order,
-				};
+			if (origin === f.shortage.longestStart) shortage = mark;
 			if (wanted - accepted > deficit + 1e-8) {
 				deficit = wanted - accepted;
 				service = mark;
@@ -455,12 +462,12 @@ class Lots {
 		const flow = f.flow?.report();
 		const text =
 			nameplate +
-			decimal(report.service) +
+			Number(report.service.toFixed(4)) +
 			'% served · ' +
 			report.longest +
 			' h longest shortage · ' +
 			(flow
-				? decimal(flow.delivered) +
+				? Number(flow.delivered.toFixed(4)) +
 					'% published · ' +
 					decimal(flow.rejected) +
 					' rejected · ' +
@@ -477,13 +484,19 @@ class Lots {
 			' unused · ' +
 			decimal(report.remaining) +
 			' outstanding.';
-		s.mark(s.duration, 1, 'work', 0, text);
-		const ledger = s.mark(s.duration, 3, 'write', 0, bill, 2);
+		stamp(s.duration, 1, 'work', 0, text);
+		const ledger = stamp(s.duration, 3, 'write', 0, bill, 2);
+		const fittings = this.journal.fittings(this.card.pads);
+		if (this.contract && !this.card.planner) {
+			const press = this.card.pads.findIndex(pad => pad.equipment === 'pod-press');
+			if (press >= 0) fittings[press].pressHistory = this.contract.closes;
+		}
 		return {
 			forecast: name,
-			journal: this.journal,
+			fittings,
 			first: first!,
 			service,
+			shortage,
 			missing: delivered ?? service,
 			ledger,
 			bill,
@@ -492,7 +505,7 @@ class Lots {
 		};
 	}
 }
-export function runCalendar(card: Calendar, pins: readonly number[], seed: number) {
+export function runCalendar(card: Application<Calendar>, pins: readonly number[], seed: number) {
 	const trial = planned(card, pins, seed);
 	const { run, fleets } = trial;
 	const slip = new Slip(run.duration);
@@ -503,7 +516,7 @@ export function runCalendar(card: Calendar, pins: readonly number[], seed: numbe
 		run.step();
 		for (const l of ledgers) l.after(at);
 	}
-	const results = ledgers.map((l) => l.report());
+	const results = ledgers.map((l, i) => l.report(i));
 	const metrics = trial.metrics();
 	const expensive = results.reduce((a, b) => (a.report.cost > b.report.cost ? a : b));
 	const cost = Math.round((card.demand ? expensive.report.cost : metrics.cost) * 1e7) / 1e7;
@@ -512,7 +525,7 @@ export function runCalendar(card: Calendar, pins: readonly number[], seed: numbe
 	const longest = results.find((r) => r.report.longest === metrics.longest);
 	const missing = results.find((r) => r.delivered === delivered);
 	if (worst?.service) slip.focus.set('service', worst.service);
-	if (longest?.service) slip.focus.set('longest', longest.service);
+	if (longest?.shortage) slip.focus.set('longest', longest.shortage);
 	if (missing?.missing) slip.focus.set('delivered', missing.missing);
 	// A portfolio has one budget verdict. Keep each itemized bill, then
 	// trace the same aggregate the player is graded on when the season ends.
@@ -527,5 +540,19 @@ export function runCalendar(card: Calendar, pins: readonly number[], seed: numbe
 	slip.review = { box: expensive.first, note: results.map((r) => r.bill).join(' ') };
 	// The same forecast supplies the example shipment and the machines.
 	// Keep the portfolio's mean or maximum in the graded ledger above.
-	return slip.receipt(card.targets, { ...metrics, cost, delivered }, expensive.journal.fittings(card.pads));
+	const purchase = expensive.report.purchase;
+	const receipt = slip.receipt(card.targets, { ...metrics, cost, delivered, purchase }, expensive.fittings);
+	if (card.planner) {
+		const limit = (kind: Measure) => card.targets.find(t => t[0] === kind)?.[2];
+		const missed = metrics.service < (limit('service') ?? 0) ? worst :
+			metrics.longest > (limit('longest') ?? Infinity) ? longest : undefined;
+		receipt.calendar = {
+			cost, season: card.season, part: card.part, policy: fleets[0].p,
+			budget: limit('cost'), minimumService: limit('service'), basis: card.demand ? 'Highest' : 'Mean',
+			...contractRates(fleets[0]), upfront: limit('purchase'), shortageLimit: limit('longest'),
+			focus: results.indexOf(missed ?? expensive),
+			forecasts: ledgers.map((l, i) => l.contract!.report(fleets[i], results[i].fittings, i, card.part, card.pads)),
+		};
+	}
+	return receipt;
 }

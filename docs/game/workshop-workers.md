@@ -12,7 +12,7 @@ After the first changes, the second agent found eight Kubernetes chapters from N
 
 ## Desktop regression
 
-The [browser run](../../tools/art/lunar/verify-chapters.mjs) uses the landing page and actual controls at 1360×810 and 1024×680. The title link accepts Enter when the page has focus. Standalone scenarios is separate. A campaign row shows the destination above its series name. The overnight handoff remains searchable under Guestbook. Searching across ranks for Two worker badges opens goal 2 with both the deliveries and the eleven permission checks. Worker opens Shuttle pickup. The two deadlines now say “each” and the pickup receipt gives elapsed queue time.
+The browser run uses the landing page and actual controls at 1360×810 and 1024×680. The title link accepts Enter when the page has focus. Standalone scenarios is separate. A campaign row shows the destination above its series name. The overnight handoff remains searchable under Guestbook. Searching across ranks for Two worker badges opens goal 2 with both the deliveries and the eleven permission checks. Worker opens Shuttle pickup. The two deadlines now say “each” and the pickup receipt gives elapsed queue time.
 
 | Experiment | Observation |
 | --- | --- |
@@ -50,7 +50,7 @@ In **Six launch masters**, click the chip to change hardware or the coin to buy 
 
 One agent tried both goals before the direct controls were complete. Changing the export schedule to every five seconds left zero of 3,400 replies logged. The earlier failure pointed to Crews. The missed logging promise now points to OTel. With a DaemonSet and four slots the three Node.js Pods and one agent left no space for FFmpeg. Seven of ten jobs finished. A fifth slot brought the total to ten.
 
-A separate agent started from the landing page after the controls were installed. They distinguished the three amber stamps from the six queued orders and found both passing designs. They also clicked the top of the GPU switch and got the inspector. The button now includes the raised knob. The chip, coin and key have different silhouettes. [Desktop replay](../../tools/art/lunar/verify-chapters.mjs) exercises all three raised switches, stamp dragging, keyboard activation and Undo. Running to the end leaves the controls fixed in place. These observations come from agents. Independent human feedback is still pending.
+A separate agent started from the landing page after the controls were installed. They distinguished the three amber stamps from the six queued orders and found both passing designs. They also clicked the top of the GPU switch and got the inspector. The button now includes the raised knob. The chip, coin and key have different silhouettes. Desktop replay exercises all three raised switches, stamp dragging, keyboard activation and Undo. Running to the end leaves the controls fixed in place. These observations come from agents. Independent human feedback is still pending.
 
 ## Orders and films
 
@@ -74,19 +74,19 @@ At 13 seconds in the recording, shrink the worker footprint on H1. At 15 seconds
 | 5 | 5,477 ms | 4 |
 | 10 | 4,167 ms | 3 |
 
-[The 50 builds](../../app/src/lib/pallet/works/__tests__/junior-demand.test.ts) cover every supported pair on both goals. The host always costs 6.2 credits. One worker owns the whole urgent package. Four slots halve its service time, and adding a second worker cannot split that package. The late marker now points to H1 and reports how long that one worker took. The goal grades time from the opening of the shift, which includes the 1,000 ms before the order and the 4 ms crossing.
+The 50 builds cover every supported pair on both goals. The host always costs 6.2 credits. One worker owns the whole urgent package. Four slots halve its service time, and adding a second worker cannot split that package. The late marker now points to H1 and reports how long that one worker took. The goal grades time from the opening of the shift, which includes the 1,000 ms before the order and the 4 ms crossing.
 
 ### First-time desktop agents
 
 Before the edit, one agent could win both goals but mistook two startup rings for two workers and missed the control by clicking a raised ring. After the change, a fresh agent at 1120×720 and 1440×900, both at desktop density 1.25, tried one and then two two-slot workers. Both took 8,076 ms. Two four-slot workers passed the urgent goal. On the next goal, raising two four-slot workers to ten produced eight pending requests and the same four deliveries. Ten single-slot workers cleared the burst on attempt three. The agent also found that the old failure marker pointed to Assembler and that ten busy workers appeared to share one carton.
 
-The agent rechecked the H1 diagnosis, the two rows of five cartons and the two-worker handoff at 1×. A lone wide worker still sent its carton past the back of the rack. It now uses the same integrated well as the parallel layout. Desktop frame checks at 2,984 and 6,166.91 ms confirmed that both cartons stay on the rear processor. [The control replay](../../tools/art/lunar/verify-pod-fit.mjs) checks drag, cancellation, keyboard, pause, Undo, save and restoration. These were agent trials. Independent human feedback is still open.
+The agent rechecked the H1 diagnosis, the two rows of five cartons and the two-worker handoff at 1×. A lone wide worker still sent its carton past the back of the rack. It now uses the same integrated well as the parallel layout. Desktop frame checks at 2,984 and 6,166.91 ms confirmed that both cartons stay on the rear processor. The control replay checks drag, cancellation, keyboard, pause, Undo, save and restoration. These were agent trials. Independent human feedback is still open.
 
 ## Failure domains and releases
 
-[The host power replay](../../tools/art/lunar/verify-host-power.mjs) starts with one overloaded Pod. A second Pod raises on-time service from 48.46% to 96.92%. Carry that setup into **A zone goes dark**. Before the outage, each host has a lettered breaker. Change H2 from A to B to raise service from 30.67% to 97.21%. Both supplies go dark together in the original design. In **Find the disk** the same change strands a volume in A. Returning H2 to A recovers the package. The test compares the actual breaker pixels at 4,000 and 6,750 ms, then checks Undo and reload.
+The host power replay starts with one overloaded Pod. A second Pod raises on-time service from 48.46% to 96.92%. Carry that setup into **A zone goes dark**. Before the outage, each host has a lettered breaker. Change H2 from A to B to raise service from 30.67% to 97.21%. Both supplies go dark together in the original design. In **Find the disk** the same change strands a volume in A. Returning H2 to A recovers the package. The test compares the actual breaker pixels at 4,000 and 6,750 ms, then checks Undo and reload.
 
-[The release replay](../../tools/art/lunar/verify-rollout.mjs) compares three states at 6,210 ms while the old release is still serving.
+The release replay compares three states at 6,210 ms while the old release is still serving.
 
 | A safe release | What the deck shows | Later v2 replies |
 | --- | --- | ---: |

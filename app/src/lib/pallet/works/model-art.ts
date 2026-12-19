@@ -174,12 +174,11 @@ export function modelDeck(
 	sheet: Sheet,
 	models: Sheet,
 	x: number,
-	y: number,
+	top: number,
 	tray: ModelTray | undefined,
 	masters: boolean,
 	pose: number,
 ) {
-	const top = y - (masters ? 58 : 137);
 	stamp(c, sheet, x, top, frames[0][0]);
 	if (!tray) return;
 	if (masters) {

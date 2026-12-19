@@ -1,3 +1,7 @@
+import { moduleArt, paintService, serviceArt } from './works/service-grid';
+import { intakeShutterArt } from './works/grid-floor';
+import { sqliteMountArt } from './sqlite-mount';
+import { kitCargoArt, prepareKitCargo } from './kit-cargo';
 import { statusArt } from './status-art';
 import { machineColumn } from '../factory/machine-cycle';
 import { receiptArt, catchSlip, printSlips } from './receipt-art';
@@ -11,12 +15,13 @@ import type { CrateFinish } from '../factory/lunar-crates';
 import { conveyorPainter, paintSorter } from '../factory/floor-conveyor';
 import { queueCarton } from './queue-carton';
 import { paintSheet, paintCell } from '../factory/yard-paint';
-import { deckShadowSheet, deckVariant, stampShadow } from '../factory/deck-sprites';
+import { deckShadowSheet, deckVariant, stampCompactShadow, stampShadow } from '../factory/deck-sprites';
 import { rim } from '../factory/lunar-atlas.json';
 import { timings, type Yard, type Side } from './yard';
 import { fiber, wiring } from './fiber';
 import { ethernetArt } from '../factory/ethernet-jack';
 import { messageHopMs } from '../game/traffic';
+import type { Foundation } from './works/workshop-camera';
 
 /** Simulated ms per real ms in the two free-running yard previews. */
 export const yardPace = 0.085;
@@ -30,7 +35,7 @@ export function bay(b: Board, i: number): Point {
 }
 // The exposed plinth and its pointer surface share a contact at the feet.
 export const foundationPlate = [0, 0, 160, 160, -80, -110] as const;
-const images = ['client', 'stack/nodejs', 'stack/rabbitmq', 'stack/celery'];
+const images = ['client', 'stack/rabbitmq', 'stack/celery'];
 export async function assets(crateFinish?: CrateFinish) {
 	const all: Record<string, HTMLImageElement> = {};
 	await Promise.all(
@@ -39,15 +44,16 @@ export async function assets(crateFinish?: CrateFinish) {
 			paintSheet,
 			deckShadowSheet,
 			cargoArt,
+			kitCargoArt,
+			sqliteMountArt,
 			vaultArt,
 			edgeArt,
 			wheelArt,
 			receiptArt,
 			statusArt,
 			sorterArt,
-			'/machines/pallet-read.png',
+			...serviceArt,
 			'/machines/pallet-frames.png',
-			'/machines/lifts.png',
 			...images.map(
 				(k) => '/machines/' + (k === 'client' ? 'motion/client' : k.replace('stack/', 'stack/motion/')) + '.png',
 			),
@@ -64,6 +70,7 @@ export async function assets(crateFinish?: CrateFinish) {
 		}),
 	);
 	prepareCargo(all[cargoArt]);
+	prepareKitCargo(all[kitCargoArt]);
 	return { all, conveyor: await conveyorPainter(all['rabbit-rim'], 'Dither', crateFinish === 'steel' ? queueCarton : undefined) };
 }
 export interface Board {
@@ -166,25 +173,23 @@ export function deck(canvas: HTMLCanvasElement, b: Board, { all }: YardArt) {
 	function frame(ctx: Pen, index: number, x: number, y: number) {
 		ctx.drawImage(all['pallet-frames'], index * 160, 0, 160, 224, x - 80, y - 178, 160, 224);
 	}
-	const pad = (x: number, y: number, empty = false, platform = false, overhang = false, task = false) => {
+	const pad = (x: number, y: number, empty = false, platform = false, overhang = false, task = false,
+		footprint?: Pick<Foundation, 'tiles' | 'depth'>) => {
 		// This plate has its own wall and feet. Its bottom projects two
 		// pixels below the 3×3 mount datum. The cables are laid afterward.
 		if (task) {
-			// Pull the native contact tips one tile inward. The opaque
-			// workstation covers their intersection, including the rear.
-			const sheet = all[deckShadowSheet];
-			a.drawImage(sheet, 0, 0, 72, 128, x - 72, y - 76, 72, 128);
-			a.drawImage(sheet, 120, 0, 72, 128, x, y - 76, 72, 128);
+			stampCompactShadow(a, all[deckShadowSheet], x, y);
 			return;
 		}
 		if (platform) return platformShadow(a, all[deckShadowSheet], x, y + 2);
 		// The crane cantilevers beyond the deck. A painted allocation
 		// there would float in space and cross the suspended fiber pair.
-		const extent = overhang ? 0 : compact ? 4 : 5;
+		const width = overhang ? 0 : footprint?.tiles ?? (compact ? 4 : 5);
+		const depth = footprint?.depth ?? width;
 		a.globalAlpha = empty ? 0.93 : 0.58;
-		for (let i = 0; i < extent; i++)
-			for (let j = 0; j < extent; j++) {
-				const edges = Number(!j) + 2 * Number(i === extent - 1) + 4 * Number(j === extent - 1) + 8 * Number(!i);
+		for (let i = 0; i < width; i++)
+			for (let j = 0; j < depth; j++) {
+				const edges = Number(!j) + 2 * Number(i === width - 1) + 4 * Number(j === depth - 1) + 8 * Number(!i);
 				if (!edges) continue;
 				const cell = paintCell(edges, deckVariant(i, j), empty ? 'owned' : 'allocation');
 				a.drawImage(
@@ -193,8 +198,8 @@ export function deck(canvas: HTMLCanvasElement, b: Board, { all }: YardArt) {
 					cell.y,
 					48,
 					28,
-					x + 24 * (i - j) - 24,
-					y + 14 * (i + j - extent),
+					x + 24 * (i - j - (width - depth) / 2) - 24,
+					y + 14 * (i + j - (width + depth) / 2),
 					48,
 					28,
 				);
@@ -211,27 +216,16 @@ export function deck(canvas: HTMLCanvasElement, b: Board, { all }: YardArt) {
 		const frame = machineColumn(screenMs, work);
 		c.drawImage(all[name], frame * 136, (hot ? 2 : work ? 1 : 0) * 132, 136, 132, x - 68, y - 116, 136, 132);
 	}
-	function spindle(g: number, m: number, read: boolean, pose: number) {
-		c.drawImage(all.lifts, 0, 8 * 132, 136, 132, g - 68, m - 132, 136, 132);
-		c.drawImage(
-			read ? all['pallet-read'] : all.lifts,
-			(pose % 6) * 136,
-			Math.floor(pose / 6) * 132,
-			136,
-			132,
-			g - 68,
-			m - 132,
-			136,
-			132,
-		);
+	function service(x: number, y: number, progress = -1) {
+		paintService(c, { atlas: all[moduleArt], shutters: all[intakeShutterArt] }, x, y, progress);
 	}
-	return { c, a, ground, frame, pad, machine, spindle };
+	return { c, a, ground, frame, pad, machine, service };
 }
 
 export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnType<typeof assets>>, yard: Yard) {
 	const { all, conveyor } = art;
 	const { dock: d, gate: g, store: p, rows, mid: m } = b;
-	const { c, a, ground, frame, pad, machine, spindle } = deck(canvas, b, art);
+	const { c, a, ground, frame, pad, machine, service } = deck(canvas, b, art);
 	const pads = yard.layout.pads;
 	const cables = wiring(b, pads[0] !== 'empty');
 	const inlet = fiber(a, all, '#a7c5c5', cables.inlet);
@@ -241,7 +235,7 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 	const hasB = yard.level.machines.length > 0 || yard.layout.pads[1] !== 'empty';
 	const connected = yard.layout.track !== 'none';
 	pad(d, m - 16);
-	pad(g, m - 16);
+	pad(g, m - 16, false, !yard.book && !yard.level.interval);
 	for (const i of sides) if (!i || hasB) pad(p, rows[i] - 16, pads[i] === 'empty');
 
 	inlet.install();
@@ -358,10 +352,7 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 		} else {
 			const age = now - yard.line.lastDispatch;
 			const routed = yard.routed;
-			if (!still && age >= 0 && age < timings.sort) {
-				const pose = Math.floor((24 * age) / timings.sort);
-				spindle(g, m, !routed?.order.write, pose);
-			} else machine('nodejs', g, m - 16, false, time);
+			service(g, m, age >= 0 && age < timings.sort ? still ? 0.5 : age / timings.sort : -1);
 			if (routed && age >= 0 && age < timings.sort) tracking.mount(routed, g - 28, m - 7, true);
 			drawRouter(
 				c,

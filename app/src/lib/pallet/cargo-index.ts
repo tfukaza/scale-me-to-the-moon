@@ -1,3 +1,6 @@
+import { gridCargo, gridLoad } from './works/grid-cargo';
+import { labels } from './works/grid-cargo.json';
+import { kitCargoArt, kitBox, prepareKitCargo } from './kit-cargo';
 // This register is consumed only by the review bench. The floor owns the
 // painters and generated atlas rectangles. No second set of color tables.
 import { box, cargoArt, fitting, packet, prepareCargo, stamp, tray } from './cargo';
@@ -21,6 +24,8 @@ import { logArt } from './works/log-floor';
 import logPaper from './works/log-paper.json';
 
 export const cargoSources = {
+	grid: { url: gridCargo, bake: 'bake-grid-cargo.mjs' },
+	kits: { url: kitCargoArt, bake: 'bake-kit-cargo.mjs' },
 	yard: { url: cargoArt, bake: 'bake-pallet.mjs' },
 	parts: { url: partArt, bake: 'bake-parts.mjs' },
 	joints: { url: jointArt, bake: 'bake-joints.mjs' },
@@ -77,6 +82,19 @@ const connections = ['Blue diamond', 'Gold circle'];
 const tools: Record<keyof typeof icons, string> = { ffmpeg: 'FFmpeg', blender: 'Blender', celery: 'Celery', sqlite: 'SQLite' };
 
 export const cargoIndex: readonly CargoFamily[] = [
+	{
+		name: 'Roof pallets', shelf: 'Packages', source: 'grid', change: 'Shape',
+		note: 'The same half-tile pallet rides the lifts and belts. A wide binder carries a feed page and one upright proof carries a headline edition.',
+		samples: labels.map((name, frame) => ({
+			name, poses: 1, paint: (c, sheet, x, y) => gridLoad(c, sheet, frame, x, y - 7),
+		})),
+	},
+	{
+		name: 'Kit carriers', shelf: 'Records', source: 'kits', change: 'Shape',
+		note: 'The cradle exposes the interchangeable part in a kit. A raised catch marks an update. A clone leaves the original in its pocket.',
+		samples: names.flatMap((name, part) => [1, 2].map(v =>
+			painted(name + (v === 1 ? ' · v1' : ' · v2+'), (c, x, y) => kitBox(c, x, y, part, part, v)))),
+	},
 	{
 		name: 'Record cartons', shelf: 'Packages', source: 'yard', change: 'Key mask',
 		note: 'The key selects tape and a punched seal. Every third key repeats the finish. A raised tab marks revision 2 and later.',
@@ -140,8 +158,8 @@ export const cargoIndex: readonly CargoFamily[] = [
 	},
 	{
 		name: 'Kafka log entries', shelf: 'Records', source: 'log', change: 'State',
-		note: 'Each tab marks an append. Reading lifts the original and returns it to the same pocket. Expiry removes it.',
-		samples: logPaper.map((strip, i) => frames('Entry ' + (i + 1), strip, true)),
+		note: 'One or two marks identify the revision. Pickup copies the record. The original stays put until expiry.',
+		samples: [logPaper.original, logPaper.revised].map((strip, i) => frames('Revision ' + (i + 1), strip, true)),
 	},
 	{
 		name: 'Shared row keys', shelf: 'Records', source: 'models', change: 'Shape',
@@ -225,6 +243,7 @@ export async function loadCargoIndex(): Promise<CargoSheets> {
 		img.src = cargoSources[id].url;
 		await img.decode();
 		if (id === 'yard') prepareCargo(img);
+		if (id === 'kits') prepareKitCargo(img);
 		sheets[id] = id === 'models' ? await prepareModels(img) : img;
 	}));
 	return sheets;

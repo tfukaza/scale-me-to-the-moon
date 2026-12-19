@@ -1,5 +1,6 @@
 import { createWorld, nextRandomState, type Phase, type SimulationWorld, type WorldEvent } from '../world';
 import { Traffic } from '../traffic';
+import { LinkLosses, type LinkLoss } from './link-loss';
 
 /**
  * What runs on an engine. The engine owns the clock, the event queue, ids, random draws and the packet record.
@@ -19,6 +20,7 @@ export interface EngineOptions<E> {
 	readonly intervalMs?: number;
 	/** How long a graded run lasts. An open-ended floor has none. */
 	readonly durationMs?: number;
+	readonly linkLoss?: readonly LinkLoss[];
 	/** Commands known before the run starts, such as a scripted fault. At equal times they precede an interval's opening. */
 	readonly commands?: readonly { readonly at: number; readonly event: E }[];
 }
@@ -29,6 +31,7 @@ type Tick<C> = { readonly clock: 'open' } | { readonly clock: 'close'; readonly 
 export interface EngineSave<E, C> {
 	now: number;
 	nextId: number;
+	nextMessageId?: number;
 	random: number;
 	streams?: [string, number][];
 	events: WorldEvent<E | Tick<C>>[];
@@ -54,6 +57,7 @@ function streamSeed(seed: number, name: string) {
 export class Engine<E extends object, C = undefined, S = unknown> {
 	/** Every packet movement of the run, for the floor to play back. */
 	readonly traffic = new Traffic();
+	readonly linkLoss: LinkLosses;
 	readonly intervalMs: number;
 	readonly durationMs?: number;
 	private readonly world: SimulationWorld<Map<string, S>, E | Tick<C>, number>;
@@ -64,6 +68,7 @@ export class Engine<E extends object, C = undefined, S = unknown> {
 	constructor(private readonly model: Model<E, C>, private readonly seed: number, options: EngineOptions<E> = {}) {
 		this.intervalMs = options.intervalMs ?? 1000;
 		this.durationMs = options.durationMs;
+		this.linkLoss = new LinkLosses(options.linkLoss ?? [], name => this.stream(name));
 		if (!(this.intervalMs > 0) || !Number.isFinite(this.intervalMs)) throw new RangeError('Invalid interval');
 		if (this.durationMs !== undefined && !(this.durationMs > 0)) throw new RangeError('Invalid duration');
 		this.world = createWorld<Map<string, S>, E | Tick<C>, number>({
@@ -95,6 +100,7 @@ export class Engine<E extends object, C = undefined, S = unknown> {
 
 	/** The simulated clock in milliseconds. */
 	get now() { return this.world.timeMs; }
+	get nextEventTime() { return this.world.nextEventTime; }
 	/** The interval the clock stands in. On a boundary this is the one about to begin. */
 	get interval() { return Math.floor(this.world.timeMs / this.intervalMs); }
 	/** Whether the interval the clock stands in has opened. It has not when the clock rests on a boundary. */
@@ -142,7 +148,7 @@ export class Engine<E extends object, C = undefined, S = unknown> {
 	/** The clock, ids, draws and pending events. The model saves `states` and its own totals alongside. */
 	checkpoint(): EngineSave<E, C> {
 		return {
-			now: this.world.timeMs, nextId: this.world.nextId, random: this.world.randomState,
+			now: this.world.timeMs, nextId: this.world.nextId, nextMessageId: this.traffic.nextMessageId, random: this.world.randomState,
 			streams: [...this.streams], events: this.world.pendingEvents(),
 		};
 	}
@@ -156,6 +162,7 @@ export class Engine<E extends object, C = undefined, S = unknown> {
 		if (streams.some(([name, state]) => typeof name !== 'string' || !Number.isInteger(state) || state < 0 || state > 0xffffffff))
 			throw new Error('Invalid saved random streams');
 		this.world.restore({ timeMs: saved.now, nextId: saved.nextId, randomState: saved.random, events, data: states });
+		this.traffic.restoreMessageIds(saved.nextMessageId);
 		this.streams.clear();
 		for (const [name, state] of streams) this.streams.set(name, state);
 		this.begun = this.world.pendingEvents().some(({ value }) => isTick(value) && value.clock === 'close');

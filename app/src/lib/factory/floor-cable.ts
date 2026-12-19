@@ -3,7 +3,7 @@ import { cableCurve } from './ethernet-jack';
 import { mountRise } from './floor-exhaust';
 
 // Routing and editing live on the floor. Both plugs meet the centerline of
-// the pedestal wall. Only the light travels down the sagging optical core.
+// the pedestal wall. Only the light travels along the optical core.
 export const socketRise = mountRise / 2;
 interface Fiber {
 	mounts: Point[];

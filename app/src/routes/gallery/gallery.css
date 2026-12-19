@@ -1,0 +1,436 @@
+.gallery {
+	--edge: var(--lunar-edge);
+	--glow: #8ce8cf;
+	--quiet: #abc1d3;
+	--line: #334b5d;
+	--space: clamp(14px, 2.4vw, 36px);
+	position: fixed;
+	inset: 0;
+	display: grid;
+	grid-template-rows: auto auto minmax(0, 1fr);
+	background: #101b25;
+	color: var(--lunar-text);
+	padding: env(safe-area-inset-top) 0 0;
+	margin: 0;
+	max-width: none;
+	font: var(--game-reading);
+}
+.gallery *,
+.gallery *::before,
+.gallery *::after {
+	box-sizing: border-box;
+}
+.gallery button,
+.gallery select,
+.gallery input {
+	background-color: transparent;
+	color: inherit;
+	border: none;
+	padding: 0;
+	margin: 0;
+	font: inherit;
+}
+.gallery button,
+.gallery summary,
+.gallery select {
+	cursor: pointer;
+}
+.gallery :focus-visible {
+	outline: 2px solid var(--lunar-amber);
+	outline-offset: -3px;
+}
+.gallery a {
+	color: var(--glow);
+	text-decoration: none;
+}
+.gallery a:hover {
+	text-decoration: underline;
+	text-underline-offset: 4px;
+}
+.gallery header {
+	display: flex;
+	align-items: center;
+	gap: 24px;
+	padding: 16px var(--space) 12px;
+}
+.gallery h1,
+.gallery h2 {
+	font: var(--game-title);
+	color: var(--lunar-sand);
+	margin: 0;
+	line-height: 1.4;
+}
+.gallery .gx-back,
+.gallery .gx-find,
+.gallery .gx-play {
+	display: flex;
+	gap: 10px;
+	align-items: center;
+}
+.gallery .gx-back {
+	color: var(--quiet);
+	min-height: 44px;
+}
+.gallery .gx-back span {
+	padding-right: 24px;
+	border-right: 1px solid var(--edge);
+}
+.gallery .gx-gallery-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	font: var(--game-label);
+}
+.gallery .gx-find {
+	padding-left: 14px;
+	width: min(40%, 384px);
+	margin-left: auto;
+	background: #0c151e;
+	border: 1px solid var(--edge);
+}
+.gallery .gx-find input {
+	outline: none;
+	height: 42px;
+	width: 100%;
+	min-width: 0;
+	font: var(--game-label);
+	color: var(--lunar-light);
+}
+.gallery .gx-find:focus-within {
+	border-color: var(--glow);
+}
+.gallery .gx-find input::placeholder {
+	color: var(--quiet);
+}
+.gallery .gx-find button {
+	display: grid;
+	place-items: center;
+	min-width: 42px;
+	height: 42px;
+}
+.gallery nav {
+	display: flex;
+	gap: 7px;
+	overflow: auto;
+	scrollbar-width: thin;
+	scrollbar-color: var(--edge) transparent;
+	padding: 0 var(--space) 14px;
+	border-bottom: 1px solid var(--line);
+}
+.gallery nav button {
+	height: 42px;
+	font: var(--game-label);
+	border: 1px solid var(--line);
+	background: #192936;
+	padding: 0 15px;
+	color: #cadce5;
+}
+.gallery nav button[aria-pressed='true'] {
+	background: var(--glow);
+	border-color: var(--glow);
+	color: #12292a;
+}
+.gallery nav button:hover,
+.gallery .gx-tile:hover {
+	border-color: #a1bdcd;
+}
+.gallery .shelves {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) clamp(334px, 30vw, 482px);
+	min-height: 0;
+}
+.gallery section,
+.gallery aside,
+.gallery dialog {
+	overflow: auto;
+	scrollbar-width: thin;
+	scrollbar-color: var(--edge) transparent;
+	overscroll-behavior: contain;
+}
+.gallery section {
+	padding: 0 var(--space) 48px;
+}
+.gallery .gx-count {
+	display: flex;
+	justify-content: space-between;
+	padding: 18px 0 13px;
+	color: var(--quiet);
+	font: var(--game-label);
+}
+.gallery .gx-rack {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(174px, 1fr));
+	gap: 12px;
+}
+.gallery .gx-tile {
+	display: flex;
+	flex-direction: column;
+	border: 1px solid var(--line);
+	background: #192936;
+	text-align: left;
+	min-width: 0;
+}
+.gallery .gx-tile.wide {
+	grid-column: span 2;
+}
+.gallery .gx-tile[aria-pressed='true'] {
+	border-color: var(--glow);
+	background: #203e43;
+}
+.gallery .gx-tile[aria-pressed='true'] .gx-tag {
+	color: var(--glow);
+}
+.gallery .gx-plate {
+	width: 100%;
+	position: relative;
+	display: block;
+	isolation: isolate;
+	background:
+		radial-gradient(#4e687559 1px, transparent 1px) 50% 50% / 16px 16px,
+		radial-gradient(ellipse at center, #22394a, #132331 80%);
+}
+.gallery .gx-tile .gx-plate {
+	height: clamp(164px, 19vh, 205px);
+}
+.gallery .gx-tag {
+	display: flex;
+	align-items: center;
+	min-height: 47px;
+	padding: 7px 12px;
+	font: var(--game-label);
+	color: var(--lunar-light);
+	overflow-wrap: anywhere;
+}
+.gallery aside,
+.gallery dialog {
+	border: none;
+	background: #172633;
+	color: inherit;
+}
+.gallery aside {
+	border-left: 1px solid var(--edge);
+}
+.gallery .gx-inspector {
+	padding: 24px min(2vw, 26px) 36px;
+	display: flex;
+	flex-direction: column;
+	gap: 15px;
+}
+.gallery .gx-heading {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 14px;
+}
+.gallery .gx-heading small {
+	display: block;
+	color: var(--glow);
+	font: var(--game-label);
+	margin-bottom: 4px;
+}
+.gallery h2 {
+	font-size: 21px;
+}
+.gallery .specimen {
+	height: clamp(222px, 31vh, 336px);
+	border: 1px solid var(--edge);
+	background-color: #10202c;
+}
+.gallery .specimen::after,
+.gallery .specimen::before {
+	position: absolute;
+	content: '';
+	width: 11px;
+	height: 11px;
+	pointer-events: none;
+}
+.gallery .specimen::after {
+	right: 8px;
+	bottom: 8px;
+	border-bottom: 2px solid var(--lunar-rim);
+	border-right: 2px solid var(--lunar-rim);
+}
+.gallery .specimen::before {
+	left: 8px;
+	top: 8px;
+	border-top: 2px solid var(--lunar-rim);
+	border-left: 2px solid var(--lunar-rim);
+}
+.gallery .gx-transport,
+.gallery .gx-variants {
+	display: flex;
+	gap: 6px;
+	align-items: stretch;
+}
+.gallery .gx-inspector button,
+.gallery .nothing button,
+.gallery select,
+.gallery .gx-play {
+	min-height: 44px;
+	background-color: #223848;
+	border: 1px solid var(--edge);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+.gallery .gx-inspector button {
+	width: 44px;
+	flex-shrink: 0;
+}
+.gallery .gx-inspector button:hover,
+.gallery .gx-play:hover,
+.gallery .nothing button:hover {
+	border-color: var(--glow);
+	color: var(--glow);
+}
+.gallery select {
+	min-width: 0;
+	flex: 1;
+	font: var(--game-label);
+	padding: 0 7px;
+	padding-inline-end: var(--ui-select-arrow);
+}
+.gallery .gx-counter {
+	min-width: 0;
+	flex: 1;
+	text-align: center;
+	display: grid;
+	align-items: center;
+	font: var(--game-label);
+	padding-inline: 8px;
+}
+.gallery input[type='range'] {
+	width: 100%;
+	accent-color: var(--glow);
+	cursor: pointer;
+}
+.gallery p {
+	margin: 0;
+	line-height: 1.65;
+}
+.gallery .gx-play {
+	background: #19363c;
+	border-color: #467972;
+	padding: 8px 14px;
+}
+.gallery .gx-related {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+	align-items: center;
+	font: var(--game-label);
+	color: var(--quiet);
+}
+.gallery .gx-related button {
+	font: inherit;
+	width: auto;
+	min-height: 36px;
+	padding: 6px 10px;
+}
+.gallery details {
+	border-top: 1px solid var(--line);
+	font: var(--game-label);
+	color: var(--quiet);
+}
+.gallery summary {
+	padding: 12px 0;
+}
+.gallery code,
+.gallery details a {
+	display: block;
+	overflow-wrap: anywhere;
+	padding: 4px 0;
+	font: 13px/1.45 monospace;
+}
+.gallery dialog {
+	padding: 0;
+	width: min(94vw, 520px);
+	max-height: 92dvh;
+	max-width: none;
+	border: 1px solid var(--lunar-rim);
+	margin: auto;
+}
+.gallery dialog::backdrop {
+	background: #071018c9;
+}
+.gallery .nothing {
+	grid-column: 1/-1;
+	padding: 42px 0;
+}
+.gallery .nothing button {
+	margin-top: 12px;
+	padding-inline: 20px;
+}
+@media (max-width: 980px) {
+	.gallery nav button {
+		padding-inline: 10px;
+	}
+	.gallery .gx-rack {
+		grid-template-columns: repeat(auto-fill, minmax(163px, 1fr));
+	}
+}
+@media (max-width: 840px) {
+	.gallery .shelves {
+		grid-template-columns: 1fr;
+	}
+	.gallery .gx-inspector {
+		padding: 16px;
+	}
+	.gallery .gx-back span {
+		display: none;
+	}
+	.gallery .gx-back {
+		width: 34px;
+		justify-content: center;
+	}
+	.gallery header {
+		gap: 10px;
+		padding-block: 7px;
+	}
+	.gallery .gx-find {
+		width: 50%;
+	}
+	.gallery .gx-tile .gx-plate {
+		height: 154px;
+	}
+}
+@media (max-width: 600px) {
+	.gallery header {
+		flex-wrap: wrap;
+		gap: 3px 10px;
+		padding-bottom: 10px;
+	}
+	.gallery .gx-find {
+		width: 100%;
+	}
+	.gallery .gx-gallery-link {
+		margin-left: auto;
+	}
+	.gallery nav {
+		padding-bottom: 9px;
+	}
+	.gallery .gx-count {
+		padding: 12px 0;
+	}
+	.gallery .gx-rack {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 9px;
+	}
+	.gallery .gx-tile .gx-plate {
+		height: 136px;
+	}
+	.gallery .gx-tag {
+		font-size: 12px;
+		padding: 6px 9px;
+	}
+	.gallery .gx-inspector {
+		gap: 11px;
+	}
+	.gallery .specimen {
+		height: clamp(180px, 31dvh, 300px);
+	}
+	.gallery .gx-tile.wide {
+		grid-column: span 2;
+	}
+}

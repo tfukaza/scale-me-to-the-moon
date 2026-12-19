@@ -8,7 +8,8 @@
 		"build": "vite build",
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
-		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"check": "svelte-kit sync && npm run check:compile && svelte-check --tsconfig ./tsconfig.json",
+		"check:compile": "node scripts/compile-budget.mjs",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"test": "vitest run",
 		"test:watch": "vitest"
@@ -24,7 +25,7 @@
 		"vitest": "^4.1.2"
 	},
 	"dependencies": {
-		"lucide-svelte": "^0.469.0",
+		"98.css": "0.1.21",
 		"pixi.js": "^8.17.1"
 	}
 }

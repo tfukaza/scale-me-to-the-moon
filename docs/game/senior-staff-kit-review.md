@@ -15,7 +15,7 @@ My first port would be **One GPU down**. Seven crews want a small package quickl
 
 The fastest fleet to finish all the work makes someone wait too long for the first part. The player can move the short queue's cable and see which worker takes it. Keep a worker occupied as the rest of the crate fills. A receipt for accepting the order would teach the wrong thing here.
 
-The [independent kit replay](../../tools/art/lunar/review-inference-kits.mjs) fed stamped **Read Package** orders through the existing broker, slots, clock and packing check. For these loads, trying dedicated slots first reproduced the original counts and both p95s in all four layouts on both seeds. Trying routine slots first changed lending from 353 to 402 ms and from 346 to 380 ms on the second seed. Both still passed. The original scheduler picks the earliest free slot. The kit tries idle slots in registration order. Pick a documented tie rule before promising timing parity.
+The independent kit replay fed stamped **Read Package** orders through the existing broker, slots, clock and packing check. For these loads, trying dedicated slots first reproduced the original counts and both p95s in all four layouts on both seeds. Trying routine slots first changed lending from 353 to 402 ms and from 346 to 380 ms on the second seed. Both still passed. The original scheduler picks the earliest free slot. The kit tries idle slots in registration order. Pick a documented tie rule before promising timing parity.
 
 The replay uses the campaign's 24 and 180 units of output, fixed setup and per-unit times. Show repeated parts as a stack with a quantity. The model calls the end of setup the first token. It assumes a speed change for multiple healthy slots, without forming real batches. The original supplies the price and grade. For a separate packing check, I changed the local recipe from 24 to 23 parts while leaving crew orders alone. In the reserved layout, first output improved from 694 to 670 ms and all seven short packages failed inspection. A speedup obtained by doing less work should be visible to the player.
 
@@ -119,7 +119,7 @@ Make it a scheduled maintenance puzzle. Let the player see the third web replica
 
 ## Other ranked exercises
 
-The [desk](../../app/src/lib/factory/ScenarioDesk.svelte) uses [menu chapters](../../app/src/lib/campaign/chapters.ts). The [rank registry](../../app/src/lib/campaign/rank-chapters.ts) also contains 23 Senior and 37 Staff workloads outside that menu. [Standalone levels are disabled](../../app/src/lib/release.ts). I checked these separately for concepts and reran the repository's [recorded simulation comparisons](../../app/src/lib/campaign/__tests__/golden-outcomes.test.ts). All 60 have starter runs on both seeds. Five Stay online goals also have solved fixtures there. The other 55 were not individually solved for this review.
+The [desk](../../app/src/lib/factory/ScenarioDesk.svelte) uses [menu chapters](../../app/src/lib/campaign/chapters.ts). The [rank registry](../../app/src/lib/campaign/rank-chapters.ts) also contains 23 Senior and 37 Staff workloads outside that menu. [Standalone levels are disabled](../../app/src/lib/release.ts). I checked these separately for concepts and reran the repository's recorded simulation comparisons. All 60 have starter runs on both seeds. Five Stay online goals also have solved fixtures there. The other 55 were not individually solved for this review.
 
 | Rank | Workloads by ID | Preserve when adapting |
 |---|---|---|
@@ -134,13 +134,8 @@ The [desk](../../app/src/lib/factory/ScenarioDesk.svelte) uses [menu chapters](.
 
 ## Reproduce the review
 
-With the [study server](works.md) running, use the repository root. Both commands accept YARD_URL and print JSON without changing saves.
+On the [study server](works.md), compare the two designs for a goal in a fresh browser profile. Run each design to its deadline and record the customer outcomes.
 
-```sh
-node tools/art/lunar/review-upper-kits.mjs
-node tools/art/lunar/review-inference-kits.mjs
-```
-
-The [campaign comparison](../../tools/art/lunar/review-upper-kits.mjs) inventories both ranks and checks **28 goals × two designs × two seeds = 112 runs** before extra experiments. It uses [installed missions](../../app/src/lib/campaign/workshop-run.ts), the actual [construction demands](../../app/src/lib/campaign/infrastructure.ts) and the [calendar grading rule](../../app/src/lib/game/resources/portfolio.ts). Each run starts fresh, without additional warmup, and ends at its own deadline. Video runs last 20–30 seconds, infrastructure 18–30 seconds, AI 12–18 seconds and calendars 30–365 days. Fixed workloads may ignore the seed. The probes reproduce selected consequences. They do not establish equivalence of a complete port.
+The campaign comparison inventoried both ranks and checked **28 goals × two designs × two seeds = 112 runs** before extra experiments. It uses [installed missions](../../app/src/lib/campaign/workshop-run.ts), the actual [construction demands](../../app/src/lib/campaign/infrastructure.ts) and the [calendar grading rule](../../app/src/lib/game/resources/portfolio.ts). Each run starts fresh, without additional warmup, and ends at its own deadline. Video runs last 20–30 seconds, infrastructure 18–30 seconds, AI 12–18 seconds and calendars 30–365 days. Fixed workloads may ignore the seed. The probes reproduce selected consequences. They do not establish equivalence of a complete port.
 
 Separate automated browser sessions checked the desk, chapter openings and selected measurements including Video final review, Live sports, Hybrid migration and Capacity plan. On Live sports the failed summary still showed 100% served and zero shortage. The Overtime detail exposed 911.4 expired host-hours. Start a failed replay on the first expired lot in that forecast. These were automated reviews, with no human difficulty study or full manual clear of every chapter.

@@ -1,8 +1,14 @@
 <script lang="ts">
+	import RoofGrip from '$lib/factory/RoofGrip.svelte';
+	import { roofGripPoint } from '$lib/factory/roof-grip';
 	import { raisedCable, socketRise } from './floor-cable';
 	import { alignedSpan } from './pixel-density';
 	import { TrafficPlayback, type SlotRow } from './traffic-playback';
 	import type { FloorState } from './floor-state';
+	import { roofMount, roofRise, type OpenRoof } from './open-roof';
+	import { serviceDeckRise } from './deck-grid';
+	import { roofMin, type RoofSize } from '../game/resources/node-program';
+	import { neighbor } from '../game/resources/module-grid';
 	import { warning } from './floor-exhaust';
 	import type { TrafficView } from '../game/traffic';
 	/** Simulated ms a machine keeps its busy animation after a packet leaves it, when the host has no playhead. */
@@ -12,6 +18,8 @@
 	import { playCableSnap } from '$lib/audio/cues';
 	import { CableStretch } from '$lib/audio/cable-stretch';
 	import { cableColors } from './cable-colors';
+	import { buildingCableRuns, fabricFloor } from './fabric-floor';
+	import { cableUnderpasses } from './cable-underpass';
 	import { cablesUnder, dropSummary, linksAfterDrop, type CableDrop } from './cable-drop';
 	import { cableDropTarget, cableProposal, type CablePolicy } from './cable-target';
 	import OrbitalTraffic from '$lib/factory/OrbitalTraffic.svelte';
@@ -24,23 +32,28 @@
 	import CameraControls from './CameraControls.svelte';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import { computeSimplePath, interpolatePolyline, polylineLength, type Point } from '$lib/game/polyline';
-	import { cameraFrame, fitPixels, zoomCenter } from './pixel-camera';
+	import { cameraFrame, fitPixels, inspectionSpace, zoomCenter, type ViewFrame } from './pixel-camera';
+	import { reverseTurn, turnBoard, turnDirection, turnFabric, turnLink, turnOpenRoof, turnPaths, turnPoint, turnProjection, turnRims, turnSide } from './board-orbit';
+	import type { Direction } from '../game/resources/module-grid';
+	import { adapterInset, adapterInsetAt, modemBounds, modemClearance } from './desk-modem';
 	import { podStackHeight } from './pod-art';
 	import {
 		boardPoint, socketRadius, pickRim, rimPoint, rimSides, rimEdge,
 		cablePaths,
 		clampPlacement,
 		deckPlacement,
+		floorAspectRatio,
 		floorSize,
 		project,
 		unproject,
 		suggestedCache,
+		type CableWalls,
 	} from './isometric';
 	import {
 		cableMismatch,
 		fiberConnection,
 		fiberMount,
-		footprintRadius, machineGrid, platformAt, occupiedAt, nearestOpenTile, machineRadius,
+		footprintRadius, machineGrid, platformAt, occupiedAt, nearestOpenTile, machineRadius, platformRadius, tileSize, tileCenter,
 		deckBounds,
 
 		machines,
@@ -51,9 +64,9 @@
 	} from './topology';
 
 	// Rebuild on zoom changes. Keep the visible stroke thin while enlarging its grab area.
-	function rimHandles(radius: number, thickness: number) {
+	function rimHandles(radius: number, thickness: number, halfHeight = radius) {
 		return rimSides.map(side => {
-			const [a, b] = rimEdge(radius, side);
+			const [a, b] = rimEdge(radius, side, halfHeight);
 			const width = Math.abs(a.x - b.x), rise = Math.abs(a.y - b.y);
 			const upper: string[] = [], lower: string[] = [], strokeUpper: string[] = [], strokeLower: string[] = [];
 			const inset = (thickness - 10) / 2;
@@ -77,9 +90,6 @@
 		});
 	}
 	const requestTiles = [0, 1, 2, 3, 4, 5];
-	// The compact fiber head has one jack.
-	const fiberJack: RimPort = { side: 'right', offset: 0 };
-
 	interface MapSimulation extends Pick<FloorState, 'readLine' | 'recentRefusal'> {
 		flow: ReadonlyMap<string, number>;
 		replyFlow: ReadonlyMap<string, number>;
@@ -97,7 +107,7 @@
 		cableNote?(a:string,b:string):string;
 	}
 	let {
-		board,
+		board: installedBoard,
 		sim,
 		revision,
 		downLink = null,
@@ -119,7 +129,7 @@
 		highlight = '',
 		selected = '',
 		followSelection = true, fitBoard = false,
-		suggestion,
+		suggestion: installedSuggestion,
 		beginMove,
 		endMove,
 		cableDrop, dropOnCable,
@@ -127,9 +137,21 @@
 		placePlatform,
 		publishingStack = false, markedPath=[], placingArt, placingLabel, resumeTraffic, clock,
 		onCameraMove,
+		openRoof,
+		inspectionPanel,
+		roofToolbar,
+		roofTransport,
+		allowOrbit = false,
+		viewTurn = $bindable<Direction>(0),
 	}: {
 		board: Board;
 		sim: MapSimulation;
+		openRoof?: OpenRoof;
+		inspectionPanel?: HTMLElement;
+		roofToolbar?: HTMLElement;
+		roofTransport?: HTMLElement;
+		allowOrbit?: boolean;
+		viewTurn?: Direction;
 		/** The simulated time to show, when the host paces the floor itself. Defaults to `sim.clock`. */
 		clock?: { readonly playhead: number; readonly previous: number };
 		revision: number;
@@ -176,11 +198,21 @@
 	const ghostArt = $derived(placingArt ?? (publishingStack && placing ? publishingArt[placing] : undefined));
 	const ghostLabel = $derived(placing && stackLabel(placingLabel ?? machines[placing].name, ghostArt));
 	let view: HTMLDivElement, camera: HTMLDivElement, world: HTMLDivElement, layer: HTMLDivElement;
+	const installedGrid = $derived.by(() => { revision; return machineGrid(installedBoard); });
+	const board = $derived(viewTurn ? turnBoard({ ...installedBoard, nodes: installedGrid }, viewTurn) : installedBoard);
+	const suggestion = $derived(installedSuggestion && turnPoint(installedSuggestion, viewTurn));
+	const fiberJack = $derived<RimPort>({ side: turnSide('right', viewTurn), offset: 0 });
+	const shownRoof = $derived(turnOpenRoof(openRoof, viewTurn));
 	let pixels = $state(1), dpr = $state(1),
 		cameraWidth = $state(floorSize.width),
 		cameraHeight = $state(floorSize.height),
 		viewHeight = $state(floorSize.height),
 		center = $state({ x: 530, y: 350 });
+	let roofFrame: { host: string; space: ViewFrame } | undefined;
+	function manualCameraMove() {
+		roofFrame = undefined;
+		onCameraMove?.();
+	}
 	let hovered = $state(''), focused = $state(''), rimHover = $state('');
 	type Grip = { id: string; port: RimPort };
 	let hoverGrip = $state.raw<Grip | null>(null), sourceGrip = $state.raw<Grip | null>(null), targetGrip = $state.raw<Grip | null>(null);
@@ -190,21 +222,26 @@
 	let placementNotice = $state('');
 	let reduceMotion = $state(false), animateAnyway = $state(false);
 	const platforms=$derived(board.platforms?.map(p=>({...p,base:p.width})));
-	const bounds = $derived.by(() => {
-		revision;
-		if(!platforms?.length)return deckBounds(board);
-		const x=Math.min(...platforms.map(p=>p.x)),y=Math.min(...platforms.map(p=>p.y));
-		return {x,y,width:Math.max(...platforms.map(p=>p.x+p.width))-x,height:Math.max(...platforms.map(p=>p.y+p.height))-y,base:platforms[0].width};
-	});
-	const grid = $derived.by(() => {
-		revision;
-		return machineGrid(board);
-	});
+	function floorBounds(board: Board) {
+		const pads = board.platforms;
+		if (!pads?.length) return deckBounds(board);
+		const x = Math.min(...pads.map(p => p.x)), y = Math.min(...pads.map(p => p.y));
+		return { x, y, width: Math.max(...pads.map(p => p.x + p.width)) - x,
+			height: Math.max(...pads.map(p => p.y + p.height)) - y, base: pads[0].width };
+	}
+	const bounds = $derived.by(() => { revision; return floorBounds(board); });
+	const installedById = $derived(new Map(installedGrid.map(n => [n.id, n])));
+	const grid = $derived(viewTurn ? board.nodes : installedGrid);
 	const byId = $derived(new Map(grid.map(n => [n.id, n])));
 	function inspectInstalled(node: Machine) {
 		// A legacy machine may have a separate visual pose. Inspect the live model.
-		const installed = board.nodes.find(n => n.id === node.id);
+		const installed = installedBoard.nodes.find(n => n.id === node.id);
 		if (installed) inspect(installed);
+	}
+	const onInstalledFloor = (p: Point) => turnPoint(p, reverseTurn(viewTurn));
+	function installedLink(link: Connection) {
+		return viewTurn ? installedBoard.links.find(wire => wire[0] === link[0] && wire[1] === link[1] && wire[2] === link[2])
+			?? turnLink(link, reverseTurn(viewTurn)) : link;
 	}
 	// Sandbox owns a plain mutable board and signals changes with its revision.
 	const nodes = $derived.by(() => {
@@ -245,7 +282,8 @@
 					sprite: machineSprite(n.kind, n.level, art),
 					modules: n.modules,
 					moduleDescription: n.modules?.map(module => stackNames[module.art] + ' · ' + module.status).join(', '),
-					fixed:n.fixed, instancePhase:n.instancePhase,copies:n.copies, cluster:n.cluster,
+					fixed:n.fixed, instancePhase:n.instancePhase,copies:n.copies, cluster:n.program ? undefined : n.cluster,
+					program: n.program, span: n.span,
 					...project(byId.get(n.id)!),
 					status,
 					queue: showQueueFeedback ? sim.queueFeedback?.(n) : undefined,
@@ -258,14 +296,53 @@
 			})
 			.sort((a, b) => a.y - b.y);
 	});
+	const roofGrid = $derived(shownRoof?.grid);
+	const roofWidth = $derived(shownRoof?.width);
+	const mount = $derived(roofGrid && roofWidth ? roofMount(roofGrid, roofWidth) : undefined);
+	const roof = $derived(shownRoof && mount && byId.has(shownRoof.host) ? { program: shownRoof, mount } : undefined);
+	const roofHost = $derived(roof?.program.host);
+	const mountedRise = $derived(roofHost ? roofRise(byId.get(roofHost)?.program?.storeys) : 0);
+	const closedNodes = $derived(roofHost ? nodes.filter(n => n.id !== roofHost) : nodes);
 	// Traffic ticks leave cable geometry unchanged. Reuse the routed polylines until a socket moves.
-	let geometryKey='', previousPaths:ReturnType<typeof cablePaths>;
-	const paths = $derived.by(() => {
+	let geometryKey='', previousPaths:ReturnType<typeof cablePaths>, previousFabric: ReturnType<typeof fabricFloor> | undefined;
+	let previousWalls = new Map<string, CableWalls>();
+	let installedKey = '', installedPaths: ReturnType<typeof cablePaths>, installedFabric: ReturnType<typeof fabricFloor> | undefined;
+	let installedWalls = new Map<string, CableWalls>();
+	let underpasses: ReturnType<typeof cableUnderpasses<string>>;
+	const cableGeometry = $derived.by(() => {
 		revision;
-		const key=JSON.stringify([bounds,grid.map(n=>[n.id,n.x,n.y,n.kind,n.art]),board.links]);
-		if (key!==geometryKey) { previousPaths=cablePaths(board.links, byId, bounds);geometryKey=key; }
-		return previousPaths;
+		const area = floorBounds(installedBoard);
+		const layout = JSON.stringify([area, installedGrid.map(n => [n.id, n.x, n.y, n.kind, n.art, n.span]),
+			installedBoard.links, installedBoard.fabricWAN, installedBoard.platforms]);
+		if (layout !== installedKey) {
+			installedFabric = installedBoard.fabricWAN ? fabricFloor(installedBoard, installedById, area) : undefined;
+			installedWalls = new Map();
+			installedPaths = installedFabric?.paths ?? cablePaths(installedBoard.links, installedById, area, undefined, installedWalls);
+			installedKey = layout;
+		}
+		const key = viewTurn + layout;
+		if (key!==geometryKey) {
+			previousFabric = installedFabric && turnFabric(installedFabric, viewTurn);
+			previousWalls = viewTurn ? new Map([...installedWalls].map(([id, [from, to]]) =>
+				[id, [turnSide(from, viewTurn), turnSide(to, viewTurn)]])) : installedWalls;
+			previousPaths = previousFabric?.paths ?? (viewTurn ? turnPaths(installedPaths, viewTurn) : installedPaths);
+			const foundations = [...byId.values()].map(node => ({
+				...project(node), id: node.id, halfWidth: socketRadius(node), halfDepth: socketRadius(node, 'bottom'),
+			}));
+			for (const panel of previousFabric?.panels ?? [])
+				foundations.push({ ...panel, halfWidth: tileSize, halfDepth: tileSize });
+			const physical: { id: string; pts: Point[]; fabric?: boolean }[] =
+				previousFabric?.physical ?? [...previousPaths].map(([id, pts]) => ({ id, pts }));
+			underpasses = cableUnderpasses(foundations, physical.map(run => {
+				const [from, to] = run.id.split('>');
+				return { ...run, from, to };
+			}));
+			geometryKey=key;
+		}
+		return { paths: previousPaths, walls: previousWalls, fabric: previousFabric, underpasses };
 	});
+	const paths = $derived(cableGeometry.paths);
+	const focusedCables = $derived(selected ? buildingCableRuns(selected, paths.keys(), cableGeometry.fabric?.physical) : undefined);
 	const jackets = $derived(cableColors(paths));
 	const routes = $derived.by(() => {
 		revision;
@@ -278,7 +355,23 @@
 			return [{
 				id, link, jacket: jackets.get(id), fixed:!!a.fixed || !!b.fixed || !!lockedLink?.(from, to), repliesBlocked: link[3] === 'block', fromLabel: a.label, toLabel: b.label, down: id === downLink || !!sim.lineDown?.(link[2]??''),
 				mismatch: sim.connectionIssue?.(a.id,b.id) ?? (schematic ? '' : cableMismatch(a, b)), note: sim.cableNote?.(a.id,b.id) ?? '', pts, length: polylineLength(pts),
+				tails: cableGeometry.fabric?.tails.get(id),
+				panelPasses: cableGeometry.fabric?.flights.get(id)?.panelPasses,
+				walls: cableGeometry.walls.get(id),
 			}];
+		});
+	});
+	const patchedCables = $derived.by(() => {
+		const fabric = cableGeometry.fabric;
+		if (!fabric) return undefined;
+		const byLink = new Map(routes.map(route => [route.id, route]));
+		return fabric.physical.map(run => {
+			const [from, to] = run.id.split('>');
+			const reverse = to + '>' + from;
+			const own = run.members.filter(id => id === run.id || id === reverse);
+			const statuses = (own.length ? own : run.members).map(id => byLink.get(id));
+			return { id: run.id, pts: run.pts, walls: run.walls, jacket: run.jacket, length: polylineLength(run.pts),
+				down: statuses.every(route => route?.down), mismatch: '', fixed: true, fabric: run.fabric };
 		});
 	});
 	const corners = $derived([
@@ -297,7 +390,8 @@
 	let coarsePointer = $state(false);
 	const rimThickness = $derived(Math.max(10, (coarsePointer ? 44 : 24) / scale));
 	const endpointSize = $derived(Math.max(12, (coarsePointer ? 44 : 16) / scale));
-	const machineRims = $derived(rimHandles(footprintRadius('app'), rimThickness));
+	const machineRims = $derived(rimHandles(machineRadius, rimThickness));
+	const platformRims = $derived(rimHandles(platformRadius, rimThickness));
 	const fiberRims = $derived(rimHandles(footprintRadius('client'), rimThickness));
 	const viewport = $derived(cameraFrame(cameraWidth, cameraHeight, center, scale));
 	// Only the excess at the right and bottom is clipped. Panning, hit testing
@@ -309,23 +403,25 @@
 	});
 	const minPixels = $derived(Math.max(1, Math.round(dpr)));
 	const maxPixels = $derived(Math.max(minPixels * 4, fitPixels(cameraWidth, cameraHeight, frame, dpr)));
-	function placement(p: Point) {
+	const placingRadius = $derived(placing ? footprintRadius(placing, ghostArt) : machineRadius);
+	function placement(p: Point, radius = placingRadius) {
 		if(platforms){
 			const platform = platformAt(platforms, p);
 			if(!platform)return null;
-			return clampPlacement(p, platform);
+			return clampPlacement(p, platform, radius);
 		}
-		return deckPlacement(p, bounds);
+		return deckPlacement(p, bounds, radius);
 	}
 
 	const suggestedTile = $derived.by(() => {
-		const tile = clampPlacement(suggestion ?? suggestedCache, bounds);
-		return placing && !platforms && occupied(tile) ? nearestOpenTile(board, tile) ?? tile : tile;
+		const tile = clampPlacement(suggestion ?? suggestedCache, bounds, placingRadius);
+		return placing && !platforms && occupied(tile) ? nearestOpenTile(board, tile, placingRadius) ?? tile : tile;
 	});
 	const ghost = $derived(project(preview ?? suggestedTile));
 
 	function occupied(target: Point, except?: string) {
-		return occupiedAt(grid, target, except);
+		const moving = except && byId.get(except);
+		return occupiedAt(grid, target, except, moving ? moving.span ?? footprintRadius(moving.kind, moving.art) : placingRadius);
 	}
 
 
@@ -426,7 +522,7 @@
 		return node.dataset.id ?? node.dataset.cableNode ?? '';
 	}
 	function gripAt(n: Machine, p: Point, side?: RimPort['side']): Grip {
-		return { id: n.id, port: pickRim(n, footprintRadius(n.kind,n.art), p, side) };
+		return { id: n.id, port: pickRim(n, socketRadius(n), p, side, socketRadius(n, 'bottom')) };
 	}
 	// The topmost machine drawn under the pointer, whatever handle lies over it.
 	function spriteAt(e: PointerEvent, stack = document.elementsFromPoint(e.clientX, e.clientY)) {
@@ -435,7 +531,7 @@
 	}
 	// Within the grab band on either side of the footprint edge, in board units.
 	function onRim(n: Machine, p: Point) {
-		const gap = Math.max(Math.abs(p.x - n.x), Math.abs(p.y - n.y)) - footprintRadius(n.kind, n.art);
+		const gap = Math.max(Math.abs(p.x - n.x) - socketRadius(n), Math.abs(p.y - n.y) - socketRadius(n, 'bottom'));
 		return Math.abs(gap) <= rimThickness / 1.75 + 1;
 	}
 	// A face is pinned by pointing at rim the player can see. The compact fiber head has a single jack,
@@ -488,8 +584,8 @@
 		const p = pointer(e, socketRise);
 		let closest = '', distance = 0;
 		for (const n of grid) {
-			if (n.fixed) continue;
-			const gap = Math.max(Math.abs(p.x - n.x), Math.abs(p.y - n.y)) - footprintRadius(n.kind, n.art);
+			if (n.fixed || n.id === roofHost) continue;
+			const gap = Math.max(Math.abs(p.x - n.x) - socketRadius(n), Math.abs(p.y - n.y) - socketRadius(n, 'bottom'));
 			if (gap <= 24 && (!closest || gap < distance)) {
 				closest = n.id;
 				distance = gap;
@@ -506,13 +602,13 @@
 	const activeRim = $derived.by(() => {
 		const grip = targetGrip ?? sourceGrip ?? hoverGrip;
 		const n = grip && byId.get(grip.id);
-		if (!grip || !n || !editable || placing) return;
+		if (!grip || !n || !editable || placing || n.id === roofHost) return;
 		const radius = footprintRadius(n.kind,n.art);
 		const snapped = snappedCable?.paths.get(snappedCable.id);
 		const end = snappedCable?.id.split('>').indexOf(n.id);
 		const socket = snapped && end !== undefined && end >= 0
-			? snapped[end === 0 ? 0 : snapped.length - 1] : project(rimPoint(n, socketRadius(n), grip.port));
-		return { center: project(n), radius, side: grip.port.side, socket };
+			? snapped[end === 0 ? 0 : snapped.length - 1] : project(rimPoint(n, socketRadius(n, grip.port.side), grip.port, socketRadius(n, grip.port.side === 'left' || grip.port.side === 'right' ? 'bottom' : 'right')));
+		return { center: project(n), radius, span: n.span, side: grip.port.side, socket };
 	});
 	const draggingCable = $derived(cableTip !== null);
 	const movingCableId = $derived(draggingCable ? cableEdit?.id : undefined);
@@ -543,6 +639,7 @@
 		const x = (e.clientX - r.left) / scale, y = (e.clientY - r.top) / scale;
 		let best = ((coarsePointer ? 15 : 9) / scale) ** 2;
 		let nearest: typeof hit;
+		let shared = false;
 		for (const route of routes) {
 			if (route.fixed) continue;
 			const points = raisedCable(route.pts).pts;
@@ -551,13 +648,14 @@
 				const t = Math.max(0, Math.min(1, ((x-a.x)*dx + (y-a.y)*dy) / (dx*dx + dy*dy || 1)));
 				const px = a.x + t*dx, py = a.y + t*dy;
 				const distance = (x-px)**2 + (y-py)**2;
-				if (distance < best) {
+				if (distance < best - 1e-6) {
 					best = distance;
 					nearest = {id: route.id, x: px, y: py};
-				}
+					shared = false;
+				} else if (nearest && route.id !== nearest.id && Math.abs(distance - best) <= 1e-6) shared = true;
 			}
 		}
-		hit = nearest;
+		hit = shared ? undefined : nearest;
 	}
 	export function focusWire(from: string, remove: boolean) {
 		view.querySelector<HTMLButtonElement>(remove ? '.cut-wire' : '[data-cable-source="' + CSS.escape(from) + '"]')?.focus({preventScroll:true});
@@ -585,7 +683,7 @@
 		if (!cableDrop || !under) return;
 		for (const key of cablesUnder(under, tile)) {
 			const route = routeById.get(key);
-			const drop = route && !route.fixed ? cableDrop(route.link, id) : undefined;
+			const drop = route && !route.fixed ? cableDrop(installedLink(route.link), id) : undefined;
 			if (route && drop) return { cable: route.link, drop, id: id ?? ghostId, x: tile.x, y: tile.y };
 		}
 	}
@@ -622,7 +720,7 @@
 			const wire = link[0] + '>' + link[1], pts = landedPaths.get(wire);
 			if (!pts) return [];
 			const known = routeById.get(wire);
-			return [known ? { ...known, pts, length: polylineLength(pts) } : {
+			return [known ? { ...known, pts, walls: undefined, length: polylineLength(pts) } : {
 				id: wire, link, jacket: colors.get(wire), fixed: false, repliesBlocked: false,
 				fromLabel: stations.get(link[0])?.label ?? '', toLabel: stations.get(link[1])?.label ?? '',
 				down: false, mismatch: '', note: '', pts, length: polylineLength(pts),
@@ -635,7 +733,7 @@
 		return routes.flatMap(route => {
 			if (route.id === movingCableId) return [];
 			const pts = snappedCable?.paths.get(route.id);
-			return [pts && pts !== route.pts ? { ...route, pts, length: polylineLength(pts) } : route];
+			return [pts && pts !== route.pts ? { ...route, pts, walls: undefined, length: polylineLength(pts) } : route];
 		});
 	});
 	const draftCable = $derived.by(() => {
@@ -675,7 +773,7 @@
 	function startCable(e: PointerEvent, from: string, edit?: CableEdit, body = false) {
 		if (!e.isPrimary || e.button !== 0 || !editable || !wiring || placing || drag || cablePointer) return;
 		const touch = e.pointerType === 'touch';
-		const destinationTap = touch && !edit && !!origin && origin !== from;
+		const destinationTap = !edit && !!origin && origin !== from;
 		const repeated = touch && !edit && origin === from;
 		const n = byId.get(from);
 		if (!n || (!destinationTap && !prepareCable(from, edit))) return;
@@ -705,7 +803,8 @@
 		if (plan) {
 			if (!plan.allowed) return cablePolicy?.reject?.(plan.issue);
 			const source = plan.from.id, dest = plan.to.id;
-			if (!edit || edit.link[0] !== source || edit.link[1] !== dest || rims?.[to]) connect(source, dest, edit?.link, rims);
+			if (!edit || edit.link[0] !== source || edit.link[1] !== dest || rims?.[to])
+				connect(source, dest, edit ? installedLink(edit.link) : undefined, turnRims(rims, reverseTurn(viewTurn)));
 		} else if (dropOnFloor && edit) {
 			const [source, dest, id] = edit.link;
 			if (board.links.some(([a, b, installation]) => a === source && b === dest && installation === id))
@@ -765,8 +864,17 @@
 		if (drag.node) {
 			const p = pointer(e);
 			const point={x:drag.x+p.x-drag.start.x,y:drag.y+p.y-drag.start.y};
-			const target=platforms?placement(point):clampPlacement(point,bounds);
-			if(!target)return;
+			const radius = footprintRadius(drag.node.kind, drag.node.art);
+			const deck = platforms ? platformAt(platforms, point) : bounds;
+			if (!deck) return;
+			const span = drag.node.span;
+			const target = span ? {
+				x: tileCenter(point.x, deck.x, span.width / 2),
+				y: tileCenter(point.y, deck.y, span.height / 2),
+			} : platforms ? placement(point, radius) : clampPlacement(point, bounds, radius);
+			if (!target) return;
+			if (span && (target.x - span.width / 2 < deck.x || target.x + span.width / 2 > deck.x + deck.width ||
+				target.y - span.height / 2 < deck.y || target.y + span.height / 2 > deck.y + deck.height)) return;
 			const current = byId.get(drag.node.id);
 			if ((current?.x === target.x && current.y === target.y) || occupied(target, drag.node.id)) return;
 			if (!drag.repositioned) {
@@ -774,10 +882,11 @@
 				drag.repositioned = true;
 				carried = cableDrop ? lift(drag.node.id) : null;
 			}
-			move(drag.node.id, target.x, target.y);
+			const installed = onInstalledFloor(target);
+			move(drag.node.id, installed.x, installed.y);
 		} else {
 			center = { x: drag.x - dx / scale, y: drag.y - dy / scale };
-			onCameraMove?.();
+			manualCameraMove();
 		}
 	}
 	function movedFrom(e: PointerEvent, x: number, y: number) {
@@ -839,7 +948,7 @@
 			if (suppress) clearCable();
 			if (drag.repositioned) {
 				// Letting go on a cable joins it. A gesture the browser took away does not.
-				if (completed && landing && drag.node) dropOnCable?.(drag.node.id, landing.cable);
+				if (completed && landing && drag.node) dropOnCable?.(drag.node.id, installedLink(landing.cable));
 				endMove?.();
 			}
 			drag = null;
@@ -859,6 +968,13 @@
 		return true;
 	}
 	export function focusCableSource(id: string) {
+		// The open grid replaces this host's rim handles. Keep the same
+		// connection tool available from its inspector.
+		if (id === roofHost) {
+			if (origin === id) clearCable();
+			else if (prepareCable(id)) focusRoof(id);
+			return;
+		}
 		world.querySelector<HTMLButtonElement>('[data-teach="cable:' + CSS.escape(id) + '"]')
 			?.focus({ preventScroll: true });
 	}
@@ -880,8 +996,13 @@
 		get details() {
 			return details;
 		},
-		get canZoomOut() { return pixels > minPixels || !!platforms || fitBoard; },
+		get canZoomOut() {
+			if (fitBoard || board.bays?.length || platforms) return pixels > overviewPixels();
+			return pixels > minPixels;
+		},
 		get canZoomIn() { return pixels < maxPixels; },
+		get rotateView() { return allowOrbit && installedBoard.platforms?.length ? rotateView : undefined; },
+		get canRotate() { return !drag && !cablePointer && !resizeDrag; },
 		zoomBy,
 		fitNetwork,
 		toggleDetails() {
@@ -894,10 +1015,168 @@
 		return true;
 	}
 	export function focusNode(id: string, zoom = false) {
+		if (id === roofHost) return focusRoof(id);
 		const node = byId.get(id);
 		if (node && zoom) { pixels=cameraPixels(Math.max(dpr,1)); center=project(node); }
 		else if (node) reveal(project(node));
 		world.querySelector<HTMLButtonElement>('[data-id="' + CSS.escape(id) + '"]')?.focus({ preventScroll: true });
+	}
+	function equipmentSpace(width: number, height: number) {
+		const cameraBox = camera.getBoundingClientRect();
+		const bar = roofToolbar?.getBoundingClientRect();
+		const transport = roofTransport?.getBoundingClientRect();
+		const panel = inspectionPanel?.getBoundingClientRect();
+		const top = bar ? Math.min(cameraHeight - 1, Math.max(0, bar.bottom - cameraBox.top)) : 0;
+		const bottom = transport ? Math.max(top + 1, Math.min(cameraHeight, transport.top - cameraBox.top)) : cameraHeight;
+		return inspectionSpace({ left: 0, top, width: cameraWidth, height: bottom - top },
+			panel && { x: panel.left - cameraBox.left, y: panel.top - cameraBox.top }, width, height);
+	}
+	export function frameRoof(id: string, chromeChanged = false) {
+		const node = byId.get(id);
+		if (!node) return;
+		const at = project(node);
+		const span = node.span;
+		const width = span ? (span.width + span.height) * 24 / tileSize : 192;
+		const rise = serviceDeckRise + roofRise(node.program?.storeys);
+		const height = width * floorAspectRatio + rise + 42;
+		const available = equipmentSpace(width + 38, height);
+		if (chromeChanged && roofFrame?.host === id) {
+			const previous = roofFrame.space;
+			// A short score row can give the floor back space for a frame.
+			// Keep the last fit until the controls actually encroach on it.
+			if (available.left <= previous.left && available.top <= previous.top &&
+				available.left + available.width >= previous.left + previous.width &&
+				available.top + available.height >= previous.top + previous.height) return;
+		}
+		roofFrame = { host: id, space: available };
+		const fit = Math.min(2, available.width / (width + 38), available.height / height);
+		pixels = Math.min(maxPixels, Math.max(1, Math.floor(fit * dpr)));
+		center = {
+			x: at.x + ((cameraWidth - available.width) / 2 - available.left) / scale,
+			y: at.y - (rise + 20) / 2 + ((cameraHeight - available.height) / 2 - available.top) / scale,
+		};
+	}
+	$effect(() => {
+		const host = roofHost;
+		const chrome = [roofToolbar, inspectionPanel, roofTransport];
+		if (!host) return;
+		// The replay results can make the transport taller and raise a
+		// bottom inspector. Refit only while the camera follows this roof.
+		const observer = new ResizeObserver(() => {
+			void tick().then(() => {
+				if (roofFrame?.host === host && roofHost === host) frameRoof(host, true);
+			});
+		});
+		for (const element of chrome) if (element) observer.observe(element);
+		return () => observer.disconnect();
+	});
+	export function focusRoof(id: string) {
+		frameRoof(id);
+		void tick().then(() => {
+			if (roofHost !== id) return;
+			const selected = world.querySelector<HTMLButtonElement>('.roof-cell[aria-pressed="true"]');
+			(selected ?? world.querySelector<HTMLButtonElement>('.roof-cell'))?.focus({ preventScroll: true });
+		});
+	}
+	function rotateView() {
+		if (drag || cablePointer || resizeDrag) return;
+		const follow = roofFrame?.host;
+		const pivot = turnProjection(center, 1);
+		clearCable();
+		hit = undefined;
+		preview = null;
+		manualCameraMove();
+		viewTurn = turnDirection(viewTurn, 1);
+		center = pivot;
+		if (follow) void tick().then(() => { if (roofHost === follow) frameRoof(follow); });
+		else if (inspectionPanel && byId.get(selected)?.kind === 'client') frameModem(selected);
+	}
+	type ResizeAxis = keyof RoofSize;
+	let resizeDrag: { pointer: number; host: string; axis: ResizeAxis; start: number; original: RoofSize } | undefined;
+	let roofPreview = $state<{ host: string; size: RoofSize; issue: string }>();
+	function beginRoofResize(e: PointerEvent, axis: ResizeAxis) {
+		const program = openRoof;
+		if (!program?.resize || !e.isPrimary || e.button !== 0) return;
+		e.preventDefault();
+		e.stopPropagation();
+		program.resize.begin();
+		dismissCable();
+		const at = onInstalledFloor(pointer(e));
+		resizeDrag = { pointer: e.pointerId, host: program.host, axis,
+			start: axis === 'width' ? at.x : at.y, original: program.resize.size };
+		if (e.currentTarget instanceof HTMLElement) {
+			e.currentTarget.focus({ preventScroll: true });
+			e.currentTarget.setPointerCapture(e.pointerId);
+		}
+	}
+	function resizeTarget(e: PointerEvent) {
+		const drag = resizeDrag, program = openRoof;
+		if (!drag || drag.pointer !== e.pointerId || !program?.resize || program.host !== drag.host) return;
+		const at = onInstalledFloor(pointer(e));
+		const delta = Math.round(((drag.axis === 'width' ? at.x : at.y) - drag.start) / tileSize);
+		const tiles = Math.max(roofMin, drag.original[drag.axis] + delta);
+		return tiles === drag.original[drag.axis] ? undefined : { ...drag.original, [drag.axis]: tiles };
+	}
+	function previewRoofResize(e: PointerEvent) {
+		const size = resizeTarget(e);
+		if (!size) { roofPreview = undefined; return; }
+		if (roofPreview?.size.width === size.width && roofPreview.size.height === size.height) return;
+		roofPreview = { host: openRoof!.host, size, issue: openRoof!.resize!.preview(size) };
+	}
+	function endRoofResize(e: PointerEvent) {
+		if (resizeDrag?.pointer !== e.pointerId) return;
+		const size = e.type === 'pointerup' ? resizeTarget(e) : undefined;
+		resizeDrag = undefined;
+		roofPreview = undefined;
+		if (size) openRoof?.resize?.commit(size);
+	}
+	function keysForRoofResize(e: KeyboardEvent, axis: ResizeAxis) {
+		if (!openRoof?.resize || e.altKey || e.ctrlKey || e.metaKey) return;
+		if (e.key === 'Escape' && resizeDrag) {
+			resizeDrag = undefined;
+			roofPreview = undefined;
+			e.stopPropagation();
+			return;
+		}
+		const delta = ['ArrowRight', 'ArrowDown', '+', '='].includes(e.key) ? 1
+			: ['ArrowLeft', 'ArrowUp', '-'].includes(e.key) ? -1 : 0;
+		if (!delta) return;
+		e.preventDefault();
+		e.stopPropagation();
+		const size = openRoof.resize.size;
+		const length = size[axis] + delta;
+		if (length >= roofMin) openRoof.resize.commit({ ...size, [axis]: length });
+	}
+	function roofCorner(node: Machine, size: RoofSize) {
+		return { x: node.x - size.width * tileSize / 2, y: node.y - size.height * tileSize / 2 };
+	}
+	function resizeHandle(node: Machine, size: RoofSize, axis: ResizeAxis) {
+		const corner = roofCorner(node, size);
+		const { u, v } = roofGripPoint(size.width, size.height, axis);
+		const p = project(turnPoint({ x: corner.x + u * tileSize, y: corner.y + v * tileSize }, viewTurn));
+		return { x: Math.round(p.x), y: Math.round(p.y) - serviceDeckRise - roofRise(node.program?.storeys) };
+	}
+	function rectangle(corner: Point, size: RoofSize, rise: number) {
+		const w = size.width * tileSize, h = size.height * tileSize;
+		return [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }]
+			.map(p => {
+				const at = project(turnPoint({ x: corner.x + p.x, y: corner.y + p.y }, viewTurn));
+				return { x: at.x, y: at.y - rise };
+			});
+	}
+	function stepRoof(e: KeyboardEvent, index: number) {
+		if (!shownRoof || e.altKey || e.ctrlKey || e.metaKey) return;
+		if (e.key === 'Escape' && dismissCable()) {
+			e.stopPropagation();
+			return;
+		}
+		const direction = e.key === 'ArrowRight' ? 0 : e.key === 'ArrowDown' ? 1
+			: e.key === 'ArrowLeft' ? 2 : e.key === 'ArrowUp' ? 3 : undefined;
+		if (direction === undefined) return;
+		e.stopPropagation();
+		e.preventDefault();
+		const next = neighbor(index, direction, shownRoof.width, shownRoof.grid.length);
+		world.querySelector<HTMLButtonElement>('[data-roof-cell="' + next + '"]')?.focus({ preventScroll: true });
 	}
 	export function focusPlacement() {
 		view.querySelector<HTMLButtonElement>('.surface')?.focus({ preventScroll: true });
@@ -921,7 +1200,8 @@
 			return;
 		}
 		placementNotice = '';
-		put(target.x, target.y, landingAt(target)?.cable);
+		const at = onInstalledFloor(target), cable = landingAt(target)?.cable;
+		put(at.x, at.y, cable && installedLink(cable));
 		preview = null;
 		clearCable();
 	}
@@ -956,11 +1236,47 @@
 		if (p.x < viewport.left + margin || p.x > viewport.left + viewport.width - margin ||
 			p.y < viewport.top + margin || p.y > viewport.top + viewport.height - margin) center = p;
 	}
-	// Prefer a whole physical pixel per art pixel. A very large board
-	// still needs a single downsampled overview to show every connection.
+	function frameModem(id: string) {
+		const node = byId.get(id);
+		if (!node) return;
+		const at = project(node), inset = adapterInsetAt(viewTurn);
+		const { left, top, right, bottom } = modemBounds[viewTurn];
+		const width = right - left + 42, height = bottom - top + 48;
+		const available = equipmentSpace(width, height);
+		const fit = Math.min(scale, available.width / width, available.height / height);
+		pixels = Math.max(1, Math.floor(fit * dpr));
+		center = {
+			x: at.x - inset.x + (left + right) / 2 + ((cameraWidth - available.width) / 2 - available.left) / scale,
+			y: at.y - inset.y + (top + bottom) / 2 + ((cameraHeight - available.height) / 2 - available.top) / scale,
+		};
+	}
+	function revealInspection(id: string, panel: HTMLElement) {
+		const node = byId.get(id);
+		if (!node) return;
+		if (allowOrbit && node.kind === 'client') { frameModem(id); return; }
+		const point = project(node);
+		const clearWidth = Math.min(cameraWidth, panel.getBoundingClientRect().left - camera.getBoundingClientRect().left);
+		if (clearWidth <= 0) return;
+		const side = Math.min(clearWidth * .4, 116 * scale);
+		const top = Math.min(cameraHeight * .26, 150 * scale);
+		const x = (point.x - viewport.left) * scale;
+		const y = (point.y - viewport.top) * scale;
+		const dx = x - Math.max(side, Math.min(x, clearWidth - side));
+		const dy = y - Math.max(top, Math.min(y, cameraHeight - top));
+		if (Math.abs(dx) >= 1 || Math.abs(dy) >= 1)
+			center = { x: center.x + dx / scale, y: center.y + dy / scale };
+	}
+	$effect(() => {
+		const id = selected, panel = inspectionPanel;
+		if (id && panel) untrack(() => revealInspection(id, panel));
+	});
+	// Keep the same physical pixels at every zoom. A short screen can
+	// frame installed equipment and pan over the remaining empty deck.
 	function cameraPixels(target: number) {
-		if (target < 0.88) return target;
 		return Math.max(1, Math.round(target));
+	}
+	function overviewPixels() {
+		return cameraPixels(dpr * Math.min(2, cameraWidth / frame.width, cameraHeight / frame.height));
 	}
 	function fitPoints(points: readonly Point[], maxScale: number) {
 		const left = Math.min(...points.map(p => p.x)), right = Math.max(...points.map(p => p.x));
@@ -969,13 +1285,27 @@
 		center = { x: (left + right) / 2, y: (top + bottom) / 2 - 28 };
 	}
 	function fitNetwork() {
+		roofFrame = undefined;
 		if (!platforms && !fitBoard) { reset(); return; }
-		if (cameraWidth <= 680 && !platforms && !board.bays?.length && board.nodes.length) {
+		if ((cameraWidth <= 680 || cameraHeight * dpr < frame.height) && !platforms && !board.bays?.length && board.nodes.length) {
 			fitPoints(grid.map(project), 1.2);
-			return;
+		} else {
+			pixels = overviewPixels();
+			center = deckCenter;
 		}
-		pixels = cameraPixels(Math.min(dpr * 2, dpr * Math.min(cameraWidth / frame.width, cameraHeight / frame.height)));
-		center = deckCenter;
+		if (platforms || board.bays?.length || !fibers.length) return;
+		// The hanging boom extends past the deck. Use any spare space on
+		// the opposite edge before clipping it at the native zoom.
+		const left = Math.min(...fibers.map(f => f.x)) - adapterInset.x - modemClearance.x;
+		const top = Math.min(...fibers.map(f => f.y)) - adapterInset.y - modemClearance.y;
+		const right = Math.max(...nodes.map(n => n.x)) + 80;
+		const bottom = Math.max(...nodes.map(n => n.y)) + 52;
+		// Only back off a zoom step when the fitted board would crop a
+		// machine. Keep the same whole device-pixel steps as manual zoom.
+		pixels = Math.max(1, Math.min(pixels, Math.floor(cameraHeight * dpr / (bottom - top))));
+		const dx = Math.min(viewport.left - left + 6, viewport.left + viewport.width - right);
+		const dy = Math.min(viewport.top - top + 72 / scale, viewport.top + viewport.height - bottom);
+		center = { x: center.x - Math.max(0, dx), y: center.y - Math.max(0, dy) };
 	}
 	$effect(() => {
 		const pair = guideEndpoints ?? guidedConnection;
@@ -996,6 +1326,7 @@
 		window.dispatchEvent(new Event('floor-camera'));
 	});
 	function reset() {
+		roofFrame = undefined;
 		if (fitBoard || board.bays?.length) {fitNetwork();return;}
 		pixels = fitPixels(cameraWidth,cameraHeight,frame,dpr);
 		center = deckCenter;
@@ -1021,12 +1352,9 @@
 		});
 	});
 	function zoomBy(direction: number, pointer = { x: cameraWidth / 2, y: cameraHeight / 2 }) {
-		onCameraMove?.();
+		manualCameraMove();
 		if (fitBoard || board.bays?.length) {
-			const fit = cameraPixels(dpr * Math.min(cameraWidth/frame.width, cameraHeight/frame.height));
-			const step = pixels < 1 || (pixels === 1 && direction < 0)
-				? cameraPixels(pixels * (direction > 0 ? 1.5 : 1/1.5)) : pixels + direction;
-			const next = Math.max(fit, Math.min(maxPixels, step));
+			const next = Math.max(overviewPixels(), Math.min(maxPixels, pixels + direction));
 			center=zoomCenter(viewport,pointer,cameraWidth,cameraHeight,scale,next/dpr);
 			pixels=next;
 			return;
@@ -1052,18 +1380,23 @@
 		const height = cameraHeight * (cameraWidth > 700 ? 1 : .56);
 		const zoom = Math.min(1.25, width / (Math.abs(end.x-first.x)+180), height / (Math.abs(end.y-first.y)+160));
 		pixels = cameraPixels(zoom * dpr);
-		center = { x: (first.x+end.x)/2 + (cameraWidth-width)/(2*zoom),
-			y: (first.y+end.y)/2 + (cameraHeight-height)/(2*zoom) };
+		center = { x: (first.x+end.x)/2 + (cameraWidth-width)/(2*scale),
+			y: (first.y+end.y)/2 + (cameraHeight-height)/(2*scale) };
 		framedSelection = entrance.id;
 		inspectInstalled(entrance);
 	}
 	const scene = $derived({
-			nodes, animatePausedWarnings,
+			nodes, roof, viewTurn, animatePausedWarnings,
+			roofOutline: roofPreview && roof?.program.host === roofPreview.host && roof.program.resize ? {
+				points: rectangle(roofCorner(installedById.get(roofPreview.host)!, roof.program.resize.size), roofPreview.size, serviceDeckRise + mountedRise),
+				valid: !roofPreview.issue,
+			} : undefined,
 			stillTraffic: board.bays?.length ? reduceMotion && !animateAnyway : undefined, ingressId:board.publicIngress?.id, routes: visibleRoutes, flow: sim.flow, replyFlow: sim.replyFlow, traffic: sim.traffic, slots: sim.slots ? (id: string) => sim.slots?.(id) : undefined, clock: clock ?? sim.clock, paused, speed, frame: sceneView, deck: bounds, platforms, fibers, bays:board.bays, scale,
+			patchedCables, fabricPanels: cableGeometry.fabric?.panels, underpasses: cableGeometry.underpasses, focusedCables, cableOwner: selected,
 			rim: activeRim, marked: marks, destination: over !== origin ? over : '', highlightCable: highlightedCable,
 			draft: draftCable, guidePath,
-			suggestion: placing && suggestion ? project(suggestedTile) : undefined,
-			ghost: placing && preview ? { ...ghost, url: machineSprite(placing,1,ghostArt).url, radius: footprintRadius(placing,placingArt) } : undefined,
+			suggestion: placing && suggestion ? { ...project(suggestedTile), radius: placingRadius } : undefined,
+			ghost: placing && preview ? { ...ghost, url: machineSprite(placing,1,ghostArt).url, radius: placingRadius } : undefined,
 		});
 	onMount(() => {
 		const coarse = matchMedia('(pointer: coarse)');
@@ -1076,11 +1409,17 @@
 		motion.addEventListener('change',motionChanged);
 		let resolution: MediaQueryList;
 		function measure() {
+			const zoom = scale;
 			cameraWidth = Math.max(1,camera.clientWidth);
 			cameraHeight = Math.max(1,camera.clientHeight);
 			viewHeight = view.clientHeight;
 			dpr = window.devicePixelRatio || 1;
-			reset();
+			if (roofHost) frameRoof(roofHost);
+			else if (selected && inspectionPanel) {
+				pixels = cameraPixels(zoom * dpr);
+				revealInspection(selected, inspectionPanel);
+			}
+			else reset();
 		}
 		function densityChanged() {
 			measure();
@@ -1144,9 +1483,14 @@
 {/snippet}
 
 <svelte:window onkeydown={(e)=>{
+		if (resizeDrag && e.key === 'Escape') {
+			resizeDrag = undefined;
+			roofPreview = undefined;
+			return;
+		}
 		if(!platforms || e.altKey||e.ctrlKey||e.metaKey||document.querySelector('dialog[open]')||(e.target instanceof HTMLElement && e.target.closest('input,select,textarea,aside')))return;
 		const offsets:Record<string,[number,number]>={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
-		const offset=offsets[e.key];if(offset){e.preventDefault();onCameraMove?.();center={x:center.x+offset[0]*90/scale,y:center.y+offset[1]*90/scale};}
+		const offset=offsets[e.key];if(offset){e.preventDefault();manualCameraMove();center={x:center.x+offset[0]*90/scale,y:center.y+offset[1]*90/scale};}
 	}} onpointermove={moving} onpointerup={up} onpointercancel={up} onblur={clearCable} />
 <div
 	class="viewport"
@@ -1181,7 +1525,7 @@
 		onlostpointercapture={up}
 		onclick={(e) => {
 			if (suppress) { suppress = false; return; }
-			if(placePlatform){placePlatform(pointer(e));return;}
+			if(placePlatform){placePlatform(onInstalledFloor(pointer(e)));return;}
 			if (!placing && e.detail) pointCable(e);
 			if (placing && editable) placeAt(e.detail ? pointer(e) : suggestedTile);
 		}}
@@ -1204,7 +1548,42 @@
 					class:smallOverview={scale<0.15} class:landmark={bay.id==='deployment' || bay.id==='activity' || bay.id==='auction-night'} style:left={position.x+'px'} style:top={position.y+'px'}
 					aria-label={'Inspect '+bay.label+' scenario'} onclick={()=>{focusBay(bay.id);const n=byId.get(bay.anchor);if (n) inspectInstalled(n);}}>{bay.label}</button>
 			{/each}
-			{#each nodes as n (n.id)}
+			{#if roof}
+				{@const { program, mount: { center, layout, labels } } = roof}
+				{@const anchor = project(byId.get(program.host)!)}
+				{#each layout.centers as point, i}
+					{@const x = Math.round(anchor.x) + point.x - center.x}
+					{@const y = Math.round(anchor.y) + point.y - center.y - mountedRise}
+					<button class="roof-cell" data-roof-host={program.host} data-roof-cell={i}
+						style:left={x + 'px'} style:top={y + 'px'}
+						style:width={layout.stride.x * 2 + 'px'} style:height={layout.stride.y * 2 + 'px'}
+						aria-label={'Node.js tile ' + ((program.sourceIndex?.[i] ?? i) + 1) + ' · ' + labels[i]}
+						aria-pressed={program.selected === i}
+						onfocus={e => { if (e.currentTarget.matches(':focus-visible')) reveal({ x, y }); }}
+						onkeydown={e => stepRoof(e, i)}
+						onclick={() => { dismissCable(); program.choose(i); }}
+					></button>
+				{/each}
+				{#if program.resize && !origin}
+					{#each ['width', 'height'] as axis}
+						{@const edge = axis === 'width' ? 'width' : 'height'}
+						{@const position = resizeHandle(installedById.get(program.host)!, program.resize.size, edge)}
+						<RoofGrip axis={edge} facing={viewTurn % 2 ? edge === 'width' ? 'height' : 'width' : edge}
+							left={position.x + 'px'} top={position.y + 'px'}
+							title={'Drag the edge or use arrow keys to resize ' + edge}
+							onpointerdown={e => beginRoofResize(e, edge)}
+							onpointermove={e => { if (resizeDrag?.pointer === e.pointerId) previewRoofResize(e); }}
+							onpointerup={endRoofResize} onpointercancel={endRoofResize}
+							onlostpointercapture={endRoofResize} onkeydown={e => keysForRoofResize(e, edge)} />
+					{/each}
+					{#if roofPreview?.host === program.host}
+						<p class="roof-size" role="status" style:left={anchor.x + 'px'} style:top={anchor.y - 70 - serviceDeckRise - mountedRise + 'px'}>
+							{roofPreview.size.width}×{roofPreview.size.height}{roofPreview.issue ? ' · ' + roofPreview.issue : ''}
+						</p>
+					{/if}
+				{/if}
+			{/if}
+			{#each closedNodes as n (n.id)}
 				<button
 					class="machine"
 					class:connect-target={origin && proposalFor(n.id)?.issue === ''}
@@ -1221,8 +1600,19 @@
 						n.cache ? 'cache-' + n.id : '',
 						n.moduleDescription ? 'modules-' + n.id : '',
 					].filter(Boolean).join(' ') || undefined}
-				style:--rise={(n.cluster?.kind === 'host' ? Math.max(0, podStackHeight(n.cluster.pods) - 28) : n.sprite.rise) + 'px'}
+					style:--rise={(n.program || n.sprite.platform ? serviceDeckRise + roofRise(n.program?.storeys) : n.cluster?.kind === 'host'
+						? Math.max(0, podStackHeight(n.cluster.pods) - 28) : n.sprite.rise) + 'px'}
+					class:platform={n.sprite.platform}
+					class:stacked-roof={!!n.program?.storeys && n.program.storeys > 1}
+					class:resized-roof={!!n.span}
+					style:--roof-width={n.span ? ((n.span.width + n.span.height) * 24 / tileSize) + 'px' : undefined}
+					style:--roof-height={n.span ? ((n.span.width + n.span.height) * 14 / tileSize) + 'px' : undefined}
+					style:--roof-tip={n.span ? n.span.height / (n.span.width + n.span.height) * 100 + '%' : undefined}
+					style:--roof-side={n.span ? n.span.width / (n.span.width + n.span.height) * 100 + '%' : undefined}
+					style:--roof-left-y={n.span ? n.span.height * 14 / tileSize + 'px' : undefined}
+					style:--roof-right-y={n.span ? n.span.width * 14 / tileSize + 'px' : undefined}
 					class:fiber={n.sprite.art === 'client'}
+					class:gantry={n.sprite.art === 'client' && !board.bays?.length}
 
 					style:left={Math.round(n.x) + 'px'}
 					style:top={Math.round(n.y) + 'px'}
@@ -1279,8 +1669,8 @@
 				</button>
 			{/each}
 			{#if editable && wiring && !placing}
-				{#each nodes.filter(n => !n.fixed && (!guidedConnection || n.id === guidedConnection.from || (origin && n.id === guidedConnection.to))) as node (node.id)}
-					{#each (node.sprite.art === 'client' && node.kind === 'client' ? fiberRims : machineRims) as rim, i}
+				{#each closedNodes.filter(n => !n.fixed && (!guidedConnection || n.id === guidedConnection.from || (origin && n.id === guidedConnection.to))) as node (node.id)}
+					{#each (node.span ? rimHandles(node.span.width / 2, rimThickness, node.span.height / 2) : node.sprite.art === 'client' && node.kind === 'client' ? fiberRims : node.sprite.platform ? platformRims : machineRims) as rim, i}
 						{@const side = rim.side}
 						<button class="cable-handle rim-handle"
 							class:revealed={node.id === pairHint?.from || node.id === hovered || node.id === focused || node.id === rimHover || node.id === origin || node.id === over || (node.id === highlight && !origin)}
@@ -1314,8 +1704,8 @@
 				{/each}
 				{#if (disconnect || rerouteOnly) && (!board.bays || scale >= 0.65)}
 					{#each routes.filter(r=>!r.fixed) as route (route.id)}
-						{@render cableEnd(route, 'source')}
-						{@render cableEnd(route, 'destination')}
+						{#if route.link[0] !== roofHost}{@render cableEnd(route, 'source')}{/if}
+						{#if route.link[1] !== roofHost}{@render cableEnd(route, 'destination')}{/if}
 					{/each}
 				{/if}
 			{/if}
@@ -1368,6 +1758,11 @@
 </div>
 
 <style>
+	/* These transparent buttons follow the projected floor geometry. */
+	:is(.surface, .machine, .roof-cell, .cable-handle, .ingress-pin) {
+		min-height: 0;
+		box-shadow: none;
+	}
 	.cut-wire {
 		position:absolute; z-index:20; pointer-events:auto; cursor:pointer;
 		transform:translate(-50%, -50%); padding:0; width:var(--size); height:var(--size);
@@ -1431,6 +1826,30 @@
 		position: absolute;
 		pointer-events: none;
 	}
+	.roof-cell {
+		position: absolute;
+		z-index: 8;
+		pointer-events: auto;
+		cursor: pointer;
+		transform: translate(-50%, -50%);
+		clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+		background: transparent;
+		border: 0;
+		padding: 0;
+	}
+	.roof-size {
+		position: absolute;
+		z-index: 10;
+		transform: translateX(-50%);
+		pointer-events: none;
+		background: var(--desktop-paper);
+		color: var(--desktop-ink, #172330);
+		padding: 4px 6px;
+		max-width: 260px;
+		font: var(--game-label);
+	}
+	.roof-cell:hover { background: rgb(255 255 255 / 14%); }
+	.roof-cell:focus-visible { background: rgb(255 255 255 / 34%); }
 	.machine {
 		--sprite-origin: calc(87px + var(--rise));
 		position: absolute;
@@ -1444,12 +1863,34 @@
 		border: 0;
 		color: var(--ink);
 	}
+	.machine.platform {
+		--sprite-origin: calc(104px + var(--rise));
+		width: 192px;
+		height: calc(160px + var(--rise));
+	}
+	.machine.resized-roof {
+		--sprite-origin: calc(var(--roof-height) / 2 + var(--rise));
+		width: var(--roof-width);
+		height: calc(var(--roof-height) + var(--rise));
+	}
 	.machine::before {
 		content: '';
 		position: absolute;
 		inset: 0;
 		pointer-events: auto;
 		clip-path: polygon(0 var(--sprite-origin), 6% 34%, 50% 0, 94% 30%, 100% var(--sprite-origin), 50% 100%);
+	}
+	.machine.resized-roof::before {
+		clip-path: polygon(var(--roof-tip) 0, 100% var(--roof-right-y), 100% calc(var(--roof-right-y) + var(--rise)),
+			var(--roof-side) 100%, 0 calc(var(--roof-left-y) + var(--rise)), 0 var(--roof-left-y));
+	}
+	.machine.stacked-roof:not(.resized-roof) {
+		--sprite-origin: calc(var(--roof-height, 160px) / 2 + var(--rise));
+		height: calc(var(--roof-height, 160px) + var(--rise));
+	}
+	.machine.stacked-roof:not(.resized-roof)::before {
+		clip-path: polygon(var(--roof-tip, 50%) 0, 100% calc(var(--roof-height, 160px) * .5),
+			100% var(--sprite-origin), var(--roof-side, 50%) 100%, 0 var(--sprite-origin), 0 calc(var(--roof-height, 160px) * .5));
 	}
 	.placing .machine::before { pointer-events: none; }
 	.machine { cursor: pointer; }
@@ -1512,6 +1953,18 @@
 		height: 137px;
 		margin-left: -24px;
 	}
+	/* Extend the public jack's existing hit target over its boom and cabin. */
+	.machine.gantry::after {
+		content: '';
+		position: absolute;
+		left: -130px;
+		top: -45px;
+		width: 140px;
+		height: 105px;
+		pointer-events: auto;
+		clip-path: polygon(0 5%, 83% 0, 100% 78%, 75% 98%, 38% 62%, 0 41%);
+	}
+	.placing .machine.gantry::after { pointer-events: none; }
 	.queue-feedback {
 		position: absolute;
 		bottom: 32px;

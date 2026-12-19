@@ -2,11 +2,40 @@ import { wired } from './fitting';
 import { credits, recovery } from '../../construction/profiles';
 import { bench, fit, type Work, type LineCard, type Goal } from './line-core';
 
-const depot = bench(['app', 'Node.js'], ['queue', 'RabbitMQ'], ['worker', 'Celery A'], ['worker', 'Celery B']);
-const ledger = [...depot, { kind: 'store' as const, name: 'PostgreSQL' }];
+const depot = bench(['app', 'Node.js', 'nodejs'], ['queue', 'RabbitMQ', 'rabbitmq'], ['worker', 'Node.js 2', 'nodejs'], ['worker', 'Node.js 3', 'nodejs']);
+const ledger = [...depot, { kind: 'store' as const, name: 'PostgreSQL', equipment: 'postgresql' as const }];
+// The queue decides which job comes next. A separate NGINX gate
+// chooses a connected, free server. Append the new sockets so old
+// builds keep their queue policies and their existing storage pad.
+export function withServerPool(card: LineCard): LineCard {
+	const gate = card.pads.length;
+	const cables = [
+		wired(1, fit(gate, 'upstream', 'Queue feed', 'Send ready jobs from RabbitMQ to NGINX.',
+			['Off', false], ['Connected', true]), 'source'),
+		wired(gate, fit(2, 'serverA', 'Node.js 2', 'Connect Node.js 2 to the load balancer.',
+			['Off', false], ['Connected', true]), 'both'),
+		wired(gate, fit(3, 'serverB', 'Node.js 3', 'Connect Node.js 3 to the load balancer.',
+			['Off', false], ['Connected', true]), 'both'),
+	];
+	const route = fit(gate, 'routing', 'Routing',
+		'Round robin alternates available servers. A preferred server takes each job when free. A busy or disconnected server is skipped.',
+		['Round robin', 'round-robin'], ['Node.js 2 first', 'first'], ['Node.js 3 first', 'last']);
+	return {
+		...card,
+		previousPadCount: gate,
+		aisles: [[0, 1], gate === 4 ? [gate] : [4, gate], [2, 3]],
+		pads: [...card.pads, { kind: 'app', name: 'Load balancer', equipment: 'nginx' }],
+		fixed: { ...card.fixed, balancer: gate },
+		sockets: [...card.sockets, ...cables.map(c => ({ ...c, legacyPin: 1 })), { ...route, legacyPin: 0 }],
+		start: [...card.start, 1, 1, 1, 0],
+	};
+}
 const nJobs = (n: number, make: (key: number) => Work) => Array.from({ length: n }, (_, i) => make(i + 1));
-const produce = (kind: string, key: number, at: number, work: number, expiry: number): Work => ({
+const produce = (
+	kind: string, key: number, at: number, work: number, expiry: number, queueClass: Work['queueClass'] = 'standard',
+): Work => ({
 	kind,
+	queueClass,
 	key,
 	at,
 	work,
@@ -27,7 +56,7 @@ export const dispatch: LineCard = {
 	goal: 1,
 	title: 'The morning truck',
 	brief:
-		'Two workers print one label each per second. Clear 7 urgent labels within 2 s each and 5 routine within 6 s. Both trucks need a turn.',
+		'Two workers print one label each per second. Clear 7 urgent labels within 2.1 s each and 5 routine within 6.1 s. Both trucks need a turn.',
 	lesson:
 		'Strict priority can starve the routine truck. Weighted turns split the same two workers between deadlines.',
 	pads: depot,
@@ -38,18 +67,18 @@ export const dispatch: LineCard = {
 		mode: 'jobs',
 		duration: 12000,
 		lease: 5,
-		priority: 'Urgent',
+		priority: 'express',
 		work: [
-			...nJobs(8, (k) => produce('Routine', k, 0, 1000, 6000)),
+			...nJobs(8, (k) => produce('Routine', k, 0, 1000, 6100)),
 			...nJobs(10, (k) => {
 				const at = Math.ceil(k / 2) * 1000;
-				return produce('Urgent', k + 8, at, 1000, at + 2000);
+				return produce('Urgent', k + 8, at, 1000, at + 2100, 'express');
 			}),
 		],
 	},
 	goals: [
-		['priority', 'Urgent in 2 s', 7],
-		['other', 'Routine in 6 s', 5],
+		['priority', 'Urgent in 2.1 s', 7],
+		['other', 'Routine in 6.1 s', 5],
 		['lease', 'Lease', 10, true, '$/hr'],
 	],
 };
@@ -78,7 +107,7 @@ export const fulfillment: LineCard[] = [
 		goal: 1,
 		title: 'The last backpack',
 		brief:
-			'Reserve stock before shipping. Order 4 wants the sold-out bag. Send orders 1–3 by 8 s and keep the empty box off the van.',
+			'Reserve stock before shipping. Order 4 wants the sold-out bag. Send orders 1–3 by 8.1 s and keep the empty box off the van.',
 		lesson:
 			'Ordering alone still sends the empty box. A continuation can wait for a successful reservation before it enters RabbitMQ.',
 		sockets: [
@@ -98,12 +127,12 @@ export const fulfillment: LineCard[] = [
 			lease: 5,
 			duration: 16000,
 			work: [1, 2, 3, 4].flatMap((k) => [
-				parcel('reserve', k, 0, 3000, 8000, k === 4),
-				parcel('ship', k, 0, 1000, 8000, k === 4),
+				parcel('reserve', k, 0, 3000, 8100, k === 4),
+				parcel('ship', k, 0, 1000, 8100, k === 4),
 			]),
 		},
 		goals: [
-			['correct', 'Shipped by 8 s', 3],
+			['correct', 'Shipped by 8.1 s', 3],
 			['early', 'Sent early', 0, true],
 			['soldOut', 'Empty boxes', 0, true],
 		],
@@ -113,7 +142,7 @@ export const fulfillment: LineCard[] = [
 		goal: 2,
 		title: 'A call from Lina',
 		brief:
-			'Three customers edit their address. Each print request follows 250 ms later. Send all three correct labels by 8 s. No old addresses.',
+			'Three customers edit their address. Each print request follows 250 ms later. Send all three correct labels by 8.1 s. No old addresses.',
 		lesson:
 			'Keyed FIFO makes a label wait for its own update. One global key also orders unrelated customers and misses pickup.',
 		sockets: [ordering],
@@ -123,12 +152,12 @@ export const fulfillment: LineCard[] = [
 			lease: 5,
 			duration: 12500,
 			work: [1, 2, 3].flatMap((k) => [
-				parcel('edit', k, (k - 1) * 1000, 3000, 8000),
-				parcel('print', k, (k - 1) * 1000 + 250, 1000, 8000),
+				parcel('edit', k, (k - 1) * 1000, 3000, 8100),
+				parcel('print', k, (k - 1) * 1000 + 250, 1000, 8100),
 			]),
 		},
 		goals: [
-			['correct', 'Fresh by 8 s', 3],
+			['correct', 'Fresh by 8.1 s', 3],
 			['early', 'Old labels', 0, true],
 		],
 	},
@@ -147,9 +176,9 @@ export const fulfillment: LineCard[] = [
 				'fields',
 				'Wait for',
 				'Release a job once the named slips arrive for its order.',
-				['Stock', ['Stock']],
-				['Payment', ['Payment']],
-				['Both', ['Payment', 'Stock']],
+				['Stock', ['stock']],
+				['Payment', ['payment']],
+				['Both', ['payment', 'stock']],
 			),
 			fit(
 				4,
@@ -167,15 +196,19 @@ export const fulfillment: LineCard[] = [
 			duration: 12000,
 			work: nJobs(4, (k) => parcel('ship', k, 0, 1000, 11000)),
 			restart: 5000,
-			signals: [
-				[0, 1],
-				[2, 6],
-				[7, 3],
-				[8, 9],
-			].flatMap(([a, b], i) => [
-				{ key: i + 1, field: 'Payment', at: a * 1000 },
-				{ key: i + 1, field: 'Stock', at: b * 1000 },
-			]),
+			signals: {
+				required: ['stock', 'payment'],
+				writeMs: 50,
+				arrivals: [
+					[0, 1],
+					[2, 6],
+					[7, 3],
+					[8, 9],
+				].flatMap(([a, b], i) => [
+					{ key: i + 1, field: 'payment', label: 'Payment', at: a * 1000 },
+					{ key: i + 1, field: 'stock', label: 'Stock', at: b * 1000 },
+				]),
+			},
 		},
 		goals: [
 			['correct', 'Shipped by 11 s', 4],
@@ -188,10 +221,10 @@ const film = {
 	id: 'premiere',
 	pads: bench(
 		['client', 'Public fiber'],
-		['queue', 'RabbitMQ'],
-		['worker', 'FFmpeg A'],
-		['worker', 'FFmpeg B'],
-		['store', 'S3'],
+		['queue', 'RabbitMQ', 'rabbitmq'],
+		['worker', 'FFmpeg A', 'ffmpeg'],
+		['worker', 'FFmpeg B', 'ffmpeg'],
+		['store', 'S3', 's3'],
 	),
 	sockets: [
 		fit(
@@ -244,10 +277,10 @@ export const premiere: LineCard[] = [
 		load: {
 			mode: 'jobs',
 			lease: 8,
-			priority: 'Preview',
+			priority: 'express',
 			duration: 40000,
 			publish: false,
-			work: nJobs(8, (k) => produce('Preview', k, 0, 1000, 6000)).flatMap((p) => [
+			work: nJobs(8, (k) => produce('Preview', k, 0, 1000, 6000, 'express')).flatMap((p) => [
 				p,
 				produce('HD', p.key, 0, 4000, 40000),
 			]),
@@ -266,7 +299,7 @@ export const premiere: LineCard[] = [
 		load: {
 			mode: 'jobs',
 			lease: 8,
-			priority: 'Preview',
+			priority: 'express',
 			duration: 6000,
 			publish: true,
 			incident: { start: 2000, end: 10000 },
@@ -278,7 +311,7 @@ export const premiere: LineCard[] = [
 
 const farm = {
 	id: 'render-farm',
-	pads: bench(['app', 'Node.js'], ['queue', 'RabbitMQ'], ['worker', 'Blender A'], ['worker', 'Blender B']),
+	pads: bench(['app', 'Node.js', 'nodejs'], ['queue', 'RabbitMQ', 'rabbitmq'], ['worker', 'Blender A', 'blender'], ['worker', 'Blender B', 'blender']),
 	sockets: [
 		fit(
 			1,
@@ -330,7 +363,7 @@ function review(
 		const count = burst && at >= burst && at < burst + 3000 ? 5 : 1;
 		for (let i = 0; i < count; i++) {
 			const sent = at + (i * 1000) / count;
-			arrivals.push(produce('Preview', arrivals.length + 5, sent, 500, sent + 1500));
+			arrivals.push(produce('Preview', arrivals.length + 5, sent, 500, sent + 1500, 'express'));
 		}
 	}
 	return {
@@ -343,7 +376,7 @@ function review(
 		load: {
 			mode: 'jobs',
 			duration: 30000,
-			priority: 'Preview',
+			priority: 'express',
 			base: 11,
 			lease: 6,
 			work: [...nJobs(4, (k) => produce('Final', k, 0, 6000, 20000)), ...arrivals],

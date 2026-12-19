@@ -1,7 +1,6 @@
 <script lang="ts">
-	let { title = false, smallMoon = false, paused = false }: {
+	let { title = false, paused = false }: {
 		title?: boolean;
-		smallMoon?: boolean;
 		paused?: boolean;
 	} = $props();
 </script>
@@ -13,7 +12,7 @@
 			style:--seconds={seconds}
 			style:--offset={i * 1.37 / seconds}></i>
 	{/each}
-	<div class="moon" class:small={smallMoon}></div>
+	<div class="moon"></div>
 	<div class="probe voyager"></div>
 	<div class="probe survey"></div>
 	<div class="probe relay"></div>
@@ -56,14 +55,15 @@
 		transform: translate(round(nearest, var(--x), var(--unit)), round(nearest, var(--y), var(--unit)));
 		will-change: transform;
 	}
-	/* Overpaint by one unit to avoid CSS-pixel rounding at the last atlas
-	   column. Clip in local coordinates to preserve the outermost pixels. */
+	/* Round only the paint box to whole CSS pixels. Fractional overpaint
+	   can resample a repeated atlas at its right and bottom edges. Clip
+	   back to the exact art diameter without scaling the texture. */
 	.moon::before {
 		content: '';
 		display: block;
-		width: calc(var(--diameter) + var(--unit));
-		height: calc(var(--diameter) + var(--unit));
-		clip-path: inset(0 var(--unit) var(--unit) 0);
+		width: round(up, var(--diameter), 1px);
+		height: round(up, var(--diameter), 1px);
+		clip-path: inset(0 calc(100% - var(--diameter)) calc(100% - var(--diameter)) 0);
 		background: url('/lunar-cycle.png') 0 0 / calc(16 * var(--diameter)) calc(16 * var(--diameter)) repeat;
 		/* Choose both atlas coordinates from one held frame. */
 		animation: scene-cycle calc(1s * var(--rotation)) steps(calc(var(--rotation) * var(--animation-fps))) infinite;
@@ -71,11 +71,10 @@
 		background-position-x: calc(-1 * var(--diameter) * mod(var(--cell), 16));
 		background-position-y: calc(-1 * var(--diameter) * round(down, var(--cell) / 16, 1));
 	}
-	.moon.small { --diameter: calc(99 * var(--unit)); }
-	.moon.small::before { background-image: url('/lunar-small.png'); }
 	.title .moon {
 		--x: calc(50cqw - var(--diameter) / 2);
-		--y: calc(18cqh - var(--diameter) / 2);
+		/* On short screens let the top edge crop the moon above the lettering. */
+		--y: min(18cqh - var(--diameter) / 2, 32cqh - var(--diameter));
 	}
 	@keyframes flyby { to { --flight: 1; } }
 	.probe {
@@ -140,8 +139,8 @@
 			transform: translate(round(nearest, max(0px, 14cqw - var(--span) / 2), var(--unit)), 0);
 		}
 		.glint { animation: none; opacity: .35; }
-		.moon::before { animation: none; }
-		.moon:not(.small)::before {
+		.moon::before {
+			animation: none;
 			background: url('/orbital-moon.png') 0 0 / var(--diameter) var(--diameter) no-repeat;
 		}
 	}
