@@ -1,4 +1,5 @@
 import type { RoofSize } from '../../game/resources/node-program';
+import type { GridProgram } from '../../game/resources/module-grid';
 import type { Point } from '../../game/polyline';
 import type { OrderCard, Pad, Receipt } from './types';
 import { campaignWorld, foundationOf } from './campaign-world';
@@ -228,10 +229,12 @@ export function roofClearance(floor: ReturnType<typeof sitePlan>, hosts: readonl
 /** Seat every pad's building on its registered lot and register the
  * resulting entities with the camera. `world` holds the buildings, standing
  * ones on its floor, and the cables between them. */
-export function sitePlan(floor: Floor, layout: Layout, pads: readonly Pad[], { roofSize, hosts = [], wires }: {
+export function sitePlan(floor: Floor, layout: Layout, pads: readonly Pad[], { roofSize, hosts = [], wires, program }: {
 	roofSize?: RoofSize;
 	hosts?: readonly number[];
 	wires?: readonly (readonly [number, number])[];
+	/** The roof program the hosts run, mounted on them as modules. */
+	program?: Pick<GridProgram, 'grid' | 'width'>;
 } = {}) {
 	const camera = new WorkshopCamera(floor.b, floor.unit);
 	const positions = floor.positions.slice();
@@ -247,7 +250,9 @@ export function sitePlan(floor: Floor, layout: Layout, pads: readonly Pad[], { r
 		const foundation = { ...(valid ? moved : home), pad, tiles: size };
 		return roofSize && hosts.includes(pad) ? roofFoundation(foundation, roofSize) : foundation;
 	});
-	const world = campaignWorld(pads, bases, { standing: pad => layout[pad] !== null, wires });
+	const world = campaignWorld(pads, bases, {
+		standing: pad => layout[pad] !== null, wires, roof: program && { ...program, hosts },
+	});
 	const seated = bases.map((base, i) => world.buildings[i] ? foundationOf(world.buildings[i], base.pad) : base);
 	return { ...floor, ...camera.register(seated), world };
 }

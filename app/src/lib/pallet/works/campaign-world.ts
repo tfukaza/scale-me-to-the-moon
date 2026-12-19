@@ -2,10 +2,12 @@
 // stable id, its catalog type and the world position the floor registered
 // for it; each wire is a Cable between two standing buildings. The camera
 // registers these entities, the look reads their definitions, and
-// construction asks them about collisions.
+// construction asks them about collisions. A roof program sits on its
+// Node.js hosts as Module entities, one cell per roof tile.
 import { Floor } from '../../game/placeables/floor';
 import { portsMatch } from '../../game/placeables/catalog';
-import type { Building } from '../../game/placeables/entities';
+import { Platform, type Building } from '../../game/placeables/entities';
+import type { GridProgram } from '../../game/resources/module-grid';
 import type { Foundation } from '$lib/render/workshop-camera';
 import { padType } from './pad-type';
 import type { Pad } from './types';
@@ -36,19 +38,32 @@ function padIds(pads: readonly Pad[]) {
 export function campaignWorld(
 	pads: readonly Pad[],
 	bases: readonly Foundation[],
-	{ standing = () => true, wires = [] }: {
+	{ standing = () => true, wires = [], roof }: {
 		standing?: (pad: number) => boolean;
 		wires?: readonly (readonly [number, number])[];
+		/** The roof program and the pads that run it. */
+		roof?: Pick<GridProgram, 'grid' | 'width'> & { readonly hosts: readonly number[] };
 	} = {},
 ): CampaignWorld {
 	const ids = padIds(pads);
 	const floor = new Floor();
+	const roofGrid = roof && { cols: roof.width, rows: roof.grid.length / roof.width };
 	const buildings = pads.slice(0, bases.length).map((pad, i) => {
 		const { u, v, z, tiles, depth } = bases[i];
 		return Floor.building(padType(pad), { u, v, z }, ids[i], {
 			role: pad.kind, size: depth === undefined ? { tiles } : { tiles, depth },
+			grid: roof?.hosts.includes(i) ? roofGrid : undefined,
 		});
 	});
+	for (const i of roof?.hosts ?? []) {
+		const host = buildings[i];
+		if (!(host instanceof Platform)) continue;
+		for (const [cell, block] of roof!.grid.entries()) {
+			if (!block) continue;
+			host.mount(host.id + '/' + cell, block.kind,
+				{ col: cell % roof!.width, row: Math.floor(cell / roof!.width) }, facing[block.direction]);
+		}
+	}
 	for (const [i, building] of buildings.entries()) if (standing(i)) floor.add(building);
 	for (const [i, j] of wires) {
 		const a = buildings[i], b = buildings[j];
@@ -59,6 +74,9 @@ export function campaignWorld(
 	}
 	return { floor, buildings, pads: new Map(ids.map((id, i) => [id, i])) };
 }
+
+/** Module-grid directions run clockwise from the right. */
+const facing = ['right', 'down', 'left', 'up'] as const;
 
 /** The camera foundation of a pad's building: its world position and footprint. */
 export function foundationOf(building: Building, pad: number): Foundation {

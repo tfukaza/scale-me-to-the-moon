@@ -24,32 +24,44 @@ export interface Pad {
 	/** Shared application tools and outgoing routes. Each host keeps its own CPU and client cable. */
 	routesFrom?: number;
 }
-export interface Socket {
+/** What a socket controls, by kind. A socket sets at most one kind; a
+ * socket with none is a plain choice of parts (a dial when `dial` is set).
+ * To add a control, add its kind here and handle it where the kind is read. */
+export interface ControlKinds {
 	/** A numbered arc on the router, or a control on a migration participant. */
-	ownerControl?: number | 'copy' | 'catch' | 'verify' | 'switch';
-	/** Fitted on the conveyor grid, never through the equipment inspector. */
-	programCell?: boolean;
-	ingredient?: { part: 'engine' | 'cone' | 'tank' | 'nozzle'; into: 'engine' | 'rocket' };
-	/** The control is bolted to either the host or the workload template. */
-	podControl?: 'hardware' | 'purchase' | 'toleration' | 'parallel';
+	ownerControl: number | 'copy' | 'catch' | 'verify' | 'switch';
+	/** A roof cell, fitted on the conveyor grid, never through the equipment inspector. */
+	programCell: true;
+	/** A part fed into an assembly. */
+	ingredient: { part: 'engine' | 'cone' | 'tank' | 'nozzle'; into: 'engine' | 'rocket' };
+	/** A Pod control bolted to either the host or the workload template. */
+	podControl: 'hardware' | 'purchase' | 'toleration' | 'parallel';
 	/** Physical detents. The caption may be localized independently of these values. */
-	podGauge?: { axis: 'copies' | 'units' | 'minimum'; stops: readonly number[]; unitLabel?: string };
+	podGauge: { axis: 'copies' | 'units' | 'minimum'; stops: readonly number[]; unitLabel?: string };
 	/** Physical power feeds, in pin order. Captions can be localized. */
-	powerZones?: readonly string[];
+	powerZones: readonly string[];
 	/** Capacity requested by each copy, independent of the replica count. */
-	templateUnits?: readonly number[];
+	templateUnits: readonly number[];
 	/** Rental policy on a host. The contact closes at the fitted time. */
-	leaseClock?: readonly ('warm' | 'automatic' | number)[];
+	leaseClock: readonly ('warm' | 'automatic' | number)[];
 	/** The same routing choice controls the local module and the remote path. */
-	local?: {
+	local: {
 		host: number; machine: NonNullable<Mark['localWorkKind']>; value: 0 | 1;
 		/** A removable gauge routes just this family of orders. */
 		handoff?: { remote: number; part: number; name: string };
 	};
 	/** CPU capacity on each pin, for direct module placement. */
-	coreSizes?: readonly number[];
-	/** A waiting rack is fitted directly at the ground-level intake. */
-	waitingRack?: boolean;
+	coreSizes: readonly number[];
+	/** A waiting rack fitted directly at the ground-level intake. */
+	waitingRack: true;
+}
+export type ControlKind = keyof ControlKinds;
+/** Each station owns physical sockets: one control on one pad. */
+interface SocketBase {
+	pad: number;
+	title: string;
+	options: readonly string[];
+	help: string;
 	/** Optional second endpoint. A cable fits position 1, position 0 unplugs. A dial can then select higher levels. */
 	jack?: number;
 	/** Hardware the player can place independently of this cable. A socket
@@ -61,11 +73,14 @@ export interface Socket {
 	podDial?: boolean;
 	/** The setting alone does not identify this control. */
 	dialLabel?: boolean;
-	pad: number;
-	title: string;
-	options: readonly string[];
-	help: string;
 }
+export interface Socket extends SocketBase, Partial<ControlKinds> {}
+const kindSet: Record<ControlKind, true> = {
+	ownerControl: true, programCell: true, ingredient: true, podControl: true, podGauge: true, powerZones: true,
+	templateUnits: true, leaseClock: true, local: true, coreSizes: true, waitingRack: true,
+};
+/** Every control kind. A kind missing here fails the type check. */
+export const controlKinds = Object.keys(kindSet) as readonly ControlKind[];
 /** Each fitted switch drives the same socket as the detailed equipment view.
  * A filter's pin order may include older presets used by saved builds. */
 export type FloorControl =

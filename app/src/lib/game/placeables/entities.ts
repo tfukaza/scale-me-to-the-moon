@@ -53,14 +53,30 @@ export class Building extends Placeable<BuildingDef> {
 /** A building with a roof grid that carries modules. */
 export class Platform extends Building {
 	readonly roof: Module[] = [];
-	constructor(id: string, type: string, at: WorldPoint, role?: Role, size?: Footprint) {
+	/** Roof cells across and deep. The catalog's grid unless this platform's
+	 * roof was resized, such as a campaign roof with one cell per tile. */
+	readonly grid: { readonly cols: number; readonly rows: number };
+	constructor(id: string, type: string, at: WorldPoint, role?: Role, size?: Footprint,
+		grid?: { readonly cols: number; readonly rows: number }) {
 		super(id, type, at, role, size);
-		if (!this.def.roof) throw new RangeError(type + ' has no roof');
+		const roof = this.def.roof;
+		if (!roof) throw new RangeError(type + ' has no roof');
+		this.grid = grid ?? { cols: roof.cols, rows: roof.rows };
+	}
+	/** The center of a roof cell on the deck. Cells divide the footprint
+	 * evenly, centered on the platform; each storey stacks one step higher. */
+	cellPosition(cell: Module['cell']): WorldPoint {
+		const { cols, rows } = this.grid;
+		const { rise, storey } = this.def.roof!;
+		const { tiles, depth } = this.footprint();
+		const du = (cell.col + 0.5) * tiles / cols - tiles / 2;
+		const dv = (cell.row + 0.5) * depth / rows - depth / 2;
+		return atOffset(this.at, du, dv, rise + (cell.storey ?? 0) * storey);
 	}
 	/** Places a module on a free roof cell. Returns undefined when the
 	 * cell is outside the roof or already taken. */
 	mount(id: string, type: ModuleType, cell: Module['cell'], direction: Module['direction'] = 'right') {
-		const { cols, rows } = this.def.roof!;
+		const { cols, rows } = this.grid;
 		if (cell.col < 0 || cell.row < 0 || cell.col >= cols || cell.row >= rows) return;
 		const storey = cell.storey ?? 0;
 		if (this.roof.some((m) => m.cell.col === cell.col && m.cell.row === cell.row && (m.cell.storey ?? 0) === storey)) return;
@@ -85,13 +101,8 @@ export class Module extends Placeable<ModuleDef> {
 		public direction: ModuleRecord['direction']) {
 		super(id, type, modules[type]);
 	}
-	/** Roof cells divide the host's footprint evenly, centered on the host. */
 	worldPosition() {
-		const { cols, rows, rise, storey } = this.host.def.roof!;
-		const { tiles, depth } = this.host.footprint();
-		const du = (this.cell.col + 0.5) * tiles / cols - tiles / 2;
-		const dv = (this.cell.row + 0.5) * depth / rows - depth / 2;
-		return atOffset(this.host.at, du, dv, rise + (this.cell.storey ?? 0) * storey);
+		return this.host.cellPosition(this.cell);
 	}
 	toRecord(): ModuleRecord {
 		return { id: this.id, type: this.type, cell: this.cell, direction: this.direction };

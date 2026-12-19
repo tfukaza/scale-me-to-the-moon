@@ -19,7 +19,8 @@ const rolePorts: Record<Role, { inputs: readonly Protocol[]; outputs: readonly P
 const small = { tiles: 2 } as const;
 const standard = { tiles: 3 } as const;
 const large = { tiles: 4 } as const;
-const nodeRoof = { cols: 6, rows: 6, rise: 32, storey: 14 } as const;
+/** The Node.js roof grid. Its rise is the deck height the roof art draws at. */
+export const nodeRoof = { cols: 6, rows: 6, rise: 12, storey: 14 } as const;
 
 type Entry = Omit<BuildingDef, 'inputs' | 'outputs'> & Partial<Pick<BuildingDef, 'inputs' | 'outputs'>>;
 function building(entry: Entry): BuildingDef {

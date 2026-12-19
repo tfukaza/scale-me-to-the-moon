@@ -2629,6 +2629,9 @@ describe('Placeable floor', () => {
 		// platform; collisions use its own size, and a gap keeps an aisle.
 		const wide = floor.place('nodejs', { u: 20, v: 0, z: 0 }, { id: 'wide', size: { tiles: 8, depth: 4 } });
 		expect(wide?.footprint()).toEqual({ tiles: 8, depth: 4 });
+		// A resized roof can carry one cell per tile.
+		const deck = new Platform('deck', 'nodejs', { u: 0, v: 0, z: 0 }, undefined, { tiles: 3, depth: 2 }, { cols: 3, rows: 2 });
+		expect(deck.cellPosition({ col: 2, row: 1 })).toEqual({ u: 1, v: 0.5, z: roof.rise });
 		expect(floor.occupied({ u: 26, v: 0, z: 0 }, { tiles: 3 })).toBeUndefined();
 		expect(floor.occupied({ u: 26, v: 0, z: 0 }, { tiles: 3 }, undefined, 1)?.id).toBe('wide');
 

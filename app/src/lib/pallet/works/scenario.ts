@@ -1,5 +1,5 @@
 import { bindBoard, type Shift } from './catalog';
-import type { Line, OrderCard } from './types';
+import { controlKinds, type Line, type OrderCard } from './types';
 
 /** One customer, one editable installation. A goal is a new measurement
  * window on it. The source names a board profile, never a grading rule. */
@@ -61,6 +61,9 @@ export function compileScenarios(scenarios: readonly Scenario[], boards: readonl
 				card.sockets.some((socket, index) => socket !== initial.sockets[index])) {
 				throw new Error('Incompatible installation in ' + id + ' at ' + source);
 			}
+			for (const socket of card.sockets)
+				if (controlKinds.filter((kind) => socket[kind] !== undefined).length > 1)
+					throw new Error('Socket ' + socket.title + ' in ' + source + ' sets two control kinds');
 			return {
 				key, rank, level, chapter: title, total: goals.length, premise, followup, tutorial, measure,
 				card: { ...card, id, goal: i + 1, title: name, brief },

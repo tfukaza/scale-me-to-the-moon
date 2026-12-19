@@ -40,9 +40,10 @@ export class Floor {
 	}
 	/** A building entity that is not on any floor yet, such as an unbuilt
 	 * lot. A platform type makes a Platform. */
-	static building(type: string, at: WorldPoint, id: string, options: { role?: Role; size?: Footprint } = {}) {
+	static building(type: string, at: WorldPoint, id: string,
+		options: { role?: Role; size?: Footprint; grid?: Platform['grid'] } = {}) {
 		if (!isBuildingType(type)) throw new RangeError('Unknown building type ' + type);
-		return buildingDef(type).roof ? new Platform(id, type, at, options.role, options.size)
+		return buildingDef(type).roof ? new Platform(id, type, at, options.role, options.size, options.grid)
 			: new Building(id, type, at, options.role, options.size);
 	}
 	move(id: string, at: WorldPoint) {

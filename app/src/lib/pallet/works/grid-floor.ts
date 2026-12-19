@@ -1,5 +1,4 @@
 import { ethernetArt } from '../../factory/ethernet-jack';
-import { serviceDeckRise } from '../../factory/deck-grid';
 import { machineSprite } from '../../factory/machine-sprites';
 import { opposite, exitFor, coupling, tileOwners, clockwise, returnTile, isRouter, waitingIntake, type Block, type Call, type Direction, type Grid } from '../../game/resources/module-grid';
 import { liftSignals } from './roof-fibers';
@@ -7,6 +6,7 @@ import { fiber } from '../fiber';
 import { aperture } from '../cargo';
 import { settledQueueShutter } from '../vault';
 import { WorkshopCamera, halfTile } from '$lib/render/workshop-camera';
+import { Platform } from '../../game/placeables/entities';
 import { claimStaging, commitLamps, coupled, departureStaging, followStaging, gridDrives, inBelt, intakeInlet, liftDepth, mergeTrays, outBelt, packRack, packTrays, refusedPackMotion, replyGate, trainMotion, type Drive, type GridMotion } from './grid-motion';
 import { elapsedFrames } from '../../ui/animation-frames';
 import { gridCargo as cargo, gridLoad, kitFrame, pipeFrame, pipeLight, renditionFrame } from './grid-cargo';
@@ -130,9 +130,12 @@ export function gridLayout(width: number, height: number, yard?: { w: number; h:
 	const h = yard?.h ?? Math.max(stride.y * (width + height) + 92, stride.y * (longest + 5) + 2 * (100 + 8 - 43));
 	const camera = new WorkshopCamera({ w, h });
 	const origin = yard ? camera.onPlane(yard.center, 0) : { u: 0, v: 0 };
+	// The roof is a Node.js platform with one cell per tile; each seat is a cell.
+	const deck = new Platform('roof', 'nodejs', { ...origin, z: yard ? 0 : -28 }, undefined,
+		{ tiles: width * size, depth: height * size }, { cols: width, rows: height });
 	const seats = Array.from({ length: width * height }, (_, id) => ({
 		id, footprint: { width: size, depth: size },
-		at: { u: origin.u + (id % width - (width - 1) / 2) * size, v: origin.v + (Math.floor(id / width) - (height - 1) / 2) * size, z: (yard ? 0 : -28) + serviceDeckRise },
+		at: deck.cellPosition({ col: id % width, row: Math.floor(id / width) }),
 	}));
 	const centers = seats.map(s => camera.pixel(s.at));
 	const order = camera.sprites(seats).map(s => s.part.id);

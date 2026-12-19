@@ -312,6 +312,7 @@
 	const roofRepair = $derived(!!play.receipt.program && needsRoofUpgrade(play.receipt.program.grid, play.receipt.program.width));
 	const floor = $derived(sitePlan(baseFloor, layout, play.card.pads, {
 		roofSize: play.roofSize, hosts: play.receipt.program?.hosts.map(host => host.pad), wires: play.wires,
+		program: play.receipt.program,
 	}));
 	let ownerDrag = $state.raw<Move>();
 	let yardAim = $state.raw<YardAim>();

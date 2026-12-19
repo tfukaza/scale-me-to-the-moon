@@ -1,5 +1,5 @@
 import { FiniteRun } from '../engine/finite-run';
-import { modules } from '../placeables/catalog';
+import { modules, type ModuleType } from '../placeables/catalog';
 import { Traffic, messageHopMs, type Packet } from '../traffic';
 import { LockTable } from './locks';
 import { Reservations } from './reservations';
@@ -12,7 +12,8 @@ import type { CollectionFitting, CollectionAssemblyVisit, ResultLabel } from './
 /** Clockwise from the right. A call faces forward, with its inlet behind. */
 export type Direction = 0 | 1 | 2 | 3;
 export type Block = {
-	kind: 'in' | 'turn' | 'reply' | 'empty' | 'read' | 'filter' | 'pack' | 'query' | 'splitter' | 'merge';
+	/** The roof module this cell holds; its service time comes from the catalog. */
+	kind: ModuleType;
 	direction: Direction;
 	/** A Pack chassis can fit a typed assembly recipe. */
 	assembly?: CollectionFitting;
