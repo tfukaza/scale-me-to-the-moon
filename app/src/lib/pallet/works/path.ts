@@ -427,12 +427,12 @@ const max = (metric: Limit['metric'], target: number): Limit => ({ metric, targe
 const all = (n: number) => min('good', n);
 const lease = (n: number) => max('budget', n);
 const client: Pad = { name: 'Customers', kind: 'client' },
-	app: Pad = { name: 'Node.js', kind: 'app', equipment: 'nodejs' as const },
-	db: Pad = { name: 'PostgreSQL', kind: 'store', equipment: 'postgresql' as const },
-	other: Pad = { name: 'PostgreSQL B', kind: 'store', equipment: 'postgresql' as const },
-	copy: Pad = { name: 'Replica', kind: 'replica', equipment: 'postgresql-replica' as const },
+	app: Pad = { name: 'Node.js', kind: 'app', type: 'nodejs' as const },
+	db: Pad = { name: 'PostgreSQL', kind: 'store', type: 'postgresql' as const },
+	other: Pad = { name: 'PostgreSQL B', kind: 'store', type: 'postgresql' as const },
+	copy: Pad = { name: 'Replica', kind: 'replica', type: 'postgresql-replica' as const },
 	edge: Pad = { name: 'CDN', kind: 'cache' },
-	redis: Pad = { name: 'Redis', kind: 'cache', equipment: 'redis' as const };
+	redis: Pad = { name: 'Redis', kind: 'cache', type: 'redis' as const };
 const pads = [client, app, db];
 const part = (pad: number, title: string, help: string, choices: Record<string, Partial<Route>>): Part => ({
 	pad,
@@ -772,10 +772,10 @@ viral(
 );
 // A load balancer takes turns between the live Node.js platforms. A
 // second platform is a separate instance that survives the first.
-const balancer: Pad = { name: 'Load balancer', kind: 'app', equipment: 'nginx' };
+const balancer: Pad = { name: 'Load balancer', kind: 'app', type: 'nginx' };
 const outage = batch(
 	'app-outages',
-	[...pads, { name: 'Node.js 2', kind: 'app', equipment: 'nodejs' as const }, balancer],
+	[...pads, { name: 'Node.js 2', kind: 'app', type: 'nodejs' as const }, balancer],
 	[
 		part(3, 'Instances', 'The load balancer routes to healthy platforms. One platform is offline in each wave.', {
 			One: { apps: 1 },

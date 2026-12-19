@@ -39,7 +39,7 @@ const outages = hosts.map((card, i) =>
 			: 'A second worker on the first platform disappears with it. A worker on another platform can reach the same kits during maintenance.',
 		load: { ...card.load, hostPads },
 		limit: i ? 100 : 95,
-		pads: [...card.pads, { name: 'Node.js 3', kind: 'app', equipment: 'nodejs' as const }],
+		pads: [...card.pads, { name: 'Node.js 3', kind: 'app', type: 'nodejs' as const }],
 		links: [...(card.links ?? []), [4, 5]],
 		aisles: [[0], [4], [1, 3], [5, 2]],
 		sockets: platformTools,

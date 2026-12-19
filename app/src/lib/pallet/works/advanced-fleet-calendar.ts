@@ -326,7 +326,7 @@ class Lots {
 		private card: Application<Calendar>,
 		private slip: Slip,
 	) {
-		if (card.planner || card.pads.some(pad => pad.equipment === 'pod-press')) this.contract = new ContractJournal();
+		if (card.planner || card.pads.some(pad => pad.type === 'pod-press')) this.contract = new ContractJournal();
 		if (fleet.flow)
 			fleet.flow.onPublish = (origin, at, amount) => {
 				const cohort = this.due.get(origin)!;
@@ -488,7 +488,7 @@ class Lots {
 		const ledger = stamp(s.duration, 3, 'write', 0, bill, 2);
 		const fittings = this.journal.fittings(this.card.pads);
 		if (this.contract && !this.card.planner) {
-			const press = this.card.pads.findIndex(pad => pad.equipment === 'pod-press');
+			const press = this.card.pads.findIndex(pad => pad.type === 'pod-press');
 			if (press >= 0) fittings[press].pressHistory = this.contract.closes;
 		}
 		return {

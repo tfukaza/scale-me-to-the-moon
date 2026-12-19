@@ -800,7 +800,7 @@ export class Playback {
 		this.pinsByPad = shift.card.pads.map((pad, i) =>
 			shift.card.sockets.flatMap((s, j) => (!s.programCell && s.pad === (pad.settingsFrom ?? i) ? [j] : [])),
 		);
-		this.stations = shift.card.pads.map(({ kind, equipment }, i) => {
+		this.stations = shift.card.pads.map(({ kind, type }, i) => {
 			const fitted = r.fitted?.[i];
 			const fitting = fitted?.encoder;
 			// A forecast owns its event log. Do not replay a refused
@@ -811,8 +811,8 @@ export class Playback {
 			const events = fitted?.admissions?.events;
 			const activity = events?.length ? [...log, ...events].sort((a, b) => a.at - b.at) : log;
 			const encoder = fitting && new EncoderTrace(fitting, i, activity, r.duration,
-				equipment === 'ffmpeg' ? traffic : undefined);
-			const search = equipment === 'elasticsearch' ? new SearchTrace(i, traffic, returnedParts) : undefined;
+				type === 'ffmpeg' ? traffic : undefined);
+			const search = type === 'elasticsearch' ? new SearchTrace(i, traffic, returnedParts) : undefined;
 			return new StationView(kind, i, this.span, activity, this.pace, encoder, fitted, !!this.bays[i], r.program, search, returnedParts);
 		});
 		// The journal owns the crossing. The sending station identifies

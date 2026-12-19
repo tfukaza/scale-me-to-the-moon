@@ -72,7 +72,8 @@ function cluster(card: ClusterCard): ClusterCard {
 		shipment,
 		cargo: 'order',
 		pads: card.pads.map((pad, i) => {
-			if (assembly && i === 1) return { ...pad, name: 'Assembler', equipment: 'celery' as const };
+			// A Pod template keeps its platform; the assembler runs on it.
+			if (assembly && i === 1) return { ...pad, name: 'Assembler', type: pad.type === 'pod-template' ? pad.type : 'celery' as const };
 			if (!assembly && !i) return { ...pad, name: 'Crews' };
 			return pad;
 		}),

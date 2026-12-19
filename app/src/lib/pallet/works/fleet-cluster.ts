@@ -181,7 +181,7 @@ const readerPeers = [0, 1] as const;
 export const clusterCards: ClusterCard[] = [
 	...pair(
 		'shared-machine',
-		[{ kind: 'queue', name: 'RabbitMQ', equipment: 'rabbitmq' as const }, { kind: 'worker', name: 'FFmpeg', equipment: 'ffmpeg' as const, templateDeck: true }, { kind: 'app', name: 'H1', equipment: 'node-server' as const }],
+		[{ kind: 'queue', name: 'RabbitMQ', type: 'rabbitmq' as const }, { kind: 'worker', name: 'FFmpeg', type: 'pod-template' as const }, { kind: 'app', name: 'H1', type: 'node-server' as const }],
 		[size, copies],
 		[
 			[
@@ -219,7 +219,7 @@ export const clusterCards: ClusterCard[] = [
 	...pair(
 		'recover-data',
 		[...deck(['client', 'Seat desk'], ['worker', 'Scheduler'], ['worker', 'H1', 'node-server'], ['worker', 'H2', 'node-server']),
-			{ kind: 'worker', name: 'Volume', volumeBay: true }],
+			{ kind: 'worker', name: 'Volume', type: 'volume-bay' as const }],
 		[volume, power],
 		[
 			[
@@ -527,7 +527,7 @@ export function clusterRun(card: Application<ClusterCard>, pins: readonly number
 		if (socket.powerZones && !hosts.fitted[socket.pad].host) hosts.fitted[socket.pad].vacant = true;
 	}
 	const disks = d.records || plan.workloads.some(w => w.image === 'postgresql')
-		? new DiskRecorder(run, hosts, s, card.pads.findIndex(p => p.volumeBay),
+		? new DiskRecorder(run, hosts, s, card.pads.findIndex(p => p.type === 'volume-bay'),
 			shipment?.kind === 'row' ? shipment.contents : undefined) : undefined;
 	hosts.observeLeases();
 	hosts.template(primary.id, 1);

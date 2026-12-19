@@ -71,12 +71,12 @@ const batch = (contents: number[], ms: number): Batch => ({ wanted: [...contents
 const farm: Installation = {
 	pads: [
 		{ kind: 'client', name: 'Crews' },
-		{ kind: 'queue', name: 'RabbitMQ', equipment: 'rabbitmq' as const },
-		{ kind: 'worker', name: 'Render host', equipment: 'node-server' as const },
-		{ kind: 'app', name: 'Node.js', equipment: 'nodejs' as const },
+		{ kind: 'queue', name: 'RabbitMQ', type: 'rabbitmq' as const },
+		{ kind: 'worker', name: 'Render host', type: 'node-server' as const },
+		{ kind: 'app', name: 'Node.js', type: 'nodejs' as const },
 		{ kind: 'cron', name: 'Exports', controlHost: 3 },
-		{ kind: 'store', name: 'OTel', equipment: 'otel' as const, controlHost: 3 },
-		{ kind: 'app', name: 'Kubernetes Job', equipment: 'kube-service' as const },
+		{ kind: 'store', name: 'OTel', type: 'otel' as const, controlHost: 3 },
+		{ kind: 'app', name: 'Kubernetes Job', type: 'kube-service' as const },
 	],
 	previousPadCount: 6,
 	templatePads: { master: 6, reel: 4, agent: 5 },

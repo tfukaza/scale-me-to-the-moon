@@ -49,9 +49,9 @@ export function hasPress(play: Playback, i: number) {
 	const { card } = play.shift;
 	const pad = card.pads[i];
 	const fitted = play.receipt.fitted?.[i];
-	return pad.kind === 'worker' && !pad.volumeBay && !fitted?.vacant && !filmFor(pad) && !play.bays[i] &&
+	return pad.kind === 'worker' && pad.type !== 'volume-bay' && !fitted?.vacant && !filmFor(pad) && !play.bays[i] &&
 		!play.stations[i].schedule && !play.stations[i].encoder && !fitted?.host && !fitted?.controller &&
-		(!pad.equipment || pad.equipment === 'celery');
+		(!pad.type || pad.type === 'celery');
 }
 
 /** A host with a small, fixed slot count draws the compact Pod rack. */
@@ -87,7 +87,7 @@ export interface Look {
 /** One look per pad. `tiles` is each pad's registered footprint. */
 export function padLooks(play: Playback, tiles: readonly (number | undefined)[]): Look[] {
 	const { card } = play.shift, { receipt, stations } = play;
-	const bay = card.pads.findIndex(p => p.volumeBay);
+	const bay = card.pads.findIndex(p => p.type === 'volume-bay');
 	const programs = new Set(receipt.installedPrograms?.map(host => host.pad));
 	for (const { pad } of receipt.program?.hosts ?? []) programs.add(pad);
 	return card.pads.map((pad, i): Look => {
@@ -113,7 +113,7 @@ export function padLooks(play: Playback, tiles: readonly (number | undefined)[])
 		if (s.mysql) return look('mysql');
 		if (s.bucket) return look('bucket');
 		if (s.encoder) return look('encoder');
-		if (pad.equipment === 'pod-press') return look('pod-press');
+		if (pad.type === 'pod-press') return look('pod-press');
 		if (s.schedule || play.fleet?.tracks.some(t => t.schedules[i])) return look('schedule');
 		if (film === 'otel' && play.reads) return look('collector');
 		if (s.search) return look('search');

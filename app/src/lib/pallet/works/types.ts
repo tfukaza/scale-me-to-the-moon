@@ -5,21 +5,16 @@ import type { Mark } from '../../game/packet-mark';
 import type { Schedule } from './schedule-trace';
 import type { DispatchPolicy } from '../../game/work-queue';
 import type { Glyph } from '../../factory/pixel-glyphs';
+import type { BuildingType } from '../../game/placeables/catalog';
+import type { Role } from '../../game/placeables/defs';
 export type { Mark };
 /** Each station owns physical sockets. A pin's value is its position, independent of translated labels. */
-export type Machine = 'client' | 'app' | 'queue' | 'worker' | 'store' | 'cache' | 'replica' | 'cron';
-// A pad's job and its installed equipment are independent of the localized name.
-// Generic pads use the standard machine for their job.
-export type Equipment = 'nodejs' | 'celery' | 'blender' | 'ffmpeg' | 'encoding-station'
-	| 'postgresql' | 'postgresql-replica' | 'mysql' | 's3' | 'kafka' | 'elasticsearch'
-	| 'kube-service' | 'node-server' | 'node-cloud' | 'nginx' | 'wan' | 'gpu' | 'terminal'
-	| 'otel' | 'nftables' | 'envoy' | 'redis' | 'rabbitmq' | 'api-host' | 'renderer-host' | 'pod-press';
+export type Machine = Role;
+// A pad is one campaign building: its job (`kind`), and the catalog type
+// it is (`type`). Generic pads leave `type` out and use the standard building
+// for their job (see `padType`).
 export interface Pad {
-	equipment?: Equipment;
-	/** A mount for a zonal disk has its own contact, separate from the Pod. */
-	volumeBay?: boolean;
-	/** A scheduling template and its row of Pod stamps share a platform. */
-	templateDeck?: boolean;
+	type?: BuildingType;
 	/** The platform targeted by this control. It can be out of free
 	 * slots even though the controller itself has room. */
 	controlHost?: number;

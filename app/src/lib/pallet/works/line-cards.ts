@@ -3,7 +3,7 @@ import { credits, recovery } from '../../construction/profiles';
 import { bench, fit, type Work, type LineCard, type Goal } from './line-core';
 
 const depot = bench(['app', 'Node.js', 'nodejs'], ['queue', 'RabbitMQ', 'rabbitmq'], ['worker', 'Node.js 2', 'nodejs'], ['worker', 'Node.js 3', 'nodejs']);
-const ledger = [...depot, { kind: 'store' as const, name: 'PostgreSQL', equipment: 'postgresql' as const }];
+const ledger = [...depot, { kind: 'store' as const, name: 'PostgreSQL', type: 'postgresql' as const }];
 // The queue decides which job comes next. A separate NGINX gate
 // chooses a connected, free server. Append the new sockets so old
 // builds keep their queue policies and their existing storage pad.
@@ -24,7 +24,7 @@ export function withServerPool(card: LineCard): LineCard {
 		...card,
 		previousPadCount: gate,
 		aisles: [[0, 1], gate === 4 ? [gate] : [4, gate], [2, 3]],
-		pads: [...card.pads, { kind: 'app', name: 'Load balancer', equipment: 'nginx' }],
+		pads: [...card.pads, { kind: 'app', name: 'Load balancer', type: 'nginx' }],
 		fixed: { ...card.fixed, balancer: gate },
 		sockets: [...card.sockets, ...cables.map(c => ({ ...c, legacyPin: 1 })), { ...route, legacyPin: 0 }],
 		start: [...card.start, 1, 1, 1, 0],

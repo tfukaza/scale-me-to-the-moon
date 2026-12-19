@@ -13,7 +13,7 @@ const query = {
 const roof = { offset: 1, width: roofWidth, speed: 4, query };
 const equipment = {
 	id: 'blueprint-depot', goal: 1, cargo: 'order', roof, indexPin: 0, kind: 'engine', part: 0, packetMs: 3.5,
-	pads: [{ kind: 'client', name: 'Crews' }, { kind: 'app', name: 'Node.js', equipment: 'nodejs' as const }, { kind: 'store', name: 'PostgreSQL', equipment: 'postgresql' as const }],
+	pads: [{ kind: 'client', name: 'Crews' }, { kind: 'app', name: 'Node.js', type: 'nodejs' as const }, { kind: 'store', name: 'PostgreSQL', type: 'postgresql' as const }],
 	links: [[0, 1], [1, 2]],
 	sockets: [{
 		pad: 2, title: 'Ordered index', options: ['Scan', 'Tank', 'Nozzle'], dial: true, dialLabel: true,

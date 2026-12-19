@@ -651,7 +651,7 @@ it('keeps even and odd desk footprints on the same grid from preview through rel
 	const adjacent = footprintRadius('primary', 'postgresql');
 	const target = clampPlacement({ x: 28, y: deck.y + 26 }, deck, radius);
 	const server: Machine = { ...target, id: 'app', kind: 'app', label: '', art: 'nodejs', level: 1 };
-	expect(buildingTiles({ kind: 'worker', name: '', equipment: 'nodejs' }) * tileSize).toBe(2 * radius);
+	expect(buildingTiles({ kind: 'worker', name: '', type: 'nodejs' }) * tileSize).toBe(2 * radius);
 	expect(target).toEqual({ x: radius, y: deck.y + radius });
 	expect(gridMachine(server, deck)).toEqual(server);
 	expect(socketRadius(server)).toBe(radius);

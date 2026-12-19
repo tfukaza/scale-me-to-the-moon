@@ -710,7 +710,7 @@ export function printFloor(
 	const wires = sample !== undefined ? [] : play.wires.filter(([i, j]) => layout?.[i] !== null && layout?.[j] !== null);
 	// A disk mount is neither a customer cable nor a permanent link to the
 	// scheduler. Route the possible leads once and expose only the live one.
-	const bay = shift.card.pads.findIndex(p => p.volumeBay);
+	const bay = shift.card.pads.findIndex(p => p.type === 'volume-bay');
 	const mounts = new Map<number, number>();
 	if (receipt.disks && order.includes(bay)) {
 		for (const pad of order) {

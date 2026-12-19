@@ -18,7 +18,7 @@ function describe(shift: Shift): Listing {
 	const { card } = shift;
 	const pods = 'kind' in card && (card.kind === 'cluster' || card.kind === 'infrastructure');
 	const tools = card.pads.map((p) => p.name);
-	const installed = new Set<string | undefined>(card.pads.map(p => p.equipment === 'api-host' ? 'nodejs' : p.equipment));
+	const installed = new Set<string | undefined>(card.pads.map(p => p.type === 'api-host' ? 'nodejs' : p.type));
 	const stacks = stackArt.filter(key => installed.has(key));
 	const replica = installed.has('postgresql-replica');
 	const workers = pods

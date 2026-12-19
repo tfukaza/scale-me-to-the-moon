@@ -19,9 +19,9 @@ const notes = [
 ];
 const pads: OrderCard['pads'] = [
 	{ kind: 'client', name: 'Nova crews' },
-	{ kind: 'app', name: 'Node.js API', equipment: 'api-host' as const },
-	{ kind: 'worker', name: 'Render', equipment: 'renderer-host' as const },
-	{ kind: 'store', name: 'PostgreSQL', equipment: 'postgresql' as const },
+	{ kind: 'app', name: 'Node.js API', type: 'api-host' as const },
+	{ kind: 'worker', name: 'Render', type: 'renderer-host' as const },
+	{ kind: 'store', name: 'PostgreSQL', type: 'postgresql' as const },
 ];
 const sockets: OrderCard['sockets'] = [];
 function measure({ shipyard }: Application<YardCard>, pins: readonly number[], seed: number): Receipt {

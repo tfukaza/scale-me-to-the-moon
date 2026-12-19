@@ -266,7 +266,7 @@ const encoders = premiere.sockets.slice(1);
 const producer = { offset: encoders.length, width: roofWidth, speed: 4, options: { broker: true } };
 const studio = {
 	roof: producer,
-	pads: [{ kind: 'app', name: 'Node.js', equipment: 'nodejs' as const }, ...premiere.pads.slice(1)],
+	pads: [{ kind: 'app', name: 'Node.js', type: 'nodejs' as const }, ...premiere.pads.slice(1)],
 	links: [[0, 1], [1, 2], [1, 3]],
 	fixed: { discipline: 'strict' },
 	sockets: [...encoders, ...programSockets<StationPlan>(0, roofTiles, undefined, producer.options)],

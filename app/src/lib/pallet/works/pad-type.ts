@@ -1,4 +1,4 @@
-// A campaign pad names its job and, optionally, its product. This is the
+// A campaign pad names its job and, optionally, its catalog type. This is the
 // one place that turns a pad into a placeable type from the catalog; every
 // fact about the building (footprint, art family, ports) then comes from
 // the catalog entry.
@@ -18,10 +18,8 @@ const standard: Record<Machine, BuildingType> = {
 	replica: 'replica',
 };
 
-function padType(pad: Pad): BuildingType {
-	if (pad.volumeBay) return 'volume-bay';
-	if (pad.templateDeck) return 'pod-template';
-	return pad.equipment ?? standard[pad.kind];
+export function padType(pad: Pad): BuildingType {
+	return pad.type ?? standard[pad.kind];
 }
 
 export function padDef(pad: Pad): BuildingDef {

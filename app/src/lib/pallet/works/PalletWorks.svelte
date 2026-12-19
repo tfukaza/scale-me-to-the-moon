@@ -1257,7 +1257,7 @@
 	const rentTop = $derived.by(() => {
 		if (!receipt.disks) return 0;
 		const spare = card.sockets.find(s => s.leaseClock);
-		const volume = floor.positions[card.pads.findIndex(p => p.volumeBay)];
+		const volume = floor.positions[card.pads.findIndex(p => p.type === 'volume-bay')];
 		const rack = spare && floor.positions[spare.pad];
 		if (!rack || !volume) return 0;
 		return Math.max(Math.round((rack.y + 30) * floor.unit), Math.round((volume.y + 20) * floor.unit) + 48);
@@ -1641,7 +1641,7 @@
 			card.aisles,
 			play.fleet,
 			receipt.scale,
-			card.pads.some(p => p.volumeBay) ? receipt.fitted : undefined,
+			card.pads.some(p => p.type === 'volume-bay') ? receipt.fitted : undefined,
 			owners,
 		);
 		const fitted = withHeadroom(roomPlan, play.stations.map((s, i) =>
@@ -2687,7 +2687,7 @@
 						<button class="router-core" aria-label={pad.name + ' · Application'} data-pad={i}
 							style:left={floor.feet[i].x * floor.unit + 'px'} style:top={floor.feet[i].y * floor.unit + 'px'}
 							aria-pressed={selected === i} onclick={e => openMachine(i, e.detail === 0)}></button>
-					{:else if disk && !tool && !details && (pad.volumeBay || power || diskControl?.templateUnits) &&
+					{:else if disk && !tool && !details && (pad.type === 'volume-bay' || power || diskControl?.templateUnits) &&
 						pins.length <= (clockPin === undefined ? 1 : 2)}
 						<DiskPlate frame={disk} pad={i} name={pad.name} {power} phase={reservationAt(i)?.phase}
 							visit={receipt.disks?.active(time, disk.pad)}
@@ -2697,7 +2697,7 @@
 							{rentTop}
 							start={clockPin === undefined ? 0 : play.pins[clockPin]}
 							rent={value => clockPin !== undefined && place(clockPin, value)}
-							left={labelLeft} top={Math.round((p.y + (pad.volumeBay ? 20 : 30)) * floor.unit)}
+							left={labelLeft} top={Math.round((p.y + (pad.type === 'volume-bay' ? 20 : 30)) * floor.unit)}
 							unit={floor.unit} onclick={e => diskPin !== undefined && diskControl
 								? place(diskPin, (play.pins[diskPin] + 1) % diskControl.options.length) : openMachine(i, e.detail === 0)} />
 						{#if tap && tap.index >= 0}<PowerTapTarget {tap} {place} />{/if}

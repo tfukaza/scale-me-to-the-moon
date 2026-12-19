@@ -46,5 +46,5 @@ export function registerVault(camera: WorkshopCamera, base: WorldPoint) {
 export type VaultMounts = ReturnType<typeof vaultMounts>;
 
 export function postgresPads(pads: readonly Pad[]) {
-	return pads.map(pad => pad.equipment === 'postgresql' || pad.equipment === 'postgresql-replica');
+	return pads.map(pad => pad.type === 'postgresql' || pad.type === 'postgresql-replica');
 }

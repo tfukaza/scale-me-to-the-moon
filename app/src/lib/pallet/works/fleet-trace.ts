@@ -76,7 +76,7 @@ export class FleetTrace {
 	}
 	constructor(calendar: CalendarReplay, marks: readonly Mark[], pads: readonly Pad[], private readonly pace: ReplayPace) {
 		this.client = pads.findIndex(p => p.kind === 'client');
-		this.press = pads.findIndex(p => p.equipment === 'pod-press');
+		this.press = pads.findIndex(p => p.type === 'pod-press');
 		this.tracks = calendar.forecasts.map((log, i) =>
 			new ForecastTrace(log, i, marks, pace));
 		this.active = this.tracks[0];

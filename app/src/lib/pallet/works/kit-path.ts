@@ -50,7 +50,7 @@ function unpack(bits: number, key: number, revision: number, via: Supply = 'prim
 }
 /** NGINX in front of the Node.js platforms. It alternates requests
  * between the live hosts wired to it, and replies return through it. */
-const balancerPad = { kind: 'app', name: 'Load balancer', equipment: 'nginx' } as const;
+const balancerPad = { kind: 'app', name: 'Load balancer', type: 'nginx' } as const;
 export interface KitCard extends PathCard {
 	showQuery?: boolean;
 }
@@ -428,9 +428,9 @@ extra.set(overnight, {
 		'The first platform saved the nozzle in PostgreSQL. The second could read the same row. Two local files that started alike had no way to share the edit.',
 	pads: [
 		overnight.pads[0],
-		{ kind: 'app', name: 'Node.js', equipment: 'nodejs' as const },
+		{ kind: 'app', name: 'Node.js', type: 'nodejs' as const },
 		overnight.pads[2],
-		{ kind: 'app', name: 'Node.js 2', equipment: 'nodejs' as const, settingsFrom: 1 },
+		{ kind: 'app', name: 'Node.js 2', type: 'nodejs' as const, settingsFrom: 1 },
 		balancerPad,
 	],
 	links: [[0, 4], [4, 1], [4, 3]],

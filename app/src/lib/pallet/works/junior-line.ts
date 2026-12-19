@@ -255,8 +255,8 @@ function launches(card: LineCard, title: string, brief: string, lesson: string, 
 		pads: [
 			{ kind: 'client', name: 'Crews' },
 			...card.pads.slice(1, 4),
-			{ kind: 'store', name: 'PostgreSQL', equipment: 'postgresql' as const },
-			{ kind: 'cache', name: 'Redis', equipment: 'redis' as const },
+			{ kind: 'store', name: 'PostgreSQL', type: 'postgresql' as const },
+			{ kind: 'cache', name: 'Redis', type: 'redis' as const },
 		],
 		sockets: launchSockets,
 		controls: [
