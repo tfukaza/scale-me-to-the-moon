@@ -15,13 +15,14 @@ const inks = {
 	r: '#f2583c',
 	R: '#a31a1a',
 	b: '#3f9ad6',
+	c: '#a6dcff',
 	B: '#0c3f92',
 } as const;
 
-type Ink = keyof typeof inks;
-type Face = readonly string[];
+export type Ink = keyof typeof inks;
+export type Face = readonly string[];
 
-function isInk(pixel: string): pixel is Ink {
+export function isInk(pixel: string): pixel is Ink {
 	return pixel in inks;
 }
 
@@ -709,31 +710,6 @@ const faces = {
 } satisfies Record<string, Face>;
 
 export type ColorGlyph = keyof typeof faces;
-export interface IconLayer {
-	readonly fill: string;
-	readonly d: string;
-}
-
-// One path per ink, with each horizontal run drawn as a single rectangle.
-function layers(face: Face): IconLayer[] {
-	const paths = new Map<Ink, string>();
-	face.forEach((row, y) => {
-		for (let x = 0; x < row.length; ) {
-			const pixel = row[x];
-			let end = x + 1;
-			while (end < row.length && row[end] === pixel) end++;
-			if (isInk(pixel)) {
-				const run = end - x;
-				paths.set(pixel, (paths.get(pixel) ?? '') + 'M' + x + ' ' + y + 'h' + run + 'v1h-' + run + 'z');
-			}
-			x = end;
-		}
-	});
-	return [...paths].map(([ink, d]) => ({ fill: inks[ink], d }));
-}
-
 export const iconSize = 16;
+export const iconInks: Readonly<Record<Ink, string>> = inks;
 export const iconFaces: Readonly<Record<ColorGlyph, Face>> = faces;
-export const iconLayers = Object.fromEntries(
-	Object.entries(faces).map(([name, face]) => [name, layers(face)]),
-) as Record<ColorGlyph, IconLayer[]>;
