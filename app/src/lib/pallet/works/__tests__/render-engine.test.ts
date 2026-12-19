@@ -1,5 +1,6 @@
 import { clampPlacement, footprintOf, project, rimEdge, socketRadius } from '../../../factory/isometric';
 import { gridMachine, footprintRadius, occupiedAt, tileSize, type Machine } from '../../../factory/topology';
+import { deck } from '../fitting';
 import { buildingTiles } from '../workshop-deck';
 import { expect, it } from 'vitest';
 import { inspectOrder, piece, requestSlip } from '../../../game/resources/order';
@@ -831,8 +832,9 @@ it('terminates fiber on each wall of a rectangular host in the same world as its
 	const floor = { ...geometryAtSize, b: { ...geometryAtSize.b, ...board },
 		positions: [home, ...peers].map(p => view.anchor(p)), tiles: [4, 3, 3] };
 	const size = { width: 8, height: 4 };
-	const fixed = sitePlan(floor, []);
-	const scene = sitePlan(floor, [], size, [0]);
+	const pads = deck(['app', 'Node.js', 'nodejs'], ['store', 'A'], ['store', 'B']);
+	const fixed = sitePlan(floor, [], pads);
+	const scene = sitePlan(floor, [], pads, { roofSize: size, hosts: [0] });
 	const host = scene.bases[0];
 	expect(roofClearance(fixed, [0], size)).toEqual('');
 	expect(atOffset(host, -4, -2, 0)).toEqual(atOffset(fixed.bases[0], -2, -2, 0));

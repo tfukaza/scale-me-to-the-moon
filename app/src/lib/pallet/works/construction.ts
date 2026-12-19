@@ -1,6 +1,7 @@
 import type { RoofSize } from '../../game/resources/node-program';
 import type { Point } from '../../game/polyline';
-import type { OrderCard, Receipt } from './types';
+import type { OrderCard, Pad, Receipt } from './types';
+import { campaignWorld, foundationOf } from './campaign-world';
 import { atOffset, halfTile, placedAt, WorkshopCamera, type Foundation } from '$lib/render/workshop-camera';
 import type { geometry } from './floor';
 import { modemClearance } from './modem';
@@ -224,7 +225,14 @@ export function roofClearance(floor: ReturnType<typeof sitePlan>, hosts: readonl
 	return '';
 }
 
-export function sitePlan(floor: Floor, layout: Layout, roofSize?: RoofSize, hosts: readonly number[] = []) {
+/** Seat every pad's building on its registered lot and register the
+ * resulting entities with the camera. `world` holds the buildings, standing
+ * ones on its floor, and the cables between them. */
+export function sitePlan(floor: Floor, layout: Layout, pads: readonly Pad[], { roofSize, hosts = [], wires }: {
+	roofSize?: RoofSize;
+	hosts?: readonly number[];
+	wires?: readonly (readonly [number, number])[];
+} = {}) {
 	const camera = new WorkshopCamera(floor.b, floor.unit);
 	const positions = floor.positions.slice();
 	const bases = floor.positions.map((anchor, pad) => {
@@ -239,7 +247,9 @@ export function sitePlan(floor: Floor, layout: Layout, roofSize?: RoofSize, host
 		const foundation = { ...(valid ? moved : home), pad, tiles: size };
 		return roofSize && hosts.includes(pad) ? roofFoundation(foundation, roofSize) : foundation;
 	});
-	return { ...floor, ...camera.register(bases) };
+	const world = campaignWorld(pads, bases, { standing: pad => layout[pad] !== null, wires });
+	const seated = bases.map((base, i) => world.buildings[i] ? foundationOf(world.buildings[i], base.pad) : base);
+	return { ...floor, ...camera.register(seated), world };
 }
 
 /** Every whole-tile site on the floor where the building fits without
@@ -248,8 +258,9 @@ export function lots(floor: Floor, placed: ReturnType<typeof sitePlan>, pad: num
 	const camera = placed.camera;
 	const feet = camera.feet(floor.positions[pad]);
 	const base = placed.bases[pad];
-	const standing = placed.bases.filter(b => b.pad !== pad && (!layout || layout[b.pad]));
-	const clear = (candidate: Foundation) => !standing.some(b => foundationsOverlap(candidate, b, 1));
+	// Ask the other buildings, keeping a one-tile aisle around each.
+	const standing = placed.world.buildings.filter((_, i) => i !== pad && (!layout || layout[i]));
+	const clear = (candidate: Foundation) => !standing.some(b => b.overlaps(candidate, candidate, 1));
 	const sites = clear(base) ? [{ point: camera.anchor(base), by: home }] : [];
 	if (floor.b.compact) return sites.length ? sites : [{ point: camera.anchor(base), by: home }];
 	// The dock must keep its suspended fiber over open space.

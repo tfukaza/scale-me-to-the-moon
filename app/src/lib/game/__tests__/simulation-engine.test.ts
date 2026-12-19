@@ -2625,6 +2625,13 @@ describe('Placeable floor', () => {
 		expect(floor.move('app', { u: -10, v: 2, z: 0 })).toBe(true);
 		expect(intake?.worldPosition().u).toBeCloseTo(-10 + corner.u);
 
+		// One building can differ from its type's footprint, such as a resized
+		// platform; collisions use its own size, and a gap keeps an aisle.
+		const wide = floor.place('nodejs', { u: 20, v: 0, z: 0 }, { id: 'wide', size: { tiles: 8, depth: 4 } });
+		expect(wide?.footprint()).toEqual({ tiles: 8, depth: 4 });
+		expect(floor.occupied({ u: 26, v: 0, z: 0 }, { tiles: 3 })).toBeUndefined();
+		expect(floor.occupied({ u: 26, v: 0, z: 0 }, { tiles: 3 }, undefined, 1)?.id).toBe('wide');
+
 		const record = floor.toRecord();
 		expect(Floor.fromRecord(JSON.parse(JSON.stringify(record))).toRecord()).toEqual(record);
 		expect(floor.remove('db')).toBe(true);

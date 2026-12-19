@@ -98,6 +98,8 @@ export interface BuildingRecord {
 	readonly type: string;
 	readonly at: PlaneRecord;
 	readonly role?: Role;
+	/** Only when this building's footprint differs from its type's. */
+	readonly size?: Footprint;
 	readonly settings?: Readonly<Record<string, number>>;
 	readonly roof?: readonly ModuleRecord[];
 }

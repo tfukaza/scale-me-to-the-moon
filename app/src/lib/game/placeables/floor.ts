@@ -1,7 +1,7 @@
 // The one mutation API for a floor of placeables. Place, move and remove
 // buildings, mount modules on platforms and lay cables between ports here;
 // callers never edit the entity lists directly.
-import type { FloorRecord, Role, WorldPoint } from './defs';
+import type { FloorRecord, Footprint, Role, WorldPoint } from './defs';
 import { buildingDef, isBuildingType, portsMatch, type CableType, type ModuleType } from './catalog';
 import { Building, Cable, Platform } from './entities';
 
@@ -19,25 +19,35 @@ export class Floor {
 	get(id: string) {
 		return this.byId.get(id);
 	}
-	/** The building whose footprint would overlap a footprint at `at`. */
-	occupied(at: WorldPoint, footprint: { tiles: number; depth?: number }, except?: string) {
-		const size = { tiles: footprint.tiles, depth: footprint.depth ?? footprint.tiles };
-		for (const b of this.byId.values()) if (b.id !== except && b.overlaps(at, size)) return b;
+	/** The building whose footprint would overlap a footprint at `at`,
+	 * or come closer than `gap` tiles to it. */
+	occupied(at: WorldPoint, footprint: Footprint, except?: string, gap = 0) {
+		for (const b of this.byId.values()) if (b.id !== except && b.overlaps(at, footprint, gap)) return b;
 	}
-	/** Returns the new building, or undefined when the spot is taken. */
-	place(type: string, at: WorldPoint, options: { id?: string; role?: Role } = {}) {
+	/** Returns the new building, or undefined when the spot is taken.
+	 * `size` overrides the catalog footprint for this building. */
+	place(type: string, at: WorldPoint, options: { id?: string; role?: Role; size?: Footprint } = {}) {
+		const building = Floor.building(type, at, options.id ?? this.nextId(type), options);
+		return this.add(building) ? building : undefined;
+	}
+	/** Puts an existing building entity on the floor. False when its
+	 * footprint is taken. */
+	add(building: Building) {
+		if (this.byId.has(building.id)) throw new RangeError('Duplicate placeable id ' + building.id);
+		if (this.occupied(building.at, building.footprint())) return false;
+		this.byId.set(building.id, building);
+		return true;
+	}
+	/** A building entity that is not on any floor yet, such as an unbuilt
+	 * lot. A platform type makes a Platform. */
+	static building(type: string, at: WorldPoint, id: string, options: { role?: Role; size?: Footprint } = {}) {
 		if (!isBuildingType(type)) throw new RangeError('Unknown building type ' + type);
-		const def = buildingDef(type);
-		if (this.occupied(at, def.footprint)) return;
-		const id = options.id ?? this.nextId(type);
-		if (this.byId.has(id)) throw new RangeError('Duplicate placeable id ' + id);
-		const building = def.roof ? new Platform(id, type, at, options.role) : new Building(id, type, at, options.role);
-		this.byId.set(id, building);
-		return building;
+		return buildingDef(type).roof ? new Platform(id, type, at, options.role, options.size)
+			: new Building(id, type, at, options.role, options.size);
 	}
 	move(id: string, at: WorldPoint) {
 		const building = this.byId.get(id);
-		if (!building || this.occupied(at, building.def.footprint, id)) return false;
+		if (!building || this.occupied(at, building.footprint(), id)) return false;
 		building.at = at;
 		return true;
 	}
@@ -80,7 +90,7 @@ export class Floor {
 	static fromRecord(record: FloorRecord) {
 		const floor = new Floor();
 		for (const b of record.buildings) {
-			const building = floor.place(b.type, { u: b.at.u, v: b.at.v, z: 0 }, { id: b.id, role: b.role });
+			const building = floor.place(b.type, { u: b.at.u, v: b.at.v, z: 0 }, { id: b.id, role: b.role, size: b.size });
 			if (!building) throw new RangeError('Overlapping building ' + b.id);
 			for (const [key, value] of Object.entries(b.settings ?? {})) building.settings.set(key, value);
 			for (const m of b.roof ?? []) {

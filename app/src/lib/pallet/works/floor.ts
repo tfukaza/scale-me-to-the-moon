@@ -95,6 +95,7 @@ import parts from './switchbank.json';
 import { alignedSpan, fittedSpan } from '../../factory/pixel-density';
 import { deckTileSheet } from '../../factory/deck-sprites';
 import { padDef } from './pad-type';
+import { campaignWorld, type CampaignWorld } from './campaign-world';
 import { filmFor, filmsByArt, hasController, hasModelHead, hasPress, hasRack, modulePlatform, padLooks } from './look';
 import { buildingTiles, modemPad, groundOffset, nodeFootprint, registerPads, workshopDeck, paintDeck } from './workshop-deck';
 
@@ -574,7 +575,7 @@ const noop = () => {};
 export function printFloor(
 	canvas: HTMLCanvasElement,
 	b: Board,
-	sites: Point[] | ReturnType<WorkshopCamera['register']>,
+	sites: Point[] | (ReturnType<WorkshopCamera['register']> & { readonly world?: CampaignWorld }),
 	art: YardArt,
 	play: Playback,
 	surface?: HTMLCanvasElement,
@@ -620,7 +621,8 @@ export function printFloor(
 	// Those fittings need the bare plate normally supplied by the program.
 	const controllers = stations.map((_, i) => hasController(play, i));
 	// One look per pad, shared with the hit targets in PalletWorks.
-	const looks = padLooks(play, foundations.map(base => base.tiles));
+	const world = (Array.isArray(sites) ? undefined : sites.world) ?? campaignWorld(shift.card.pads, foundations);
+	const looks = padLooks(play, world.buildings);
 	const faces = shift.card.pads.map(filmFor);
 	const wan = faces.map((face, pad) => face === wanArt
 		? new WanCircuit(pad, !!play.pins[play.pinsByPad[pad][0]], play.flights) : undefined);

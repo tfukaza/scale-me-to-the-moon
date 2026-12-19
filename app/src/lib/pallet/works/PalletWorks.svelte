@@ -310,7 +310,9 @@
 	// svelte-ignore state_referenced_locally the course never changes after mount
 	let play = $state.raw(new Playback(campaign[0], campaign[0].card.start));
 	const roofRepair = $derived(!!play.receipt.program && needsRoofUpgrade(play.receipt.program.grid, play.receipt.program.width));
-	const floor = $derived(sitePlan(baseFloor, layout, play.roofSize, play.receipt.program?.hosts.map(host => host.pad)));
+	const floor = $derived(sitePlan(baseFloor, layout, play.card.pads, {
+		roofSize: play.roofSize, hosts: play.receipt.program?.hosts.map(host => host.pad), wires: play.wires,
+	}));
 	let ownerDrag = $state.raw<Move>();
 	let yardAim = $state.raw<YardAim>();
 	let workerAim = $state<WorkSide>();
@@ -324,7 +326,7 @@
 		lifted = { slot, x: Math.round((x - r.left) / floor.unit), y: Math.round((y - r.top) / floor.unit) };
 	}
 	const panels = $derived(floor.bases.map((base) => podPanel(floor.camera, base, card.sockets)));
-	const looks = $derived(padLooks(play, floor.bases.map(base => base.tiles)));
+	const looks = $derived(padLooks(play, floor.world.buildings));
 	const hasPodPanels = $derived(panels.some(Boolean));
 	const sharedControls = $derived.by(() => {
 		const host = card.pads.find(p => p.controlHost !== undefined)?.controlHost;

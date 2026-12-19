@@ -13,7 +13,9 @@ export abstract class Placeable<D> {
 export class Building extends Placeable<BuildingDef> {
 	readonly settings = new Map<string, number>();
 	readonly role: Role;
-	constructor(id: string, type: string, public at: WorldPoint, role?: Role) {
+	/** `size` overrides the catalog footprint for this one building, such as
+	 * a platform whose roof was resized. */
+	constructor(id: string, type: string, public at: WorldPoint, role?: Role, public size?: Footprint) {
 		const def = buildingDef(type);
 		super(id, type, def);
 		if (role && !def.roles.includes(role)) throw new RangeError(type + ' cannot serve as ' + role);
@@ -23,23 +25,26 @@ export class Building extends Placeable<BuildingDef> {
 		return this.at;
 	}
 	footprint(): Required<Footprint> {
-		const { tiles, depth = tiles } = this.def.footprint;
+		const { tiles, depth = tiles } = this.size ?? this.def.footprint;
 		return { tiles, depth };
 	}
 	setting(key: string, fallback = 0) {
 		return this.settings.get(key) ?? fallback;
 	}
-	/** True when the two footprints share any tile. */
-	overlaps(at: WorldPoint, footprint: Required<Footprint>) {
+	/** True when the two footprints share any tile, or come closer than
+	 * `gap` tiles. */
+	overlaps(at: WorldPoint, footprint: Footprint, gap = 0) {
 		const own = this.footprint();
-		return Math.abs(this.at.u - at.u) < (own.tiles + footprint.tiles) / 2 &&
-			Math.abs(this.at.v - at.v) < (own.depth + footprint.depth) / 2;
+		const { tiles, depth = tiles } = footprint;
+		return Math.abs(this.at.u - at.u) < (own.tiles + tiles) / 2 + gap &&
+			Math.abs(this.at.v - at.v) < (own.depth + depth) / 2 + gap;
 	}
 	toRecord(): BuildingRecord {
 		const settings = this.settings.size ? Object.fromEntries(this.settings) : undefined;
 		return {
 			id: this.id, type: this.type, at: { u: this.at.u, v: this.at.v },
 			...(this.role !== this.def.roles[0] ? { role: this.role } : {}),
+			...(this.size ? { size: this.size } : {}),
 			...(settings ? { settings } : {}),
 		};
 	}
@@ -48,8 +53,8 @@ export class Building extends Placeable<BuildingDef> {
 /** A building with a roof grid that carries modules. */
 export class Platform extends Building {
 	readonly roof: Module[] = [];
-	constructor(id: string, type: string, at: WorldPoint, role?: Role) {
-		super(id, type, at, role);
+	constructor(id: string, type: string, at: WorldPoint, role?: Role, size?: Footprint) {
+		super(id, type, at, role, size);
 		if (!this.def.roof) throw new RangeError(type + ' has no roof');
 	}
 	/** Places a module on a free roof cell. Returns undefined when the

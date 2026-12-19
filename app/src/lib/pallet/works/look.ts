@@ -9,7 +9,8 @@
 // This is art selection only. Work and throughput always come from the
 // fitted machine; a look never changes an outcome.
 import { padDef } from './pad-type';
-import { buildingTiles, instrument, modemPad } from './workshop-deck';
+import { modemPad } from './workshop-deck';
+import type { Building } from '../../game/placeables/entities';
 import { printerArt } from './printer-floor';
 import { bucketArt } from './bucket';
 import { searchArt } from './search-reader';
@@ -84,25 +85,26 @@ export interface Look {
 	readonly task: boolean;
 }
 
-/** One look per pad. `tiles` is each pad's registered footprint. */
-export function padLooks(play: Playback, tiles: readonly (number | undefined)[]): Look[] {
+/** One look per pad, read from each pad's building entity (in pad order):
+ * its catalog definition and its registered footprint. */
+export function padLooks(play: Playback, buildings: readonly Building[]): Look[] {
 	const { card } = play.shift, { receipt, stations } = play;
-	const bay = card.pads.findIndex(p => p.type === 'volume-bay');
+	const bay = buildings.findIndex(b => b.type === 'volume-bay');
 	const programs = new Set(receipt.installedPrograms?.map(host => host.pad));
 	for (const { pad } of receipt.program?.hosts ?? []) programs.add(pad);
-	return card.pads.map((pad, i): Look => {
-		const s = stations[i];
+	return buildings.map((building, i): Look => {
+		const s = stations[i], { def } = building;
 		const rack = hasRack(play, i);
-		const task = !rack && (tiles[i] ?? buildingTiles(pad)) === 2;
-		const plinth = task && instrument(pad);
+		const task = !rack && building.footprint().tiles === 2;
+		const plinth = task && !!def.instrument;
 		const look = (family: Family): Look => ({ family, instrument: plinth, task });
-		const film = filmFor(pad);
+		const film = filmsByArt.get(def.art);
 		if (i === bay && receipt.disks) return look('volume');
 		if (receipt.scale && i === 2) return look('fleet-yard');
 		if (programs.has(i)) return look('program');
 		if (receipt.scale && i === 1) return look('fleet-controller');
 		if (hasController(play, i)) return look('controller');
-		if (play.bays[i]) return look(modulePlatform(pad) ? 'local-roof' : 'local-deck');
+		if (play.bays[i]) return look(def.roof ? 'local-roof' : 'local-deck');
 		if (s.log) return look('log');
 		if (s.kind === 'cron') return look('timer');
 		if (s.kind !== 'client' && task && !plinth) return look('task');
@@ -113,12 +115,12 @@ export function padLooks(play: Playback, tiles: readonly (number | undefined)[])
 		if (s.mysql) return look('mysql');
 		if (s.bucket) return look('bucket');
 		if (s.encoder) return look('encoder');
-		if (pad.type === 'pod-press') return look('pod-press');
+		if (building.type === 'pod-press') return look('pod-press');
 		if (s.schedule || play.fleet?.tracks.some(t => t.schedules[i])) return look('schedule');
 		if (film === 'otel' && play.reads) return look('collector');
 		if (s.search) return look('search');
 		if (rack) return look('rack');
-		if (modulePlatform(pad)) return look('service');
+		if (def.roof) return look('service');
 		if (film) return look('film');
 		switch (s.kind) {
 			case 'client': return look('client');
