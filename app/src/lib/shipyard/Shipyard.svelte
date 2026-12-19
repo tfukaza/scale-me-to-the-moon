@@ -986,7 +986,7 @@
 						><PixelIcon name="ChevronLeft" /></button
 					>
 					<button aria-label="Scenarios" title="Scenarios" onclick={onscenarios}
-						><PixelIcon name="Menu" /></button
+						><PixelIcon name="Scenarios" /></button
 					>
 					<h1 class="title-bar-text">
 						{#if (rail || pocket) && !trip}

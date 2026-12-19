@@ -1,6 +1,6 @@
 import type { Delivery } from '../../game/resources/broker';
 
-export interface Monitor {
+interface Monitor {
 	name: string;
 	art: string;
 	idle: string;
@@ -95,7 +95,7 @@ export interface PartBehaviour<O extends string, M extends string> {
 }
 
 /** How requests and work reach a part. */
-export interface Flow<I extends string, O extends string> {
+interface Flow<I extends string, O extends string> {
 	/** Requests reach the part on this input, and the ones that go on are counted on this output. */
 	readonly stream?: readonly [requests: I, passed: O];
 	/** The part watches requests pass this input and starts requests of its own, counted on this output. */

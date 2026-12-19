@@ -61,7 +61,7 @@ export function coreLayout(
 }
 
 // Keep the lowest stamp clear of the enlarged touch targets on small grids.
-export const stampClearance = (unit: number) => Math.max(110, Math.ceil(64 / unit));
+const stampClearance = (unit: number) => Math.max(110, Math.ceil(64 / unit));
 
 /** A Node.js grid is wider than a tower. Reserve its entire footprint
  * including the controls on the apron, in the floor's native grid. */

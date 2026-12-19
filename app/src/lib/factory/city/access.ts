@@ -56,15 +56,6 @@ export const cityAccessChoices: Record<CityAccessJob, readonly AccessRule[]> = {
 	preview: ['member', 'authenticated', 'any', 'deny'],
 	report: ['report-worker', 'authenticated', 'any', 'deny'],
 };
-export const cityRuleLabels: Partial<Record<AccessRule, string>> = {
-	'merchant-owner': 'Merchant owns this listing',
-	merchant: 'Any merchant',
-	authenticated: 'Any signed-in user',
-	member: 'Active members only',
-	'report-worker': 'Reporting identity only',
-	any: 'Public',
-	deny: 'Block all',
-};
 export const cityDecisionLabels: Record<AccessDecision, string> = {
 	allowed: 'Allowed',
 	'sign-in-required': '401 · Sign-in required',

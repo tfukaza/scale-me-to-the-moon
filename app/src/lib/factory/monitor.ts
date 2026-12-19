@@ -4,15 +4,8 @@ export interface MonitorMetric {
 	label: string;
 	value: string | number;
 }
-export interface CustomerOutcome {
-	time: number;
-	audience: string;
-	promise: string;
-	actual: string;
-	met: boolean;
-	target: string;
-}
-export interface MonitorIssue {
+
+interface MonitorIssue {
 	key: string;
 	message: string;
 	target: string;

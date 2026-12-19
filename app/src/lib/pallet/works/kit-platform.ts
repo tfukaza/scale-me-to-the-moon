@@ -7,7 +7,7 @@ const cone = piece(0, 'X'),
 	nozzle = piece(2, 'N'),
 	tank = piece(4, 'T');
 const models = [piece(3, 1), piece(3, 2), piece(3, 3)];
-export const platform: ModuleCard = {
+const platform: ModuleCard = {
 	id: 'night',
 	goal: 1,
 	title: 'Three CPUs',
@@ -69,7 +69,7 @@ export const platform: ModuleCard = {
 	],
 };
 // The same stamp that was searched during the burst now comes back while Node.js 2 is off.
-export const lateSearch: ModuleCard = {
+const lateSearch: ModuleCard = {
 	...platform,
 	goal: 2,
 	title: 'The late search',
@@ -83,7 +83,7 @@ export const lateSearch: ModuleCard = {
 };
 // The same local rows and the same maintenance windows. Crews now want
 // the parts for every match, so stamp searches and keyed orders can contend.
-export const matchAndAssemble: ModuleCard = {
+const matchAndAssemble: ModuleCard = {
 	...platform,
 	goal: 3,
 	title: 'Match and assemble',

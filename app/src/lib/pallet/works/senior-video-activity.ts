@@ -7,7 +7,7 @@ import type { Slip } from './fleet-model';
 import type { Mark } from './types';
 
 /** The gateway pad in the senior video deck. */
-export const balancerPad = 7;
+const balancerPad = 7;
 
 interface Crossing {
 	departed: number;

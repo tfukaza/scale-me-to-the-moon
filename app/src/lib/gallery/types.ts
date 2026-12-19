@@ -15,7 +15,7 @@ export interface Entry {
 	/** Optional named configurations, kept together under the original entity. */
 	variants?: readonly string[];
 	/** Preserve the source, playable example and bookmarks of an installed configuration. */
-	configurations?: readonly ({ id: string; play: NonNullable<Entry['play']>; source: string } | undefined)[];
+	configurations?: readonly ({ id: string; play?: Entry['play']; source: string } | undefined)[];
 	/** A pose strip may encode alternatives instead of continuous motion. */
 	still?: number;
 	labels?: readonly string[];

@@ -3,15 +3,13 @@ import { backbonePaths } from './components/backbone-paths';
 import { compatible, cableMismatch, type Board, type Machine } from './topology';
 import type { WorldIncident } from './world-events';
 
-/** One view of the installed graph for this simulation instant. */
-export type RouteInspection = ReturnType<Connections['inspect']>;
 export interface InstalledHop {
 	from: string;
 	to: string;
 	installation?: string;
 }
 
-export function forwardingTarget(candidates: readonly Machine[], cursor: number): Machine | undefined {
+function forwardingTarget(candidates: readonly Machine[], cursor: number): Machine | undefined {
 	if (candidates.length) return candidates[cursor % candidates.length];
 }
 

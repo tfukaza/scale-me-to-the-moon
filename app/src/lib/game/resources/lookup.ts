@@ -1,5 +1,5 @@
 /** Posting lists hold record IDs. Index work and fetching whole records have different costs. */
-export class PostingIndex<T> {
+class PostingIndex<T> {
 	private lists = new Map<string, Set<number>>();
 	constructor(
 		readonly rows: readonly T[],

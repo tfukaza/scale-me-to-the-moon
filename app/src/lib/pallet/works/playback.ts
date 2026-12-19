@@ -104,7 +104,7 @@ export function timestamp(n: number) {
 	return days ? days + ' d' + (hours ? ' ' + hours + ' h' : '') : hours + ' h';
 }
 const shape = (m: Mark) => Math.abs(Math.floor(m.stockKey ?? m.key)) % 3;
-export function connections(
+function connections(
 	receipt: Receipt,
 	shift: Shift,
 	pins: readonly number[],

@@ -1,7 +1,7 @@
 import type { MonitorSnapshot } from '../factory/monitor';
 
 export type EventKind = 'traffic' | 'device' | 'detection' | 'impact' | 'recovery' | 'result';
-export const eventLabels: Record<EventKind,string> = {
+const eventLabels: Record<EventKind,string> = {
 	traffic: 'Traffic', device: 'Device', detection: 'Monitor', impact: 'Customer impact', recovery: 'Recovery', result: 'Result',
 };
 export interface RunEvent {
@@ -127,23 +127,5 @@ export class MonitorTransitions {
 			events.push({ at: issue.opened, kind, label: issue.message, target: issue.target, detail: issue.detail, critical: !recovery && (issue.critical ?? true) });
 		}
 		return events;
-	}
-}
-
-/** Samples one simulated second of public traffic. Idle seconds break a detection window. */
-export class AvailabilityMonitor {
-	private silentSeconds = 0;
-	private down = false;
-	sample(at: number, offered: number, delivered: number): RunEvent | undefined {
-		this.silentSeconds = offered > 0 && delivered === 0 ? this.silentSeconds + 1 : 0;
-		if (!this.down && this.silentSeconds === 2) {
-			this.down = true;
-			return { at, kind: 'detection', label: 'Public downtime detected', critical: true,
-				detail: 'Requests arrived in two consecutive seconds without a successful public reply.' };
-		}
-		if (this.down && delivered > 0) {
-			this.down = false;
-			return { at, kind: 'recovery', label: 'Public replies resumed', detail: delivered + ' successful replies this second.' };
-		}
 	}
 }

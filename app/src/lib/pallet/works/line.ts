@@ -4,8 +4,6 @@ import { withServerPool, dispatch, fulfillment, premiere, renderFarm, receipts }
 import { runJobs } from './line-jobs';
 import { runFeed, readingList, celebrity, growth } from './line-feed';
 import { runUpload, uploads } from './line-upload';
-
-export type { LineCard };
 export const line: Line<LineCard> = {
 	extra: new Map([[celebrity[1], growth]]),
 	cards: [

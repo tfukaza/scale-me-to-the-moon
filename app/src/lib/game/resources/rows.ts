@@ -24,7 +24,7 @@ export interface Query<R> extends Equality<R> {
 }
 /** With no equality predicate the store must examine every row. */
 type Scan<R> = Omit<Query<R>, 'field' | 'value' | 'and'> & { field?: never; value?: never; and?: never };
-export interface ReadPlan<R> { nodes: number[]; work: number[]; rows: number; found: R[] }
+interface ReadPlan<R> { nodes: number[]; work: number[]; rows: number; found: R[] }
 
 export function hash(value: Value) {
 	const str = String(value);
@@ -50,7 +50,7 @@ function compareRows<R extends Row>(a: R, b: R, order: readonly Order<R>[]) {
  * rows found and a plan of the partitions it touched and the work each cost, so a layout's speed follows from
  * how many rows it had to examine.
  */
-export class RowIndex<R extends Row> {
+class RowIndex<R extends Row> {
 	private readonly records = new Map<Value, R>();
 	private readonly groups = new Map<Value, Map<number, R[]>>();
 	readonly nodes: readonly number[];

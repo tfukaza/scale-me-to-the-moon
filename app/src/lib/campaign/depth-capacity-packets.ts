@@ -13,9 +13,9 @@ import { ComputeStation, type ComputeFloor } from '../game/stations/compute';
 import { Forwarder } from '../game/stations/forwarder';
 
 /** Each exposure is 8 MB; the uplink's bandwidth dial is in MB/s. */
-export const exposureMegabytes = 8;
+const exposureMegabytes = 8;
 /** Calibrating one exposure keeps one thread busy for a second. */
-export const calibrationMs = 1000;
+const calibrationMs = 1000;
 /** Paced clients send four exposures every 250 ms; a sharp burst sends all sixteen at once. */
 const pacedGroup = 4, pacedEveryMs = 250, batchSize = 16;
 /** The playback pace: slow enough to watch one exposure cross the link. */

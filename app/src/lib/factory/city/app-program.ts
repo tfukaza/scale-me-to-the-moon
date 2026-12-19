@@ -1,6 +1,4 @@
-import { defaultRoof, type RoofSize } from '../../game/resources/node-program';
-import { tileSize } from '../topology';
-import { freeSiteSlot, type Layout, type Unit, type Role } from './network';
+import { type Unit, type Role } from './network';
 import type { Operation } from './operations';
 import type { CityState } from './state';
 
@@ -9,7 +7,7 @@ import type { CityState } from './state';
  * sections requested or the storage selected by its Calls. */
 export const legacyOperations = ['briefing', 'replica'] as const;
 type LegacyOperation = (typeof legacyOperations)[number];
-export type Endpoint = Exclude<Operation, LegacyOperation | 'private-report'>;
+type Endpoint = Exclude<Operation, LegacyOperation | 'private-report'>;
 export function canonicalEndpoint(op: LegacyOperation): 'feed' | 'read';
 export function canonicalEndpoint(op: Exclude<Operation, 'private-report'>): Endpoint;
 export function canonicalEndpoint(op: Operation): Endpoint | 'private-report';
@@ -23,7 +21,7 @@ const destinations: Record<Endpoint | 'private-report', Role> = {
 	search: 'index', location: 'writer', nearby: 'index', crawl: 'writer',
 	play: 'object', upload: 'object', 'price-edit': 'writer', 'member-preview': 'object', 'private-report': 'analytics',
 };
-export const publicOperations: readonly Endpoint[] = (Object.keys(destinations) as (keyof typeof destinations)[])
+const publicOperations: readonly Endpoint[] = (Object.keys(destinations) as (keyof typeof destinations)[])
 	.filter((op): op is Endpoint => op !== 'private-report');
 
 export function installedEndpoints(operations: readonly Operation[]): Endpoint[] {
@@ -83,16 +81,4 @@ export function setHandler(unit: Unit, op: Operation, enabled: boolean) {
 	const endpoint = canonicalEndpoint(op);
 	if (enabled && endpoint !== 'private-report' && !installed.includes(endpoint)) installed.push(endpoint);
 	return enabled ? installed : installed.filter(item => item !== endpoint);
-}
-
-/** Starting equipment reserves the same physical clearance as a resized roof. */
-export function fitRoofFootprint(layout: Layout, unit: Unit, size: RoofSize) {
-	const site = layout.sites.find(item => item.id === unit.site)!;
-	const position = {
-		x: unit.x + (size.width - defaultRoof.width) * tileSize / 2,
-		y: unit.y + (size.height - defaultRoof.height) * tileSize / 2,
-	};
-	const slot = freeSiteSlot(layout, site, unit.role, position, unit, size);
-	if (!slot) throw new Error('The authored Node.js roof overlaps another building.');
-	Object.assign(unit, slot, { roofSize: size });
 }

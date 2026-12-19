@@ -266,7 +266,7 @@ export const staffCalendars = [
 	),
 ];
 
-export function planned(card: Application<Calendar>, pins: readonly number[], seed: number) {
+function planned(card: Application<Calendar>, pins: readonly number[], seed: number) {
 	const { season, demand } = card;
 	const { workers, buffer, edge, ...policy } = fit<Operations>(
 		{

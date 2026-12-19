@@ -187,12 +187,6 @@ export async function drawFloor(layer: HTMLElement, frame: (elapsedMs?: number) 
 	await drawCanvasFloor(layer, frame, signal, art, !initial.directCanvas);
 }
 
-/** Render a lesson illustration without a second animation loop or WebGL context. */
-export async function drawFloorStill(layer: HTMLElement, frame: FloorFrame, signal: AbortSignal) {
-	const art = await loadArt(frame);
-	if (!signal.aborted) await drawCanvasFloor(layer, () => frame, signal, art, false, true);
-}
-
 async function drawCanvasFloor(
 	layer: HTMLElement,
 	frame: (elapsedMs?: number) => FloorFrame,

@@ -1,4 +1,3 @@
-import { buildReadiness, buildSignature } from './build-readiness';
 import { queuedTasks } from './machine-service';
 import { DatabaseWindow, type DatabaseActivity } from './database-window';
 import type { WebEvent, Hop, BufferedWrite } from './request-path';
@@ -13,14 +12,14 @@ import { ViewCounts } from './view-counts';
 import { Engine } from '../game/engine/engine';
 import { audienceRow, newService, RecentAudience, restoreService, sampleService, serviceHealth, type ServiceRecord } from './service';
 import { Records, newStorage } from './records';
-import { eligibleSurgeTargets, faultOnsets, surgeLength, Surges, type ForecastFault } from './surges';
+import { surgeLength, Surges } from './surges';
 import { CustomerMonitor } from './monitor';
-import { AvailabilityMonitor, MonitorTransitions, type RunEvent } from '../measure/run';
+import { type RunEvent } from '../measure/run';
 import { inWindow, type Incident } from './incidents';
 import { Connections } from './connections';
 import type { PublicIngress } from './public-ingress';
 import { isPooler, serviceCapacity, hourly, type Board, type Machine, type Offer } from './topology';
-import { classArrivals, editOffsets, editDelayMs, forecastSurgeStart, rate, type RequestClass, type Trace, type Entry } from './workload';
+import { classArrivals, editOffsets, editDelayMs, rate, type RequestClass, type Trace, type Entry } from './workload';
 import { cacheIsLive } from './cache-policy';
 import { CacheWindow, type CacheReading } from './cache-window';
 import { ConnectionPool, coresPerLevel, defaultMaxConnections, defaultPooler, efficientConnectionsPerLevel, type ConnectionReading } from './connection-pool';
@@ -32,7 +31,7 @@ type Scheduled = WebEvent
 /** What a second was opened with. Its close needs it, and it travels with the close so a save inside the second is complete. */
 interface SecondPlan { count: number; offset: number; event: Incident | null }
 
-export interface FactoryWorkload {
+interface FactoryWorkload {
 	readonly linkLoss?: readonly import('../game/engine/link-loss').LinkLoss[];
 	readonly operations?: Application;
 	readsPerSecond: () => number;
@@ -45,7 +44,7 @@ export interface FactoryWorkload {
 	/** Whole sites the level takes down in turn, such as a zone drill. */
 	outages?: readonly SiteOutage[];
 }
-export interface ScriptedRequest {
+interface ScriptedRequest {
 	readonly at: number;
 	readonly key: number;
 	/** A read unless set. */
@@ -1007,118 +1006,4 @@ export class Factory {
 		this.traffic.roll();
 		if (sec % 8 === 0) this.note('TRAFFIC', count + ' requests/s entering the network.');
 	}
-}
-
-/**
- * Yield the running simulator so a player can watch the same trial used for scoring. Each yield advances
- * `sliceMs`; the per-second journal is read only when a second closes, so the slice changes no outcome.
- */
-export function* measureFactory(board: Board, offer: Offer, seed: number, fault?: ForecastFault, sliceMs = 1000) {
-	const design = buildSignature(board);
-	const readiness = buildReadiness(board);
-	const factory = new Factory(board, offer, seed);
-	factory.surges.schedule(forecastSurgeStart, board, offer, seed, fault);
-	const primary = board.nodes.find((node) => node.kind === 'primary');
-	const journal: RunEvent[] = [{ at: 0, kind: 'traffic', label: 'Traffic warming up' }];
-	const monitor = new MonitorTransitions();
-	const availability = new AvailabilityMonitor();
-	let previous = factory.events[0];
-	let database: ReturnType<Factory['machineSnapshot']> | null = null;
-	const apps = board.nodes.filter(node => node.kind === 'app');
-	let peakAppQueue = 0;
-	while (!factory.surges.last) {
-		if (!factory.advanceTo(factory.now + sliceMs)) {
-			yield factory;
-			continue;
-		}
-		const fresh: RunEvent[] = [];
-		for (const entry of factory.events) {
-			if (entry === previous) break;
-			if (entry.tag === 'SURGE' && factory.surges.last) continue;
-			if (['WRITE','AUTHOR','SURGE','INCIDENT','RECOVERY','TRAFFIC'].includes(entry.tag))
-				fresh.push({ at: entry.time, kind: entry.tag === 'INCIDENT' ? 'device' : entry.tag === 'RECOVERY' ? 'recovery' : 'traffic',
-					label: entry.text, critical: entry.tag === 'INCIDENT', target: entry.tag === 'INCIDENT' ? factory.incident?.target : undefined });
-		}
-		previous = factory.events[0];
-		fresh.reverse();
-		fresh.push(...monitor.read(factory.monitorSnapshot()));
-		const detected = availability.sample(factory.time, factory.lastRate, factory.lastThroughput);
-		if (detected) fresh.push(detected);
-		fresh.sort((a,b) => a.at - b.at);
-		factory.measureEvents = fresh;
-		if (journal.length < 255) journal.push(...fresh.slice(0, 255 - journal.length));
-		if (factory.surges.peak(factory.time - 1)) {
-			if (primary) {
-				const sample = factory.machineSnapshot(primary);
-				if (!database || sample.waiting > database.waiting) database = sample;
-			}
-			for (const app of apps) peakAppQueue = Math.max(peakAppQueue, factory.queue(app));
-		}
-		yield factory;
-	}
-	return {
-		journal: [...journal, { at: factory.time, kind: 'result' as const, label: factory.surges.last.passed ? 'Goals met' : 'Goals missed',
-			detail: factory.surges.last.missed.join(' · ') || 'All measured promises met.' }],
-		result: factory.surges.last,
-		design, readiness,
-		cost: hourly(board),
-		database,
-		peakAppQueue,
-		slowest: factory.worst,
-		author: factory.lastAuthor,
-		cacheHit: factory.lastCacheHit,
-		coldRead: factory.coldRead,
-		repeatedRead: factory.repeatedRead,
-		staleRead: factory.lastSurgeStaleRead,
-		incidentExample: factory.incidentExample,
-		/** Each database's reading at the surge's busiest second, keyed by machine id, for inspectors after the run. */
-		databasePeaks: factory.databasePeaks(),
-	};
-}
-
-export function forecastFactory(board: Board, offer: Offer, seed: number, fault?: ForecastFault) {
-	const trial = measureFactory(board, offer, seed, fault);
-	let step = trial.next();
-	while (!step.done) step = trial.next();
-	return step.value;
-}
-
-/** Qualify one unchanged design against every supported onset and active failure target. */
-export function* measureFaultCases(board: Board, offer: Offer, seed: number) {
-	if (!offer.hazard) return null;
-	const targets = eligibleSurgeTargets(board, offer.hazard);
-	const onsets = faultOnsets(offer.hazard);
-	let passed = 0;
-	let completed = 0;
-	const tested = targets.length * onsets.length;
-	const goals = { read: true, author: true, lease: true };
-	let worst: ReturnType<typeof forecastFactory> | null = null;
-	const outageRate = (run: NonNullable<typeof worst>) => {
-		const metrics = run.result.metrics;
-		return metrics?.incidentReads ? metrics.incidentMet / metrics.incidentReads : 0;
-	};
-	for (const target of targets) {
-		for (const onset of onsets) {
-			const run = forecastFactory(board, offer, seed, { target, onset });
-			if (run.result.passed) passed++;
-			const result = run.result.goals;
-			goals.read &&= result?.read ?? run.result.passed;
-			goals.author &&= result?.author ?? run.result.passed;
-			goals.lease &&= result?.lease ?? run.result.passed;
-			yield { run, passed, tested, completed: ++completed };
-			if (!worst) { worst = run; continue; }
-			const order = Number(run.result.passed) - Number(worst.result.passed)
-				|| (offer.outageRecord ? outageRate(run) - outageRate(worst) : 0)
-				|| run.result.score - worst.result.score;
-			if (order < 0) worst = run;
-		}
-	}
-	return { tested, passed, qualified: tested > 0 && passed === tested, worst, goals: tested ? goals : undefined };
-}
-
-export function qualifyFactory(board: Board, offer: Offer, seed: number) {
-	const cases = measureFaultCases(board, offer, seed);
-	let step = cases.next();
-	while (!step.done) step = cases.next();
-	return step.value;
 }

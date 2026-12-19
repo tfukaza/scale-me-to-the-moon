@@ -108,16 +108,8 @@ function faultTargets(board: Board, assigned?: ReadonlySet<string>) {
 	}
 	return targets;
 }
-export function worldDrills(board: Board) {
-	const targets = faultTargets(board);
-	return kinds.flatMap((kind) => {
-		const def = faultCatalog[kind];
-		return 'drill' in def
-			? [{ key: def.drill, label: def.action, available: targets[def.target].length > 0 }]
-			: [];
-	});
-}
-export interface FaultClock {
+
+interface FaultClock {
 	rng: number;
 	nextAt: number;
 }

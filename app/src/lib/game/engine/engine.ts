@@ -6,7 +6,7 @@ import { LinkLosses, type LinkLoss } from './link-loss';
  * What runs on an engine. The engine owns the clock, the event queue, ids, random draws and the packet record.
  * A model says what happens at each moment of it.
  */
-export interface Model<E, C = undefined> {
+interface Model<E, C = undefined> {
 	/** Interval `index` begins: plan its arrivals and read the installation. What it returns is handed to `close`. */
 	open(index: number): C;
 	/** Interval `index` ends: sample its statistics. This runs before anything else that happens at that time. */
@@ -15,7 +15,7 @@ export interface Model<E, C = undefined> {
 	handle(at: number, event: E): void;
 }
 
-export interface EngineOptions<E> {
+interface EngineOptions<E> {
 	/** How long a statistics interval lasts. A simulated second unless set. */
 	readonly intervalMs?: number;
 	/** How long a graded run lasts. An open-ended floor has none. */

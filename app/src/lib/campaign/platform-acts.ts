@@ -35,9 +35,3 @@ export const platformActs = [
 		'Keep the separate queues. Confirm background jobs after commit, permit retries and save workflow progress in PostgreSQL.',
 	],
 ] as const;
-export const legacyPlatform: Readonly<Record<string, string>> = {
-	'support-agent-launch': 'platform-teams',
-	'support-agent-incident': 'platform-status',
-	'agent-platform-launch': 'platform-teams',
-	'agent-platform-incident': 'platform-recovery',
-};

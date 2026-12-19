@@ -6,20 +6,16 @@ import { operationModels } from './operations';
 import { networkLessons } from './network-lessons';
 import { Clickstream, clickProfiles } from '../factory/clickstream';
 import { storageNetworkModels } from './storage-network';
-import { activityFloor, clusterFloor, incidentFloor } from './model-floors';
+import { activityFloor, clusterFloor } from './model-floors';
 import { accessBoard } from '../factory/access-board';
 import { ActivityTrial } from '../factory/activity-history';
 import { ClusterTrial } from '../factory/cluster';
-import type { CaseBrief } from '../factory/cases/catalog';
-import { IncidentTrial } from '../factory/cases/trial';
 import { initialPolicy, ScalingTrial, type Contract } from '../factory/scaling';
 import { accessScenarios, accessRuleLabels } from '../factory/access-scenarios';
 import { AccessSession } from '../factory/access-session';
 import { blogSchema } from './blog-schema';
 import type { Model } from './experiment';
 import { byInterval } from '../game/model-run';
-import type { Settings } from './runtime';
-
 const activity: Model = s => {
 	const sim = new ActivityTrial({ pipeline: s.path === 'Direct write' ? 'direct' : 'log',
 		read: s.read === 'QUORUM' ? 'QUORUM' : 'ONE', write: s.write === 'ONE' ? 'ONE' : 'QUORUM',
@@ -64,16 +60,7 @@ const cluster: Model = s => {
 			'Web requests served':frame.webServed, 'Cluster cost': frame.cost, 'Serving updated Pods': frame.hosts.flatMap(host => host.pods).filter(p => p.workload === 'web' && p.revision > 1 && p.phase === 'ready').length };
 	} };
 };
-export function incidentSimulation(brief: CaseBrief, s: Settings) {
-	const design = Object.fromEntries(brief.dials.filter(d => s[d.key] !== undefined).map(d => [d.key, Number(s[d.key])]));
-	const sim = new IncidentTrial(brief, design, Number(s.workloadSeed ?? 7143));
-	const monitor = new MonitorTransitions();
-	return { floor: incidentFloor(sim), events: () => monitor.read(sim.dashboard), advanceTo: (ms: number) => sim.advanceTo(ms), metrics() {
-		const result = sim.result;
-		return Object.fromEntries([...brief.recipe.promises.map((p, i) => [p.label + ' (%)', result.scores[i]]),
-			['Hourly cost', result.cost], ...result.continuity.map(c => [brief.recipe.promises[c.promise].label + ' blackout (s)',c.longest]), ['Customer promises met', Number(result.passed)]]);
-	} };
-};
+;
 const scale: Model = (s, board) => {
 	const contract = s.contract as Contract;
 	const policy = initialPolicy(contract);
@@ -142,8 +129,4 @@ const reporting: Model = settings => {
 		return { 'Timely redirects (%)':result.fast, 'Clicks counted by close (%)':result.report };
 	} };
 };
-/** The model function a recipe names, when it has one (see `InstalledModel`). */
-export function modelFor(name: string): Model | undefined {
-	return Object.hasOwn(models, name) ? models[name as keyof typeof models] : undefined;
-}
 export const models = { uploadIntake, ...stackModels, partitioning, ...operationModels, ...networkLessons, reporting, ...storageNetworkModels, activity, cluster, scale, access, blogSchema };

@@ -435,7 +435,7 @@ export interface CityRenderJob extends Job<string> {
 	due?: number;
 	borrowed?: true;
 }
-export interface RenderTrace {
+interface RenderTrace {
 	worker?: string;
 	assigned?: number;
 	started?: number;
@@ -466,69 +466,7 @@ export function upload(store: Objects, intent: number, reuse: boolean, at: numbe
 	enqueueUploads(store.jobs, file, 1);
 	return { file, reused: false };
 }
-export interface Topic {
-	role: Role;
-	title: string;
-	detail: string;
-	operations: Operation[];
-}
-export const topics: Topic[] = [
-	{
-		role: 'gateway',
-		title: 'Public APIs & short links',
-		detail:
-			'Create a link, follow it, and compare edge caching and admission limits during a redirect burst.',
-		operations: ['shorten', 'redirect'],
-	},
-	{
-		role: 'writer',
-		title: 'Publishing & catalog',
-		detail:
-			'Publish a headline, expire the hot key, then compare the writer with an asynchronous reader.',
-		operations: ['publish', 'read', 'replica'],
-	},
-	{
-		role: 'chat',
-		title: 'Feeds, chat & notifications',
-		detail:
-			'Disconnect the connection gateway during a celebrity post. Inspect retained deliveries and catch-up after reconnection.',
-		operations: ['subscribe', 'message', 'feed'],
-	},
-	{
-		role: 'index',
-		title: 'Search & nearby matches',
-		detail:
-			'Pause indexing while documents and driver locations change. Repeated location updates overwrite the previous position.',
-		operations: ['publish', 'crawl', 'location', 'nearby', 'search'],
-	},
-	{
-		role: 'app',
-		title: 'Reservations & payments',
-		detail: 'Race buyers for the last seat and retry a payment after its acknowledgement was lost.',
-		operations: ['checkout'],
-	},
-	{
-		role: 'object',
-		title: 'Files & video',
-		detail:
-			'Accept a durable upload, interrupt a worker, and compare preview-first with arrival-order processing.',
-		operations: ['upload', 'play'],
-	},
-	{
-		role: 'log',
-		title: 'Streams & analytics',
-		detail:
-			'Pause one consumer, replay its retained events, and compare independent offsets and expired deliveries.',
-		operations: ['redirect', 'message'],
-	},
-	{
-		role: 'reader',
-		title: 'Compute & site recovery',
-		detail:
-			'Scale a pool, partition a site, and compare availability, replication lag and the cost of spare capacity.',
-		operations: ['replica', 'publish'],
-	},
-];
+
 export const verbs: Record<Operation, string> = {
 	publish: 'Publish headline',
 	read: 'Open article',

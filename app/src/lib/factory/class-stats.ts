@@ -2,7 +2,7 @@ import type { BatchJournal } from '../game/resources/batch-journal';
 import type { RequestClass, Trace } from './workload';
 
 /** Default rolling window for workloads without a finite offer count. */
-export const classSampleCap = 4096;
+const classSampleCap = 4096;
 
 interface ClassTally {
 	readonly spec: RequestClass;
@@ -155,7 +155,7 @@ export class ClassStats {
 }
 
 /** What a provider charges per gigabyte sent out of object storage, in dollars. */
-export const egressPerGB = 0.05;
+const egressPerGB = 0.05;
 
 /**
  * Egress in dollars per hour at the rate a run of `seconds` sent `megabytes`: the bill the level adds to the

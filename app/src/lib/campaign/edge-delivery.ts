@@ -11,14 +11,13 @@ import type { Service, ServiceState } from '../game/engine/kernel';
 import { steadyService } from '../game/engine/service';
 import { Stations } from '../game/engine/stations';
 import { assetStations, type AssetFloor } from '../game/stations/cdn';
-import type { Installation } from './equipment';
 import type { PlayableModel, Settings } from './runtime';
 
 /**
  * Where a group of viewers is. Crossing times are one way, in ms: to the CDN's nearest location, from that
  * location to the origin, and straight to the origin. A purge reaches the location `purgeDelayMs` after it is sent.
  */
-export interface EdgeRegion {
+interface EdgeRegion {
 	readonly name: string;
 	readonly edgeMs: number;
 	readonly originMs: number;
@@ -26,7 +25,7 @@ export interface EdgeRegion {
 	readonly purgeDelayMs: number;
 }
 /** A file-delivery level: who asks for which file and when, and when the first file is corrected. Pure data. */
-export interface EdgeScenario {
+interface EdgeScenario {
 	readonly regions: readonly EdgeRegion[];
 	readonly files: readonly string[];
 	readonly requests: readonly { readonly at: number; readonly file: number; readonly region: number; readonly bookmark?: boolean }[];
@@ -35,7 +34,7 @@ export interface EdgeScenario {
 	readonly event?: 'opening' | 'gallery';
 }
 /** The cache policy, origin publishing strategy and link source are independent. */
-export interface EdgePolicy {
+interface EdgePolicy {
 	readonly caching: boolean;
 	readonly publishing: 'overwrite' | 'purge' | 'versioned';
 	/** The link viewers follow was printed before the correction, so it can never name the new version. */
@@ -47,7 +46,7 @@ const far: EdgeRegion = { name: 'Far', edgeMs: 25, originMs: 110, directMs: 117,
 const nearFiles = [0, 0, 1, 0, 0, 1, 0, 1];
 const farTimes = [300, 1300, 4300, 5300, 6300];
 /** The festival poster and its map, opened once a second nearby and, with two locations, five times from far away. */
-export function festivalScenario(twoLocations: boolean, event?: EdgeScenario['event']): EdgeScenario {
+function festivalScenario(twoLocations: boolean, event?: EdgeScenario['event']): EdgeScenario {
 	return {
 		event,
 		regions: twoLocations ? [near, far] : [near],
@@ -68,7 +67,7 @@ export function festivalScenario(twoLocations: boolean, event?: EdgeScenario['ev
 	};
 }
 
-export interface Delivery {
+interface Delivery {
 	readonly region: number;
 	readonly url: string;
 	readonly start: number;
@@ -86,7 +85,7 @@ type EdgeEvent = WebEvent
 	| { kind: 'purge'; region: number };
 
 /** Viewers fetching files from a site, directly or through a CDN, on the installed floor. */
-export class EdgeDelivery {
+class EdgeDelivery {
 	readonly deliveries: Delivery[] = [];
 	/** Requests the origin answered, per region. */
 	readonly fetches: number[];
@@ -238,13 +237,6 @@ function referenceBoard(throughCdn: boolean): Board {
 	const links: Board['links'] = [];
 	for (let i = 1; i < nodes.length; i++) links.push([nodes[i - 1].id, nodes[i].id, nodes[i - 1].id + '>' + nodes[i].id]);
 	return { nodes, links, authorPrimary: true, replicaShare: 0 };
-}
-
-/** The machines of an installed floor that take part in file delivery: Public fiber, Cloudflare and Node.js. */
-export function deliveryBoard(board: Installation): Board {
-	const nodes = board.nodes.filter(node => ['fiber', 'cdn', 'app'].includes(node.tool));
-	const ids = new Set(nodes.map(node => node.id));
-	return { ...board, nodes, links: board.links.filter(([from, to]) => ids.has(from) && ids.has(to)), authorPrimary: true };
 }
 
 /** Replay opening day, a correction at a fixed URL or the gallery launch. */

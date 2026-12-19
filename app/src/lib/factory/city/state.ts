@@ -31,7 +31,7 @@ import type { RecordOffer, RecordReply, RecordRequest } from './linked-tables';
 import type { RangeAction, RangeEvent, RangeMove } from './table-range';
 
 /** Scheduled public calls. Protected operations also require an explicit actor. */
-export interface CityWave extends Pick<RequestClass, 'from' | 'until' | 'perSecond' | 'rushes'> {
+interface CityWave extends Pick<RequestClass, 'from' | 'until' | 'perSecond' | 'rushes'> {
 	readonly readers?: readonly string[];
 	readonly authors?: readonly string[];
 	/** Fixed release within each second for a precisely timed burst. */
@@ -82,7 +82,7 @@ export interface TableRead {
 	readonly found: readonly Row[];
 	readonly examined: number;
 }
-export interface SqlWork {
+interface SqlWork {
 	active: number;
 	waiting: { r: Request; at: number }[];
 }
@@ -101,7 +101,7 @@ export interface ReaderVisit {
 	known?: ObservedRevision;
 	knownHeadline?: ObservedRevision;
 }
-export interface RoofSplit {
+interface RoofSplit {
 	parent: Request;
 	arrivals: { request: Request; at: number; socket?: number; failure?: string; pool?: string }[];
 }

@@ -6,7 +6,7 @@ import { RecipeStore, type Ingredient, type Assembly } from './recipe-store';
 import { LockTable } from './locks';
 import { Reservations } from './reservations';
 
-export interface RecipeBatch<K extends string> {
+interface RecipeBatch<K extends string> {
 	readonly linkLoss?: readonly import('../engine/link-loss').LinkLoss[];
 	stock: readonly Ingredient<K>[];
 	recipes: Readonly<Partial<Record<K, readonly [K, K]>>>;

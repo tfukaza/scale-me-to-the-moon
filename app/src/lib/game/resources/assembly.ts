@@ -3,7 +3,7 @@ export type Catalog = Readonly<Record<string, readonly Slot[] | { variants: read
 export type Part =
 	| { kind: string; variant: string }
 	| { kind: string; slots: Readonly<Record<string, Part>> };
-export type ContractError = { path: string; expected: string; received: string };
+type ContractError = { path: string; expected: string; received: string };
 
 type Failure = { ok: false; error: ContractError };
 type Built = Failure | { ok: true; part: Part };

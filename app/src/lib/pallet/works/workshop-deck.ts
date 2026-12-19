@@ -6,7 +6,7 @@ import type { Pad } from './types';
 import type { Board } from '../scene';
 
 import { deckOrigin, groundOffset, halfTile, placedAt, WorkshopCamera } from './workshop-camera';
-export { deckOrigin, groundOffset };
+export { groundOffset };
 const stepX = 2 * halfTile.x;
 const stepY = 2 * halfTile.y;
 const origin = { u: 0, v: 0, z: 0 };

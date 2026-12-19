@@ -1,21 +1,19 @@
-import { defaultRoof, lookupGrid, roofWidth } from '../../game/resources/node-program';
+import { defaultRoof, roofWidth } from '../../game/resources/node-program';
 import {
 	exitFor, intakeIndex, isSplitter, routeStep, moduleDuration, nextModule, opposite, returnDuration, splitPaths,
 	returnTile, tileOwners, type Block, type CallRefusal, type Direction, type Grid, type Stop, type Trace, type Step,
 } from '../../game/resources/module-grid';
-import { appRoute, canonicalEndpoint, publicOperations, type AppRoute } from './app-program';
+import { appRoute, canonicalEndpoint, type AppRoute } from './app-program';
 import type { Role, Unit } from './network';
 import type { CityState } from './state';
 import { servesPosts, type Copy, type Operation, type Request } from './operations';
 import type { RowBinding } from '../../game/resources/row-binding';
 import type { Value } from '../../game/resources/rows';
 import { collectionRecipes, type CollectionAssemblyVisit, type CollectionFitting, type CollectionProduct, type ResultLabel, type ResultManifest } from '../../game/resources/collection-assembly';
-
-export { roofWidth };
 export type Programs = Partial<Record<Operation, Grid>>;
 export type Binding = 'writer' | 'reader' | 'cache' | 'chat' | 'index' | 'object' | 'headline-replica' | 'headline-primary'
 	| 'root-table' | 'related-table';
-export const bindingNames = {
+const bindingNames = {
 	writer: 'Primary', reader: 'Replica', cache: 'Redis', chat: 'Live inbox', index: 'Index', object: 'Object store',
 	'headline-replica': 'Headline replica', 'headline-primary': 'Headline primary',
 	'root-table': 'Plans', 'related-table': 'Engines',
@@ -79,29 +77,6 @@ export function canReplyEmpty(op: Operation) {
 
 export function canSplitRoof(op: Operation) {
 	return canonicalEndpoint(op) === 'read' || servesPosts(op);
-}
-
-export function starterProgram(route: AppRoute, size = defaultRoof, operation?: Operation): Grid {
-	if (operation === 'linked-read') {
-		const grid = lookupGrid('root-table', undefined, false, size).slice();
-		grid[0] = { ...grid[0]!, found: 0, miss: 0 };
-		grid[size.width + 1] = { kind: 'pack', direction: 0 };
-		return grid;
-	}
-	if (operation === 'linked-write') return lookupGrid('root-table', undefined, false, size);
-	return lookupGrid(route.role, route.cache ? 'cache' : undefined, false, size);
-}
-
-/** Fit the supplied API on physical module sockets once. Edits, including an empty roof,
- * are then the authoritative program. Labels, workload and score never select a path. */
-export function fitPrograms(unit: Unit, state: CityState) {
-	if (unit.role !== 'app') return;
-	const programs = unit.programs ??= {};
-	for (const operation of publicOperations) {
-		const route = appRoute(unit, state, operation);
-		if (bindings(operation, route).length) programs[operation] ??= starterProgram(route, unit.roofSize, operation);
-	}
-	return programs;
 }
 
 export interface PreparedQuery {

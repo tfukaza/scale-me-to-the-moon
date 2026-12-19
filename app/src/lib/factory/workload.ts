@@ -1,12 +1,11 @@
 import type { Kind, Offer } from './topology';
 import type { CacheLookup } from './cache-policy';
 import type { InstalledHop } from './connections';
-export const forecastSurgeStart = 5;
 export const editOffsets: readonly number[] = [5, 20];
 export const editDelayMs = 40;
 const openingRush = [0];
 
-export function rushOffsets(offer: Offer) {
+function rushOffsets(offer: Offer) {
 	return offer.rush ? offer.rush.offsets ?? openingRush : [];
 }
 
@@ -135,14 +134,6 @@ export function serviceFocus(trace: Trace) {
 		if (!step.rejected && step.wait > (longest?.wait ?? 0)) longest = step;
 	}
 	return longest;
-}
-
-export function traceOutcome(trace: Trace) {
-	if (trace.ok && trace.expectedDataset && trace.dataset !== trace.expectedDataset) return 'Wrong dataset';
-	if (trace.ok) return trace.stale ? 'Stale reply' : 'Reply received';
-	if (trace.replies?.some(hop => hop.lost)) return 'Reply lost';
-	if (trace.steps.some(step => step.rejected)) return 'Rejected';
-	return 'Request failed';
 }
 
 export function recordReply(t: Trace, from: string, to: string, at: number, lost = false) {

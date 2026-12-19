@@ -5,7 +5,7 @@ export const services = {
 	links: 'Links',
 } as const;
 export type Service = keyof typeof services;
-export const audienceGoal = 10000;
+const audienceGoal = 10000;
 export const cohortNames = {
 	readers: 'Feed readers',
 	authors: 'Authors',
@@ -14,7 +14,7 @@ export const cohortNames = {
 	visitors: 'Link visitors',
 	advertisers: 'Advertisers',
 } as const;
-export type Cohort = keyof typeof cohortNames;
+type Cohort = keyof typeof cohortNames;
 export const cohortKeys = Object.keys(cohortNames) as Cohort[];
 const initialMood = () => ({
 	score: 80,
@@ -22,7 +22,7 @@ const initialMood = () => ({
 	history: [] as number[],
 	lastOutcome: null as number | null,
 });
-export const newCohorts = () => ({
+const newCohorts = () => ({
 	readers: initialMood(),
 	authors: initialMood(),
 	shoppers: initialMood(),
@@ -38,7 +38,7 @@ export const newProduct = (established = false) => ({
 	live: { feed: true, shop: established, video: established, links: established },
 	achieved: false,
 });
-export type Product = ReturnType<typeof newProduct>;
+type Product = ReturnType<typeof newProduct>;
 interface Outcomes {
 	web: number;
 	shopReads: number;

@@ -204,7 +204,7 @@ export function paintFilmPod(
 // Short web calls can outnumber the marks shown in the inspector. Index
 // their measured intervals once, without adding another trace per request.
 type Interval = NonNullable<Host['busy']>[number];
-export class Visits {
+class Visits {
 	private readonly times: Interval[] = [];
 	// The reader advances during actual reservations. A frame may
 	// cross several whole calls in a burst, or hold on one slow read.

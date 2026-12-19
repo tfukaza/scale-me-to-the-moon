@@ -23,7 +23,7 @@ export function localSeat(camera: WorkshopCamera, feet: WorldPoint, floors?: num
 	return camera.plate(atOffset(feet, 0, 0, localRise(floors)), 46);
 }
 
-export type LocalMachine = keyof typeof frames.machines;
+type LocalMachine = keyof typeof frames.machines;
 export const localArt = '/machines/pallet-local.png';
 
 // The gallery mouths are on the two half-tile axes of the local deck.

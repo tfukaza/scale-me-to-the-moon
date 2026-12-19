@@ -14,7 +14,7 @@ import type { ScheduleEntry } from './schedule-trace';
 import type { Application, Mark } from './types';
 
 /** Apply independent equipment edits before mounting the real cluster. */
-export function installed(card: Application<Cluster>, pins: readonly number[]): Infrastructure {
+function installed(card: Application<Cluster>, pins: readonly number[]): Infrastructure {
 	if (pins.length !== card.sockets.length) throw RangeError('Fit each socket.');
 	const p = structuredClone({ ...card.base, hosts: card.hosts, workloads: card.workloads });
 	const room = new Map<number, number>();

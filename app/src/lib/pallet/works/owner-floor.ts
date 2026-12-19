@@ -25,7 +25,7 @@ export function diskTray(camera: WorkshopCamera, base: WorldPoint, bank: DiskBan
 	});
 }
 
-export function placeDrives(camera: WorkshopCamera, bank: DiskBankTrace, mount: (id: number, count: number) => WorldPoint) {
+function placeDrives(camera: WorkshopCamera, bank: DiskBankTrace, mount: (id: number, count: number) => WorldPoint) {
 	const positions = camera.sprites(bank.disks.map((state, id) => ({
 		id, state, at: mount(id, bank.disks.length), footprint: { width: 1, depth: 1, height: 24 },
 	})));

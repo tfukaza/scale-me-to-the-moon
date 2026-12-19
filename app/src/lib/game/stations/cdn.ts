@@ -36,7 +36,7 @@ abstract class InTurn implements Station<K, Service> {
 }
 
 /** Where viewers' requests enter: they go to the CDN when one is wired to an origin, otherwise straight to the origin. */
-export class ViewerEntry extends InTurn {
+class ViewerEntry extends InTurn {
 	serve(trace: Trace, node: Machine, at: number, _hop: Hop, k: K) {
 		const graph = k.route(at), wired = graph.from(node.id);
 		const next = wired.find(dest => !isOrigin(dest) && graph.from(dest.id).some(isOrigin)) ?? wired.find(isOrigin);
@@ -49,7 +49,7 @@ export class ViewerEntry extends InTurn {
  * A content delivery network: it answers from the copy its nearest location keeps and fetches from the origin
  * when that location has none, keeping what comes back.
  */
-export class CdnStation extends InTurn {
+class CdnStation extends InTurn {
 	serve(trace: Trace, node: Machine, at: number, _hop: Hop, k: K) {
 		const copy = k.copies(trace, node)?.get(k.url(trace));
 		if (copy !== undefined) {
@@ -69,7 +69,7 @@ export class CdnStation extends InTurn {
 }
 
 /** The site itself, serving the current version of each file. */
-export class OriginStation extends InTurn {
+class OriginStation extends InTurn {
 	serve(trace: Trace, node: Machine, at: number, _hop: Hop, k: K) {
 		const version = k.current(trace);
 		if (version === undefined) {

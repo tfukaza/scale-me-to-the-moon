@@ -1,7 +1,7 @@
 import { effectsOutput } from './mixer';
 
 // The draft is in projected floor pixels, independent of camera zoom.
-export function stretchPitch(length: number) {
+function stretchPitch(length: number) {
 	return 175 + 100 * length / (length + 320);
 }
 

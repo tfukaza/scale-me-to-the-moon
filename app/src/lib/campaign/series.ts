@@ -1,5 +1,5 @@
 /** Ordered story continuations. IDs and routes remain independent of titles. */
-export const series = {
+const series = {
 	'Moonrise Publishing': ['blog-data', 'byline'],
 	'Moonrise Replication': ['morning-edition', 'breaking-news'],
 	'Moonrise Feed': ['reading-list', 'celebrity'],

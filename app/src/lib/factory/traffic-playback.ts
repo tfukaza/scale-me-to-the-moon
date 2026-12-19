@@ -93,9 +93,9 @@ export interface TrafficPainter {
 }
 
 /** A crossing too quick to see is drawn over at least this much real time, in ms. */
-export const minCrossMs = 170;
+const minCrossMs = 170;
 /** Travelling dots drawn on one cable in one direction. A busier cable draws only a share of its packets. */
-export const dotsPerCable = 6;
+const dotsPerCable = 6;
 /** Past this many packets in flight per dot drawn, single packets are no longer drawn: the glow carries the flow. */
 const thinnestStride = 8;
 /** The glow follows the crossing rate over this much real time, in ms, so it rises and falls without flashing. */
@@ -103,13 +103,13 @@ const glowWindowMs = 350;
 /** Crossings per real second at which a cable starts to glow, and at which the glow is fully lit. */
 const glowFull = 120;
 /** A fully lit glow is still dim: a bright, flashing cable is hard on the eyes. */
-export const glowAlpha = 0.48;
+const glowAlpha = 0.48;
 /** A rejected packet flashes red for at least this long, in simulated ms. */
 const rejectFlashMs = 24;
 /** Dots shown beside one machine before the rest are counted. */
-export const dotsPerMachine = 8;
+const dotsPerMachine = 8;
 /** Slots drawn in one row before the rest are counted. */
-export const slotsPerRow = 16;
+const slotsPerRow = 16;
 
 interface Occupants {
 	/** An active service interval, for mechanisms that follow the work in progress. */

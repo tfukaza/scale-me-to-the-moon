@@ -7,7 +7,7 @@ import { defaults } from '../factory/field-db/rules';
 import { LinkExchange, preset } from '../factory/link-exchange';
 import { Factory } from '../factory/engine';
 import { newService } from '../factory/service';
-import { copyBoard, link, type Board, type Offer } from '../factory/topology';
+import { copyBoard, type Board, type Offer } from '../factory/topology';
 import type { Trace } from '../factory/workload';
 import { timingMetrics } from '../factory/scorecard';
 import type { Model } from './experiment';

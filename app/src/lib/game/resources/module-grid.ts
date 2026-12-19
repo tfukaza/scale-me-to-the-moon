@@ -192,7 +192,7 @@ export function returnDuration(speed = 1): number {
 	return resumeMs / speed;
 }
 
-export function matches(block: Block, stamp: string | undefined, value: string | undefined, revisions?: RevisionCheck): boolean {
+function matches(block: Block, stamp: string | undefined, value: string | undefined, revisions?: RevisionCheck): boolean {
 	if (block.condition === 'known-revision') return revisions !== undefined && meetsRevision(revisions);
 	const field = block.source === 'stamp' ? stamp : value;
 	return block.match === undefined ? field !== undefined : field === block.match;

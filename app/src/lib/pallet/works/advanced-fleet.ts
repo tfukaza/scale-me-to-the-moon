@@ -3,7 +3,7 @@ import { seniorCalendars, staffCalendars, runCalendar, type Calendar } from './a
 import { runCluster } from './advanced-fleet-run';
 import type { Line } from './types';
 
-export type AdvancedFleetCard = Cluster | Calendar;
+type AdvancedFleetCard = Cluster | Calendar;
 export const advancedFleet: Line<AdvancedFleetCard> = {
 	cards: [...seniorClusters, ...seniorCalendars, hybridBurst, ...staffCalendars],
 	extra: new Map([[hybridBurst, interruptedBurst]]),

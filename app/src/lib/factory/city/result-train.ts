@@ -43,7 +43,7 @@ export function carDeparture(train: ResultTrain, row: number) {
 	return train.trace.at + row * carSpacingMs;
 }
 
-export interface TrainPort {
+interface TrainPort {
 	send(car: TrainCar, leg: readonly Transit[], at: number): number | undefined;
 	arrive(car: TrainCar, leg: readonly Transit[], at: number): boolean;
 	land(car: TrainCar, at: number): void;

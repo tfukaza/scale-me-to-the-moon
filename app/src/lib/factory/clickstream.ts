@@ -29,23 +29,22 @@ export const starterPipeline = (): Pipeline => ({
 	buffer: 160,
 	mirror: false,
 });
-export const clickMirrorCost = 12;
-export const clickRedirectDeadline = 200;
+const clickMirrorCost = 12;
+const clickRedirectDeadline = 200;
 const closeSecond = 60;
 const countMs = 125;
 const inlineReplyMs = 35;
 const bufferedReplyMs = 50;
-export const lease = (p: Pipeline) =>
+const lease = (p: Pipeline) =>
 	8 + p.workers * 6 + (p.mode === 'buffered' ? 4 + p.buffer / 40 : 0) + (p.mirror ? clickMirrorCost : 0);
-export const clickBudget = 38;
-export const clickReward = 480;
+const clickBudget = 38;
 
 interface DemandWindow {
 	start: number;
 	end: number;
 	rate: number;
 }
-export interface ClickProfile {
+interface ClickProfile {
 	id: string;
 	name: string;
 	base: number;

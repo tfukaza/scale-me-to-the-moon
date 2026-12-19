@@ -86,7 +86,7 @@ function after(lines: readonly number[], value: number) {
 	return low;
 }
 
-export interface RouteOptions {
+interface RouteOptions {
 	/** Search area. Cables never leave it. */
 	bounds: Footprint;
 	/** Grid anchor and spacing: cables run along half-tile lines measured from the deck corner. */

@@ -71,9 +71,6 @@ export const accessRuleLabels: Record<AccessRule, string> = {
 };
 
 const allRules = Object.keys(accessRuleLabels) as AccessRule[];
-/** The rule a setting names, for levels whose controls show the rule's label. */
-export const accessRuleByLabel: ReadonlyMap<string, AccessRule> = new Map(allRules.map(rule => [accessRuleLabels[rule], rule]));
-
 const guest: AccessIdentity = { id: 'guest', authentication: 'anonymous', roles: [] };
 const ada: AccessIdentity = { id: 'ada', authentication: 'authenticated', roles: ['merchant'] };
 const bo: AccessIdentity = { id: 'bo', authentication: 'authenticated', roles: ['merchant'] };
@@ -179,4 +176,3 @@ const night: AccessScenario = {
 };
 
 export const accessScenarios = [market, members, night];
-export const accessWinKey = (id: string) => 'moon-campaign-v3:access:' + id + (id === night.id ? '-won-v2' : '-won-v1');

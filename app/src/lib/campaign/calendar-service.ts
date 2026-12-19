@@ -2,26 +2,10 @@ import type { ServiceDemand } from '../game/resources/service-line';
 import type { ServicePlan } from '../game/resources/portfolio';
 export const services = ['Node.js', 'RabbitMQ', 'Celery', 'FFmpeg', 'PostgreSQL', 'S3', 'Cloudflare'] as const;
 export type Service = (typeof services)[number];
-export interface ServiceLine {
+interface ServiceLine {
 	stages: Service[];
 	workers: number;
 	buffer: number;
-}
-export function emptyLine(): ServiceLine {
-	return { stages: [], workers: 50, buffer: 8 };
-}
-export function validLine(line: ServiceLine) {
-	return (
-		line &&
-		Array.isArray(line.stages) &&
-		line.stages.length <= services.length &&
-		new Set(line.stages).size === line.stages.length &&
-		line.stages.every((s) => services.includes(s)) &&
-		Number.isInteger(line.workers) &&
-		line.workers >= 10 &&
-		line.workers <= 90 &&
-		[4, 8, 16, 32, 64].includes(line.buffer)
-	);
 }
 
 /** Resolve a serial path up to the first incompatible input. Disconnected equipment still incurs rent. */

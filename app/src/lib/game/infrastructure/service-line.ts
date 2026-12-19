@@ -396,7 +396,7 @@ function storage(role: LineHost['role']) { return role === 'db' || role === 'rep
 
 /** The services share a region but run on disjoint one-unit machines.
  * A reservation secures a cold machine. Only an always-on host starts warm. */
-export function linePlan(hosts: readonly LineHost[], program?: LineProgram): Infrastructure {
+function linePlan(hosts: readonly LineHost[], program?: LineProgram): Infrastructure {
 	const region = 'West';
 	const standby = hosts.some(h => h.role === 'replica') ? 'replica' : undefined;
 	const plan: Infrastructure = {

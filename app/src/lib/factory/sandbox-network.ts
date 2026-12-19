@@ -1,7 +1,6 @@
 import type { Incident } from './incidents';
 import { queuedTasks } from './machine-service';
 import type { Traffic } from '../game/traffic';
-import { Engine } from '../game/engine/engine';
 import { Faults, type SiteOutage } from '../game/engine/faults';
 import { defaultCachePolicy } from './cache-policy';
 import { storageRecovery } from './components/storage-recovery';
@@ -22,7 +21,7 @@ import { recordTiming, type TimingHistogram } from './scorecard';
 type OfferEvent = { kind: 'offer'; trace: Trace; node: string };
 /** What a network schedules on the engine that hosts it: a request entering, or a step of one already inside. */
 export type NetworkEvent = WebEvent | OfferEvent;
-export interface RecordCopy {
+interface RecordCopy {
 	key: number;
 	version: number;
 	/** In simulated seconds, for display. */
@@ -32,7 +31,7 @@ export interface RecordCopy {
 	dataset?: string;
 }
 /** The second under way on a network: what has been delivered, and what each machine has turned away. */
-export interface NetworkProgress {
+interface NetworkProgress {
 	delivered: NetworkTally;
 	blocked: Record<string, number>;
 }
@@ -43,10 +42,10 @@ export const maxQueueWaitMs = 250;
  * in a row, and for the work and the reply to finish inside the deadline: a machine that took requests any later
  * would spend its time on answers nobody is waiting for.
  */
-export const lastStartMs = 750;
+const lastStartMs = 750;
 /** A request not answered this long after it was sent has failed. */
-export const requestDeadlineMs = 1000;
-export interface NetworkMemory {
+const requestDeadlineMs = 1000;
+interface NetworkMemory {
 	caches: Record<string, RecordCopy[]>;
 	/** Each machine's processor: when each of its cores is next free, and what it turned away. */
 	machines: Record<string, ServiceState>;
@@ -69,13 +68,13 @@ export interface NetworkMemory {
 }
 export const emptyNetwork = (): NetworkMemory => ({ caches: {}, machines: {}, pools: {}, poolLimits: {}, wires: {} });
 /** What a network plans and reports on: the engine that hosts it. */
-export interface NetworkHost {
+interface NetworkHost {
 	schedule(at: number, event: NetworkEvent): void;
 	readonly traffic?: Traffic;
 	readonly linkLoss?: import('../game/engine/link-loss').LinkLosses;
 }
 /** What holds on the network for one second: the floor, the routes, the fault in force and each app's web workers. */
-export interface NetworkSetup {
+interface NetworkSetup {
 	board: Board;
 	time: number;
 	incident: WorldIncident | null;
@@ -375,37 +374,4 @@ export class ServiceNetwork {
 		if (end !== null) traffic?.leg(traffic.background(), source, target, at, end);
 		return end;
 	};
-}
-
-/** A network that is a whole model of its own, played one second at a time: the tests of a single floor. */
-export class NetworkTrial {
-	readonly network: ServiceNetwork;
-	private readonly engine: Engine<NetworkEvent>;
-	private plan?: { setup: NetworkSetup; admit?: (network: ServiceNetwork) => void };
-	private last = tally();
-
-	constructor(readonly memory: NetworkMemory = emptyNetwork(), seed = 0,
-		linkLoss?: readonly import('../game/engine/link-loss').LinkLoss[]) {
-		this.engine = new Engine<NetworkEvent>({
-			open: index => {
-				const plan = this.plan;
-				if (plan?.setup.time !== index) return undefined;
-				this.network.open(plan.setup);
-				plan.admit?.(this.network);
-				return undefined;
-			},
-			close: index => { if (this.plan?.setup.time === index) this.last = this.network.close(); },
-			handle: (at, event) => this.network.handle(at, event),
-		}, seed, { linkLoss });
-		this.network = new ServiceNetwork(memory, { schedule: (at, event) => this.engine.schedule(at, event),
-			traffic: this.engine.traffic, linkLoss: this.engine.linkLoss });
-	}
-	get traffic() { return this.engine.traffic; }
-	/** Plays second `setup.time`. `admit` offers its requests as it opens. Returns what the second delivered. */
-	second(setup: NetworkSetup, admit?: (network: ServiceNetwork) => void) {
-		if (setup.time * 1000 < this.engine.now) throw new RangeError('Second ' + setup.time + ' has passed');
-		this.plan = { setup, admit };
-		this.engine.advanceTo((setup.time + 1) * 1000);
-		return this.last;
-	}
 }

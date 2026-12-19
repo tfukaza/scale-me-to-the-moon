@@ -4,7 +4,6 @@ export const exchangeWaves = [
 	{ pages: true, publishRounds: 1, skew: 0, name: 'Creator pages', request: 'Show creators their ten newest links within 200 ms.' },
 	{ pages: true, publishRounds: 10, skew: 9, name: 'The big publisher', request: 'Launch Desk is flooding the store. Keep creator pages current and redirects fast.' },
 ] as const;
-export const exchangeWinKey = 'moon-campaign-v3:link-exchange:won-v2';
 export const intakeSeconds = 16;
 export const waveSeconds = intakeSeconds + 2;
 export const linkTargets = { deadline: 200, minimum: 95 };

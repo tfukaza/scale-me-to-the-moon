@@ -22,13 +22,13 @@ const mediaTools: Readonly<Partial<Record<Tool, Board['nodes'][number]['kind']>>
 };
 
 /** A job queue's "Takes" setting, as the lane it admits. "All jobs" admits every lane. */
-export const laneChoices: Readonly<Record<string, string | undefined>> = {
+const laneChoices: Readonly<Record<string, string | undefined>> = {
 	'All jobs': undefined,
 	'Final renders': 'final',
 	'Preview renders': 'preview',
 };
 /** A render node's "Checks first" setting, as the lane whose queue its slots try first. */
-export const firstChoices: Readonly<Record<string, string>> = {
+const firstChoices: Readonly<Record<string, string>> = {
 	'Final queue': 'final',
 	'Preview queue': 'preview',
 };
@@ -47,7 +47,7 @@ function mediaMachine(n: Installation['nodes'][number]): Machine {
 }
 
 /** The installed floor as the engine runs it: the web machines plus the media and job machines, under their engine kinds. */
-export function mediaBoard(board: Installation): Board {
+function mediaBoard(board: Installation): Board {
 	const web = webBoard(board);
 	const media = board.nodes.filter(n => mediaTools[n.tool]).map(mediaMachine);
 	const ids = new Set([...web.nodes, ...media].map(n => n.id));
@@ -55,7 +55,7 @@ export function mediaBoard(board: Installation): Board {
 }
 
 /** What a level of request classes asks of the floor: its traffic and its budget. */
-export interface ClassProfile {
+interface ClassProfile {
 	readonly id: string;
 	readonly title: string;
 	readonly objective: string;

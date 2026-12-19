@@ -20,7 +20,7 @@ export const servicesByChapter: Readonly<Partial<Record<string, ServiceDemand>>>
 		pause: { first: 46, last: 65, hours: 3 },
 	},
 };
-export interface CalendarChapter extends Chapter {
+interface CalendarChapter extends Chapter {
 	type: ScenarioType;
 	plans: Season[];
 	policyFields?: readonly (keyof Policy)[];

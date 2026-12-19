@@ -1,7 +1,18 @@
 import type { Call } from '../../game/resources/module-grid';
 import { lookupSet, projectRow, rowPageLimit } from '../../game/resources/row-binding';
-import { indexWriteMs, rowReadBaseMs, rowScanMs, RowStore, rowWriteMs, type Order, type Row, type Value } from '../../game/resources/rows';
+import { indexWriteMs, rowReadBaseMs, rowScanMs, RowStore, rowWriteMs, type Order, type Row } from '../../game/resources/rows';
 import type { Transit } from './network';
+
+export interface LinkedRead {
+	readonly offer: RecordOffer;
+	rows: Partial<Record<'root' | 'related', Row>>;
+	last?: Row;
+	returning?: Row;
+	page?: Row[];
+	relatedRows?: Row[];
+	nextKey?: number;
+	reply?: RecordReply;
+}
 
 export interface RowTrain {
 	readonly wire: Transit[];
@@ -66,17 +77,6 @@ export interface RecordOffer {
 	readonly expected: RecordReply;
 }
 
-export interface LinkedRead {
-	readonly offer: RecordOffer;
-	rows: Partial<Record<'root' | 'related', Row>>;
-	last?: Row;
-	returning?: Row;
-	page?: Row[];
-	relatedRows?: Row[];
-	nextKey?: number;
-	reply?: RecordReply;
-}
-
 export function canIndex(data: LinkedTable): data is LinkedTable & { readonly index: LinkedIndex } {
 	const { index } = data;
 	const available = (field: string) => data.columns.includes(field) &&
@@ -94,7 +94,7 @@ export function openLinkedTable(data: LinkedTable, rows = data.rows, indexed = f
 	return table;
 }
 
-export function validateLinkedWrite(table: LinkedTable, row: Row): string | undefined {
+function validateLinkedWrite(table: LinkedTable, row: Row): string | undefined {
 	const { storable, title, primary } = table;
 	if (!storable) return title + ' is read-only.';
 	if (!row || typeof row !== 'object' || Array.isArray(row)) return title + ' needs a complete row.';
@@ -147,8 +147,6 @@ export function upsertLinkedRow(table: LinkedTable, store: RowStore<Row>, row: R
 	store.replace({ ...row });
 }
 
-/** One SQL call. A single lookup stops at a second match to detect ambiguity.
- * A page uses the actual sort order, and a batch probes each distinct key. */
 export function planLinkedRead(store: RowStore<Row>, key: NonNullable<Call['lookup']>,
 	take?: number, order?: readonly Order<Row>[], nextKey = 0) {
 	if (key.keys && key.mode === 'batch') {

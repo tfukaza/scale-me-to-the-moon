@@ -2,7 +2,7 @@ import { missedDeadline } from './deadline';
 
 export type ClientMood = 'idle' | 'waiting' | 'concerned' | 'satisfied' | 'disappointed';
 type Closure = 'missing' | 'disconnected' | 'rejected' | 'unconfirmed' | 'unavailable';
-export type ClientIssue = 'receipt' | 'silence' | 'slow' | 'refused' | 'incorrect' | 'late' | 'discovery' | Closure;
+type ClientIssue = 'receipt' | 'silence' | 'slow' | 'refused' | 'incorrect' | 'late' | 'discovery' | Closure;
 /** Personal limits are durations. Missing limits use the application's defaults. */
 export interface ClientProfile {
 	readonly maxWaitMs?: number;
@@ -12,7 +12,7 @@ export interface ClientProfile {
 	readonly maxDiscoveryMs?: number;
 }
 
-export interface Expectations extends Omit<ClientProfile, 'maxWaitMs'> {
+interface Expectations extends Omit<ClientProfile, 'maxWaitMs'> {
 	/** An absolute deadline, unless this client has a personal wait limit. */
 	readonly due?: number;
 }

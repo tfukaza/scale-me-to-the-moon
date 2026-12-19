@@ -24,7 +24,7 @@ export function drillOutages(act: VideoAct, board: Installation): SiteOutage[] {
 }
 
 /** What each scorecard row grades: an area of the design and the targets that measure it. */
-export const scorecardAreas: readonly { readonly area: string; readonly metrics: readonly string[] }[] = [
+const scorecardAreas: readonly { readonly area: string; readonly metrics: readonly string[] }[] = [
 	{ area: 'Watching', metrics: [m.pageP99, m.segmentP99] },
 	{ area: 'Uploads', metrics: [m.uploadP95, m.readyP95] },
 	{ area: 'View counts', metrics: [m.countDelay] },
@@ -36,7 +36,7 @@ export const scorecardAreas: readonly { readonly area: string; readonly metrics:
  * The interviewer's scorecard: each area is Strong when every target in it has at least a third of its limit to
  * spare, Meets when every target holds, and Misses otherwise.
  */
-export function grade(act: VideoAct, metrics: Readonly<Record<string, number | undefined>>, names: readonly string[]) {
+function grade(act: VideoAct, metrics: Readonly<Record<string, number | undefined>>, names: readonly string[]) {
 	const limits = new Map(act.targets.map(t => [t.metric, t.threshold]));
 	const graded = names.filter(name => limits.has(name));
 	const value = (name: string) => metrics[name] ?? NaN;

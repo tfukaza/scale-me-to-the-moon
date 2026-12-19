@@ -207,7 +207,7 @@ type Reading = {
 	host: number;
 };
 /** Observe the client's two endpoints, including any wait for the outbound link. */
-export interface PacketObserver {
+interface PacketObserver {
 	send(demand: Readonly<Demand>, at: number, input: Mark): void;
 	deliver(reply: Readonly<Reading>): void;
 }

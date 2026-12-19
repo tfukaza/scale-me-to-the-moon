@@ -43,7 +43,7 @@ export interface ConnectionReading {
  * A borrowed connection: `slot` is the open connection to reuse, or -1 when the caller must open a new one
  * (and the database must accept it) before the query can start.
  */
-export interface ConnectionGrant {
+interface ConnectionGrant {
 	readonly start: number;
 	readonly slot: number;
 }
@@ -242,7 +242,7 @@ export const efficientConnectionsPerLevel = 5;
  * leaves cores idle, and scaling up adds cores rather than making a single query faster.
  */
 export const coresPerLevel = 2;
-export const connectionOverhead = 0.05;
+const connectionOverhead = 0.05;
 
 /** Share of full query speed a database at `level` keeps while `active` backends run or wait on queries. */
 export function connectionEfficiency(active: number, level: number) {

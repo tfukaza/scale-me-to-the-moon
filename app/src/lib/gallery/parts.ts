@@ -15,7 +15,7 @@ export const cargo: Entry[] = cargoIndex.map((family) => {
 		family: family.shelf,
 		description: family.note,
 		source: 'tools/art/lunar/' + bake,
-		play: { href: '/preview/cargo', label: 'Cargo register' },
+		play: undefined,
 		art: [url],
 		width: 56,
 		height: 66,
@@ -97,10 +97,10 @@ export const modules: Entry[] = stock.map(([kind, name, description]) => {
 		group: 'Modules',
 		family: kind === 'read' ? 'Node.js · 1 × 3 edge' : 'Node.js · 1 × 1',
 		source: 'app/src/lib/pallet/works/grid-floor.ts',
-		play: kind === 'pack' ? { href: '/workshops/launch-grid?size=100&hybrid=1&roof-study=audience', label: 'Audience study' }
-			: kind === 'splitter' || kind === 'merge' ? { href: '/workshops/launch-grid?size=100&hybrid=1&roof-study=parallel', label: 'Parallel study' }
-			: kind === 'query' ? { href: '/workshops/launch-grid?size=100&hybrid=1&roof-study=batch', label: 'Batch study' }
-			: kind === 'empty' ? { href: '/preview/blueprint-library/node', label: 'Node.js workshop' }
+		play: kind === 'pack' ? undefined
+			: kind === 'splitter' || kind === 'merge' ? undefined
+			: kind === 'query' ? undefined
+			: kind === 'empty' ? undefined
 			: { href: '/campaign?chapter=kit-service&goal=1', label: 'Learn the Basics' },
 		art: kind === 'in' ? [moduleArt, intakeShutterArt] : kind === 'pack' ? [moduleArt, packHatchArt] : [moduleArt],
 		width: 104,
@@ -133,7 +133,7 @@ modules.push({
 	id: 'module-joint', name: 'Conveyor joint', family: 'Node.js', group: 'Modules',
 	description: 'Two nickel shoes bridge a working connection. A crossbar caps an outlet where a pallet cannot continue.',
 	source: 'tools/art/lunar/module-grid.js', art: [moduleArt],
-	play: { href: '/workshops/launch-grid?size=100&hybrid=1', label: 'Everything app' },
+	play: undefined,
 	width: 104, height: 80, frames: 1,
 	variants: ['Joined', 'Open outlet'],
 	draw(c, images, _frame, variant = 0) {

@@ -1,4 +1,4 @@
-export type PortSide = 'left' | 'right' | 'top' | 'bottom';
+type PortSide = 'left' | 'right' | 'top' | 'bottom';
 
 export interface Point {
 	x: number;
@@ -213,73 +213,4 @@ export function interpolatePolyline(points: Point[], t: number): Point {
 		target -= segLen;
 	}
 	return points[points.length - 1];
-}
-
-/**
- * Compute the perpendicular offset (dx, dy) for a segment direction.
- * Positive offset = left of travel direction.
- */
-export function segmentOffset(a: Point, b: Point, offset: number): { ox: number; oy: number } {
-	const dx = b.x - a.x;
-	const dy = b.y - a.y;
-
-	if (Math.abs(dx) > Math.abs(dy)) {
-		// Horizontal segment
-		return dx > 0
-			? { ox: 0, oy: -offset }   // going right → offset up
-			: { ox: 0, oy: offset };    // going left → offset down
-	} else {
-		// Vertical segment
-		return dy > 0
-			? { ox: offset, oy: 0 }    // going down → offset right
-			: { ox: -offset, oy: 0 };   // going up → offset left
-	}
-}
-
-/**
- * Offset a polyline with proper corner expansion.
- * Each interior corner produces TWO points (entry + exit) so packets
- * interpolate through the corner correctly.
- * For drawing, use drawOffsetPolyline in the renderer which uses arcTo.
- */
-export function offsetPolyline(points: Point[], offset: number): Point[] {
-	if (points.length < 2) return [...points];
-
-	const result: Point[] = [];
-
-	for (let i = 0; i < points.length; i++) {
-		if (i === 0) {
-			// First point: offset based on outgoing segment
-			const off = segmentOffset(points[0], points[1], offset);
-			result.push({ x: points[0].x + off.ox, y: points[0].y + off.oy });
-		} else if (i === points.length - 1) {
-			// Last point: offset based on incoming segment
-			const off = segmentOffset(points[i - 1], points[i], offset);
-			result.push({ x: points[i].x + off.ox, y: points[i].y + off.oy });
-		} else {
-			// Interior corner — detect inner vs outer using cross product
-			const inOff = segmentOffset(points[i - 1], points[i], offset);
-			const outOff = segmentOffset(points[i], points[i + 1], offset);
-
-			const inDx = points[i].x - points[i - 1].x;
-			const inDy = points[i].y - points[i - 1].y;
-			const outDx = points[i + 1].x - points[i].x;
-			const outDy = points[i + 1].y - points[i].y;
-			const cross = inDx * outDy - inDy * outDx;
-
-			if (cross * offset > 0) {
-				// Outer corner: entry + exit (two points to approximate the arc)
-				result.push({ x: points[i].x + inOff.ox, y: points[i].y + inOff.oy });
-				result.push({ x: points[i].x + outOff.ox, y: points[i].y + outOff.oy });
-			} else {
-				// Inner corner: single sharp point
-				result.push({
-					x: points[i].x + inOff.ox + outOff.ox,
-					y: points[i].y + inOff.oy + outOff.oy,
-				});
-			}
-		}
-	}
-
-	return result;
 }

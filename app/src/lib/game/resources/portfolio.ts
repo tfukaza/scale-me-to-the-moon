@@ -5,7 +5,7 @@ import { ModelRun } from '../model-run';
 
 export const hour = 3600000;
 export const day = 24 * hour;
-export const calendarPace = day / 250;
+const calendarPace = day / 250;
 export interface Forecast {
 	readonly name: string;
 	readonly waves: readonly (readonly [day: number, hosts: number])[];
@@ -48,7 +48,7 @@ export const initialPolicy = {
 	image: 1,
 };
 export type Policy = typeof initialPolicy;
-export interface Reading {
+interface Reading {
 	day: number;
 	demand: number;
 	ready: number;
@@ -78,7 +78,7 @@ interface Host {
 const round = (n: number) => Math.round(n * 100) / 100;
 
 /** Prices accumulate in credit-hours until the statement is read. */
-export class DailyLedger {
+class DailyLedger {
 	purchase = 0;
 	operations = 0;
 	committed = 0;

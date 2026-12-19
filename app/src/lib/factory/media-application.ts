@@ -4,15 +4,15 @@ import type { Kernel } from '../game/engine/kernel';
 import { targets } from '../game/stations/routing';
 
 /** Small requests' worth of app processing to transcode one megabyte of uploaded video on the spot. */
-export const transcodeWorkPerMB = 0.5;
+const transcodeWorkPerMB = 0.5;
 /** Small requests' worth of app processing to receive one megabyte and hand it to a job queue. */
-export const receiveWorkPerMB = 0.02;
+const receiveWorkPerMB = 0.02;
 
 /** Small requests' worth of app processing to take a view: a tiny POST with nothing to render. */
-export const viewWork = 0.1;
+const viewWork = 0.1;
 
 /** The job queue an app hands a job of `lane` to, when one is cabled: the first that takes every lane or that one. */
-export function jobQueue(k: Kernel, app: Machine, lane?: string) {
+function jobQueue(k: Kernel, app: Machine, lane?: string) {
 	return targets(k, app).find(n => n.kind === 'broker' && (n.lane === undefined || n.lane === lane));
 }
 
@@ -20,7 +20,7 @@ export function jobQueue(k: Kernel, app: Machine, lane?: string) {
  * How much processing a request takes at an app server, in small requests' worth. An upload is transcoded on the
  * spot unless the app can hand it to a job queue, which costs only receiving it.
  */
-export function appWork(t: Trace, app: Machine, k: Kernel) {
+function appWork(t: Trace, app: Machine, k: Kernel) {
 	if (t.op === 'view') return viewWork;
 	if (t.op !== 'upload') return 1;
 	const perMB = jobQueue(k, app) ? receiveWorkPerMB : transcodeWorkPerMB;
@@ -28,7 +28,7 @@ export function appWork(t: Trace, app: Machine, k: Kernel) {
 }
 
 /** The object storage an app writes uploads to and fetches segments from. */
-export function objectStore(k: Kernel, app: Machine) {
+function objectStore(k: Kernel, app: Machine) {
 	return targets(k, app).find(n => n.kind === 'object');
 }
 
@@ -36,7 +36,7 @@ export function objectStore(k: Kernel, app: Machine) {
  * Sends a media request on from an app server. An upload goes to the job queue when one is cabled; otherwise it
  * was transcoded here (its work was reserved on admission) and is stored. A segment is fetched from storage.
  */
-export function routeMedia(k: Kernel, t: Trace, app: Machine, at: number) {
+function routeMedia(k: Kernel, t: Trace, app: Machine, at: number) {
 	if (t.op === 'view') return routeView(k, t, app, at);
 	if (t.op === 'render') return routeRender(k, t, app, at);
 	const queue = t.op === 'upload' ? jobQueue(k, app) : undefined;

@@ -4,22 +4,13 @@
 	import AudioControls from '$lib/audio/AudioControls.svelte';
 	import OrbitalTraffic from '$lib/factory/OrbitalTraffic.svelte';
 	import { pixelDensity } from '$lib/factory/pixel-density';
-	import { onMount, tick } from 'svelte';
+	import { onMount } from 'svelte';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
-	import { resumeWorkshopLink } from '$lib/campaign/workshop-progress';
-	import { chapterLocation } from '$lib/campaign/chapters';
-	import { availableDifficulties, tierSlug } from '$lib/campaign/availability';
-	import { continueWorkshop, readPlayableFactoryRun } from '$lib/factory/workshops';
-	import type { Board } from '$lib/factory/topology';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
-	import ScenarioDesk from '$lib/factory/ScenarioDesk.svelte';
-	import ScenarioTabs from '$lib/factory/ScenarioTabs.svelte';
-	import type { Difficulty } from '$lib/factory/scenario-menu';
 	import FullscreenButton from '$lib/factory/FullscreenButton.svelte';
 	import { goto } from '$app/navigation';
 	import { asset } from '$app/paths';
 	import { page } from '$app/state';
-	import { mountMoonTools } from '$lib/factory/webmcp/tools';
 	import './factory.css';
 	const title = 'Scale Me to the Moon';
 	let grid = $state({ unit: 1, wordmark: 832, floor: 900, compact: false });
@@ -27,9 +18,6 @@
 	const description = 'Build a backend factory and keep it running under pressure.';
 	const thumbnailAlt = 'Scale Me to the Moon wordmark beneath a pixel-art Moon in a starfield.';
 	const thumbnail = $derived(new URL(asset('/web-thumbnail.jpg'), page.url).href);
-	let saved = $state<ReturnType<typeof continueWorkshop>>(null);
-	let workshop = $state.raw<ReturnType<typeof resumeWorkshopLink>>();
-	let run = $state.raw<{ offer: string; board: Board; won?: string[]; previousWins?: string[]; newGradScoreVersion?: number; qualified?: string[] }>();
 	function titleFloor(layer: HTMLElement) {
 		const controller = new AbortController();
 		void import('$lib/factory/title-floor').then(({ drawTitleFloor }) => {
@@ -39,21 +27,11 @@
 	}
 
 	let launchLink = $state<HTMLAnchorElement>();
-	let deskDialog = $state<HTMLDialogElement>();
-	const scenarioPanelId = $props.id();
-	let tier = $state<Difficulty>('New Grad');
-	const deskOpen = $derived(page.url.searchParams.get('desk') === 'contracts');
 	const campaignsOpen = $derived(page.url.searchParams.get('window') === 'campaigns');
 	const galleryOpen = $derived(page.url.searchParams.get('window') === 'gallery');
 	let galleryLink = $state<HTMLAnchorElement>();
 	let campaignLink = $state<HTMLAnchorElement>();
 	let resumeCampaign = $state(false);
-
-	$effect(() => {
-		const rank = page.url.hash.slice(1);
-		tier = availableDifficulties.find(item => tierSlug(item) === rank) ?? 'New Grad';
-		if (deskOpen) void tick().then(() => deskDialog?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus({ preventScroll: true }));
-	});
 
 	async function closeDesk() {
 		await goto('/', { noScroll: true, replaceState: true });
@@ -62,19 +40,14 @@
 	onMount(() => {
 		try {
 			resumeCampaign = hasCampaign(localStorage, 'scenarios');
-			saved = continueWorkshop(localStorage);
-			run = readPlayableFactoryRun(localStorage);
-			if (localStorage.getItem('moon-last-workshop') === 'campaign') workshop = resumeWorkshopLink();
 		} catch {
 			/* Storage is optional. */
 		}
-
-		return mountMoonTools('home', goto);
 	});
 </script>
 
 <svelte:window onkeydown={(event) => {
-	if (event.key === 'Enter' && event.target === document.body && !deskOpen && !campaignsOpen && !galleryOpen && !event.defaultPrevented &&
+	if (event.key === 'Enter' && event.target === document.body && !campaignsOpen && !galleryOpen && !event.defaultPrevented &&
 		!event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
 		event.preventDefault();
 		(launchLink ?? campaignLink)?.click();
@@ -105,28 +78,22 @@
 		<div class="station" style:--pixels={grid.floor} aria-hidden="true"><div class="scene" use:titleFloor></div></div>
 		<div class="actions">
 			<nav class="main-links" aria-label="Main menu">
-				{#if workshop}
-					<a class="launch" bind:this={launchLink} href={workshop.href} title={workshop.title}><PixelIcon name="Play" size={18} /><span>{workshop.href.endsWith('?restart=1') ? 'Restart scenario' : 'Continue'}</span></a>
-				{:else if saved}
-					<a class="launch" bind:this={launchLink} title={saved.name} href={saved.mode === 'factory' && run ? chapterLocation(run.offer)?.href ?? '/factory' : '/' + saved.mode}>
-						<PixelIcon name="Play" size={18} /><span>Continue</span>
-					</a>
-				{:else if resumeCampaign}
-					<a class="launch" bind:this={launchLink} href="/campaign"><PixelIcon name="Play" size={18} /><span>Continue</span></a>
+				{#if resumeCampaign}
+					<a class="launch" bind:this={launchLink} href="/campaign"><PixelIcon name="Play" size={24} /><span>Continue</span></a>
 				{/if}
-				{#if workshop || saved || resumeCampaign}
-					<a bind:this={campaignLink} href="/?window=campaigns" data-sveltekit-noscroll aria-haspopup="dialog"><PixelIcon name="Layers3" size={18} /><span>Campaign</span></a>
+				{#if resumeCampaign}
+					<a bind:this={campaignLink} href="/?window=campaigns" data-sveltekit-noscroll aria-haspopup="dialog"><PixelIcon name="Campaign" size={24} /><span>Campaign</span></a>
 				{:else}
-					<a class="launch" bind:this={campaignLink} href="/?window=campaigns" data-sveltekit-noscroll aria-haspopup="dialog"><PixelIcon name="Play" size={18} /><span>Campaign</span></a>
+					<a class="launch" bind:this={campaignLink} href="/?window=campaigns" data-sveltekit-noscroll aria-haspopup="dialog"><PixelIcon name="Play" size={24} /><span>Campaign</span></a>
 				{/if}
-				<a bind:this={galleryLink} href="/?window=gallery" data-sveltekit-noscroll aria-haspopup="dialog"><PixelIcon name="Scan" size={18} /><span>Gallery</span></a>
+				<a bind:this={galleryLink} href="/?window=gallery" data-sveltekit-noscroll aria-haspopup="dialog"><PixelIcon name="Gallery" size={24} /><span>Gallery</span></a>
 			</nav>
 			<div class="display-control"><AudioControls /><FullscreenButton /></div>
 		</div>
 		<small class="release-version">{releaseLabel}</small>
 	</div>
 	<div class="scenario-picker">
-		<GameWindow open={galleryOpen} title="Gallery" icon="Scan" size="large" height="min(720px, 84dvh)" closeLabel="Close gallery"
+		<GameWindow open={galleryOpen} title="Gallery" icon="Gallery" size="large" height="min(720px, 84dvh)" closeLabel="Close gallery"
 			dismiss={closeDesk} onclose={() => galleryLink?.focus({ preventScroll: true })}>
 			{#if galleryOpen}
 				{#await import('$lib/gallery/GalleryBrowser.svelte') then { default: GalleryBrowser }}
@@ -134,7 +101,7 @@
 				{/await}
 			{/if}
 		</GameWindow>
-		<GameWindow open={campaignsOpen} title="Campaigns" icon="Layers3" size="wide" height="min(560px, 86svh)" closeLabel="Close campaigns"
+		<GameWindow open={campaignsOpen} title="Campaigns" icon="Campaign" size="wide" height="min(560px, 86svh)" closeLabel="Close campaigns"
 			dismiss={closeDesk} onclose={() => campaignLink?.focus({ preventScroll: true })}>
 			{#if campaignsOpen}
 				{#await import('$lib/pallet/works/CampaignBrowser.svelte') then { default: CampaignBrowser }}
@@ -142,19 +109,9 @@
 				{/await}
 			{/if}
 		</GameWindow>
-		<GameWindow bind:dialog={deskDialog} open={deskOpen} title="Standalone scenarios"
-			icon="Boxes" size="wide" fillHeight closeLabel="Close scenarios" dismiss={closeDesk}
-			toolbar={scenarioTabs}>
-			{#if deskOpen}
-				<ScenarioDesk {tier} panelId={scenarioPanelId} />
-			{/if}
-		</GameWindow>
 	</div>
 </main>
 
-{#snippet scenarioTabs()}
-	<ScenarioTabs bind:tier panelId={scenarioPanelId} />
-{/snippet}
 
 <style>
 	.title-screen {

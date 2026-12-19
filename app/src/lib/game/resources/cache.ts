@@ -1,7 +1,7 @@
 import { Reservations } from './reservations';
 
 /** TTL starts when the fill commits. Map order is the eviction order. */
-export interface Cached { expires: number; available?: number }
+interface Cached { expires: number; available?: number }
 interface Meter { expired: number; evicted: number }
 
 export function live(expires: number, at: number) { return at < expires; }

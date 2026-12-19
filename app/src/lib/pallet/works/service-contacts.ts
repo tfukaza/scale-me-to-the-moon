@@ -3,7 +3,7 @@ import type { AddressLog } from './address-trace';
 import type { RegionalRoute, RegionalStop } from './regional-intake';
 import type { Fitted } from './types';
 
-export interface ServiceContact {
+interface ServiceContact {
 	readonly call: AddressLookup;
 	readonly route: RegionalRoute;
 	readonly stop: RegionalStop;

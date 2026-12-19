@@ -10,7 +10,7 @@ export function targetFault(target: string, label: string, start: number, durati
 }
 
 /** Arrivals and replies for requests admitted during the fault. */
-export interface FaultReading extends TargetFault {
+interface FaultReading extends TargetFault {
 	arrivals: number;
 	replies: number;
 }

@@ -4,50 +4,7 @@ import type { Point } from '../game/polyline';
 import { messageHopMs } from '../game/traffic';
 import { raisedCable } from '../factory/floor-cable';
 import { cablePulse, type LightSample } from '../factory/cable-pulse';
-import { project, unproject, rimPoint, floorAspectRatio } from '../factory/isometric';
-import { machineRadius, type RimPort } from '../factory/topology';
-import type { Board } from './scene';
 // The exercise has fixed sockets. Route in deck space, then project like the campaign floor.
-export function port(x: number, y: number, side: RimPort['side'], offset = 0) {
-	return rimPoint(unproject({ x, y: y - 16 }), machineRadius, { side, offset });
-}
-export function cableRun(a: Point, z: Point, axis: 'x' | 'y') {
-	const mid = (a[axis] + z[axis]) / 2;
-	return [a, { ...a, [axis]: mid }, { ...z, [axis]: mid }, z].map(project);
-}
-export function wiring(b: Board, loadingBay = true) {
-	const {
-		gate: g,
-		dock: d,
-		store: p,
-		mid: m,
-		rows: [top, bottom],
-	} = b;
-	const start = port(d, m, 'right'),
-		end = port(g, m, 'bottom');
-	const inlet = [start, { x: end.x, y: start.y }, end].map(project);
-	const lines = [
-		cableRun(
-			port(g, m, 'top'),
-			loadingBay ? unproject({ x: p - 59, y: top - 1 }) : port(p, top, 'bottom'),
-			'y',
-		),
-		cableRun(port(g, m, 'right'), port(p, bottom, 'left'), 'x'),
-	];
-	// Leave room for the copy/purge cable even on a portrait deck.
-	const a = project(port(p, top, 'right', 24)),
-		z = project(port(p, bottom, 'top', -24));
-	const reach = (z.y - a.y) / (2 * floorAspectRatio);
-	const turns = Math.max(1, Math.ceil((reach + 32) / (Math.max(1, b.w - a.x - 12) + 32)));
-	const bridge = [a];
-	const swing = (reach - 32 * (turns - 1)) / turns;
-	for (let i = 1; i <= 2 * turns; i++) {
-		const x = i === 2 * turns ? z.x : a.x + (i % 2 ? swing : -32);
-		const last = bridge[bridge.length - 1];
-		bridge.push({ x, y: last.y + Math.abs(x - last.x) * floorAspectRatio });
-	}
-	return { inlet, lines, bridge };
-}
 type Pen = CanvasRenderingContext2D;
 // A bend and a straight run have different numbers of control points.
 // Sample the actual centerline once so light travels evenly through both.

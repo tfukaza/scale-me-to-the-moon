@@ -82,7 +82,7 @@
 		<div class="craft-layout">
 			<div class="craft-intro">
 				<div><h2>{tree.name}</h2><p>{tree.description}</p></div>
-				<a class="gx-play" href={tree.play}>{tree.action} <PixelIcon name="ArrowRight" size={14} /></a>
+				{#if 'play' in tree}<a class="gx-play" href={tree.play}>{tree.action} <PixelIcon name="ArrowRight" size={14} /></a>{/if}
 			</div>
 			<div class="craft-board gx-plate" role="region" aria-label={tree.name + ' crafting tree'}>
 				<ul class="craft-tree" role="list" aria-label="Assembly and its parts">

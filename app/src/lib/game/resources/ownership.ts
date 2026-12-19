@@ -1,6 +1,6 @@
 import { hash } from './rows';
 export type Strategy = 'modulo' | 'ring' | 'virtual';
-export interface Token {
+interface Token {
 	end: number;
 	owner: number;
 }
@@ -13,7 +13,7 @@ export function position(key: string) {
 }
 /** Each optional marker assigns a prefix of an existing owner's arc to
  * the joining disk. Zero leaves that arc intact. */
-export function tokens(count: number, strategy: Strategy, expanded: boolean, markers?: readonly number[]): Token[] {
+function tokens(count: number, strategy: Strategy, expanded: boolean, markers?: readonly number[]): Token[] {
 	if (markers && (strategy === 'modulo' || markers.length !== count ||
 		markers.some(m => !Number.isFinite(m) || m < 0 || m >= 1))) throw new RangeError('Invalid ring markers');
 	const map: Token[] = [];
@@ -24,7 +24,7 @@ export function tokens(count: number, strategy: Strategy, expanded: boolean, mar
 	}
 	return map.sort((a, b) => a.end - b.end);
 }
-export function ownerAt(map: Token[], point: number) {
+function ownerAt(map: Token[], point: number) {
 	return (map.find((t) => t.end >= point) ?? map[0]).owner;
 }
 export class Ownership {

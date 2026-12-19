@@ -2,7 +2,7 @@ import { missedDeadline } from '../../game/resources/deadline';
 import { countMetric, histogramMetrics, recordTiming, type Scorecard, type TimingHistogram } from '../scorecard';
 import { servesPosts, type CollectionRequest, type Operation, type Request } from './operations';
 
-export const trafficGroups = {
+const trafficGroups = {
 	read: 'Publishing', publish: 'Publishing', replica: 'Publishing',
 	checkout: 'Marketplace', 'price-edit': 'Merchant access',
 	shorten: 'Links', redirect: 'Links',
@@ -29,7 +29,7 @@ export function newCityScore(start = 0, design = '') {
 		cost: 0, peak: 0, response: {} as TimingHistogram, transport: {} as TimingHistogram,
 	};
 }
-export type CityScore = ReturnType<typeof newCityScore>;
+type CityScore = ReturnType<typeof newCityScore>;
 
 export function scoreOffer(score: CityScore, r: Request) {
 	if (r.manual || r.start < score.start * 1000) return;
@@ -48,7 +48,7 @@ export function scoreOffer(score: CityScore, r: Request) {
 	score.offered++;
 }
 
-export const cityPromiseMs = 200;
+const cityPromiseMs = 200;
 
 export function replyQuality(duration: number, succeeded: boolean, correct?: boolean, fresh?: boolean, start = 0,
 	promise = cityPromiseMs) {

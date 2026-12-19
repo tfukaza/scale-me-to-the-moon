@@ -2,7 +2,7 @@
 // the four edges run clockwise from the back right, starting with y = 0.
 export const paintSheet = '/machines/yard-paint.png';
 export const paintRows = ['owned', 'on-demand', 'reserved', 'spot', 'committed', 'allocation', 'focus'] as const;
-export const paintVariants = 8;
+const paintVariants = 8;
 export const glyphs = '0123456789H';
 export const hatch = glyphs.length + paintRows.indexOf('allocation');
 export const glyphY = paintRows.length * 8 * 28;

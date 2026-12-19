@@ -1,5 +1,3 @@
-import { width, height, origin, poses, columns, tail, paths } from './lunar-crane.json';
-
 type Surface = CanvasRenderingContext2D;
 
 // Sweep the jib across the deck edge and ease back through the same poses. Sample the
@@ -11,9 +9,6 @@ export function craneTravel(elapsed: number) {
 	const t = elapsed % craneCycle;
 	const travel = Math.max(0, Math.min(1, (t - 450) / 1400, (4200 - t) / 1850));
 	return travel * travel * (3 - 2 * travel);
-}
-export function cranePose(elapsed: number, still: boolean) {
-	return still ? 0 : Math.round((poses - 1) * craneTravel(elapsed));
 }
 
 // Samples run from the winding drum around the sheave, then vertically
@@ -52,46 +47,4 @@ export function opticalSignal(
 		ctx.fillRect(px - 1, py - 1, 2, 2);
 	}
 	ctx.globalAlpha = alpha;
-}
-
-export async function cranePainter(treatment: string, bottom: number) {
-	const image = new Image();
-	image.src = '/lunar/crane-sheet.png';
-	await image.decode();
-	return renderCrane(image, treatment, bottom);
-}
-
-export function renderCrane(image: HTMLImageElement, treatment: string, bottom: number) {
-	const comparison = treatment === 'Dither' ? 0 : treatment === 'Raw' ? 1 : 2;
-	const tile = poses + 2;
-	const tailX = (tile % columns) * width + comparison * tail.width;
-	const tailY = Math.floor(tile / columns) * height;
-	return (ctx: Surface, x: number, y: number, elapsed: number, still: boolean, signal: number, reply: boolean, floorBottom = bottom, layer: 'both' | 'tail' | 'body' = 'both', strain = 0) => {
-		const pose = strain ? Math.min(poses - 1, 8 + strain) : cranePose(elapsed, still || !!comparison);
-		const cell = comparison ? poses + comparison - 1 : pose;
-		const left = x - origin[0],
-			top = y - origin[1];
-		if (layer !== 'tail') ctx.drawImage(
-			image,
-			(cell % columns) * width,
-			Math.floor(cell / columns) * height,
-			width,
-			height,
-			left,
-			top,
-			width,
-			height,
-		);
-		if (layer !== 'body') for (let py = top + height; py < floorBottom; py += tail.height)
-			ctx.drawImage(image, tailX, tailY, tail.width, tail.height, left + tail.x, py, tail.width, tail.height);
-		if (still || signal < 0 || signal > 1) return;
-		ctx.save();
-		if (layer !== 'both') {
-			ctx.beginPath();
-			ctx.rect(left, layer === 'body' ? top : top + height, width, layer === 'body' ? height : Math.max(0, floorBottom - top - height));
-			ctx.clip();
-		}
-		opticalSignal(ctx, paths[pose], x, y, floorBottom, signal, reply);
-		ctx.restore();
-	};
 }

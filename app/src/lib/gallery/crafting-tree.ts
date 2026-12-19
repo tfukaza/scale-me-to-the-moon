@@ -64,7 +64,6 @@ export const craftingTrees = {
 	blueprint: {
 		name: 'Blueprint Library preview',
 		description: 'A customer’s drawing has named slots. Disassemble opens one assembly at a time and preserves every supplied part.',
-		play: '/preview/blueprint-library/disassemble',
 		action: 'Try Disassemble',
 		root: blueprintPart('rocket', 'rocket'),
 	},

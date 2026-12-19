@@ -45,7 +45,7 @@ export function reportingDestination(
 			.find((n) => n.kind === 'report' && (n.role === 'mirror' || event?.kind !== 'sink-outage'))
 	);
 }
-export interface ClickObserver {
+interface ClickObserver {
 	arrival(id: number, accepted: boolean, reason: string, submitted: boolean): void;
 	transit(
 		id: number,
@@ -54,7 +54,7 @@ export interface ClickObserver {
 	): void;
 	settled(id: number, channel: ReportChannel): void;
 }
-export interface ClickTransport {
+interface ClickTransport {
 	channels: ReportChannel[];
 	route?: ReportChannel;
 	maxAttempts?: number;

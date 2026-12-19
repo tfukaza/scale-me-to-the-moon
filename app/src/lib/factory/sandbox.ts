@@ -18,8 +18,6 @@ import { hourly, place, link, uninstall, type CableRims, type Connection, type K
 import { advanceRenderPool, enqueueUploads, RenderPackets, renderPacketId, type RenderHop } from './video';
 import { freshState, readSave, totals, type SandboxEvent, type Save, type SecondPlan, type Totals } from './sandbox-state';
 import { allocateWorkers, placementReady } from './worker-pool';
-export { waveSeconds } from './sandbox-state';
-export { featureAt } from './sandbox-waves';
 import { Engine } from '../game/engine/engine';
 import { messageHopMs } from '../game/traffic';
 

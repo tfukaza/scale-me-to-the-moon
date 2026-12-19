@@ -19,7 +19,7 @@ export function warning(status: string): Pressure | undefined {
 }
 
 const sockets: Record<string, readonly number[]> = vents;
-export function ventPath(n: FloorNode) {
+function ventPath(n: FloorNode) {
 	return sockets[n.sprite.model];
 }
 

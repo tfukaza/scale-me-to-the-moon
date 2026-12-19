@@ -16,7 +16,7 @@ export interface StreamTicket {
 	delivery?: Mark;
 }
 
-export type StreamStop = 'queue' | 'service' | 'first' | 'delivery';
+type StreamStop = 'queue' | 'service' | 'first' | 'delivery';
 const stops: readonly StreamStop[] = ['queue', 'service', 'first', 'delivery'];
 
 /** A worker can release its slot before its last token reaches the pad.

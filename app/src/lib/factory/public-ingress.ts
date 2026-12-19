@@ -1,4 +1,4 @@
-import { fiberSocket, fiberSockets, machines, type Board, type Machine } from './topology';
+import { machines, type Board, type Machine } from './topology';
 import { DnsCache } from './dns-cache';
 
 const cohortCount = 60;
@@ -17,23 +17,6 @@ interface Line {
 	served: number;
 	dropped: number;
 	peakQueue: number;
-}
-
-export function leaseFiber(board: Board) {
-	const slots = new Set(board.nodes.filter(node => node.kind === 'client').map(node => node.fiberSlot ?? 0));
-	const slot = fiberSockets.findIndex((_, index) => !slots.has(index));
-	if (slot < 0) return null;
-
-	const fiber: Machine = {
-		id: 'fiber-' + (slot + 1),
-		kind: 'client',
-		label: 'Fiber ' + (slot + 1),
-		fiberSlot: slot,
-		...fiberSocket(slot),
-		level: 1,
-	};
-	board.nodes.push(fiber);
-	return fiber;
 }
 
 /** Stub resolvers hold their address until TTL. Each line owns its own finite input queue. */

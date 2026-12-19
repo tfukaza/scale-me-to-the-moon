@@ -227,11 +227,6 @@ export function cablePieces(points: readonly Point[], emit: (sx: number, sy: num
 	layout(points, (sx, sy, w, h, x, y) => emit(sx, sy, w, h, x, y), undefined, profile === 'fabric' ? 'fabric-' : '');
 }
 
-export function drawCable(ctx: CanvasRenderingContext2D, sheet: HTMLImageElement, points: readonly Point[], jacket: string): void {
-	const loom = jacketSheet(sheet, jacket);
-	cablePieces(points, (sx, sy, w, h, x, y) => ctx.drawImage(loom, sx, sy, w, h, x, y, w, h));
-}
-
 // Split sleeves in travel order. Install turns and offsets in one piece.
 export function cableSections(points: readonly Point[], profile: 'fiber' | 'fabric' = 'fiber') {
 	const sections: { sx: number; sy: number; w: number; h: number; x: number; y: number }[] = [];

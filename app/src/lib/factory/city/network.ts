@@ -135,7 +135,7 @@ const ports: Record<Role, readonly Role[]> = {
 	uplink: ['uplink'],
 	collector: ['collector','log'],
 };
-export function mismatch(from: Unit, to: Unit) {
+function mismatch(from: Unit, to: Unit) {
 	if (from.id === to.id || (from.role === 'uplink' && from.site === to.site))
 		return 'Choose a different endpoint.';
 	if (!ports[from.role].includes(to.role))
@@ -187,11 +187,7 @@ export function wire(layout: Layout, a: Unit, b: Unit) {
 	});
 	return '';
 }
-export function siteAt(layout: Layout, p: Position) {
-	return layout.sites.find(
-		(s) => p.x >= s.x && p.x < s.x + s.width && p.y >= s.y && p.y < s.y + s.height,
-	);
-}
+
 export function addSite(layout: Layout, p: Position, name?: string, width = 640, height = 384) {
 	const x = Math.round(p.x / 32) * 32,
 		y = Math.round(p.y / 32) * 32;

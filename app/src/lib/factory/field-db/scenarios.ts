@@ -11,7 +11,7 @@ const timing: Slot = { id: 'check', label: 'Check at', options: [
 const auctionRow = (auctionId: string, closesAt = 5000) => ({ auctionId, highBid: 60, winner: '—', closesAt });
 const bid = (at: number, auctionId: string, amount: number, bidder: string, expect: Expected, incident: string) =>
 	request(at, bidder + '-' + auctionId + '-' + at, 'Bid', { auctionId, amount, bidder }, expect, incident);
-export function auctionWave(rush: boolean, closing = rush): Wave {
+function auctionWave(rush: boolean, closing = rush): Wave {
 	const initial = [auctionRow('Luna')], arrivals = [
 		{ ...bid(600, 'Luna', 80, 'Ada', accepted, 'Two bids for Luna'), announce: true },
 		bid(610, 'Luna', 70, 'Bo', declined, 'Two bids for Luna'),
@@ -176,5 +176,3 @@ const chat: DatabaseScenario = {
 	waves: [chatWave(false), chatWave(true)],
 };
 export const databaseScenarios = [auction, seats, checkout, chat];
-export const winKey = (id: string) =>
-	'moon-campaign-v3:field:' + id + '-won-v' + (databaseScenarios.find(d => d.id === id)?.progressVersion ?? 2);

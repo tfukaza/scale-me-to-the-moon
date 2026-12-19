@@ -1,4 +1,4 @@
-import type { Line, Mark, OrderCard, Receipt } from './types';
+import type { Line, Mark, OrderCard } from './types';
 import { Trial, wiring, type Goal, type Port, type Wiring } from './records-core';
 import { readRequests, type Queries } from './records-queries';
 import { conditional, insertRows, replay, type Changes, type Inserts, type Updates } from './records-events';

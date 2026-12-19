@@ -1,4 +1,4 @@
-import { drills, earliestPlannedIncident, latestPlannedIncident, planIncident, inWindow, type Hazard, type Incident } from './incidents';
+import { drills, planIncident, inWindow, type Hazard, type Incident } from './incidents';
 import { publicFaultTargets } from './fault-targets';
 import { hourly, type Board, type Machine, type Offer } from './topology';
 import { recordTiming, type TimingHistogram } from './scorecard';
@@ -8,16 +8,12 @@ export const surgeReadTarget = 95;
 export const surgeAuthorTarget = 2;
 const plannedWarningOffset = 15;
 const onsetOffset = (kind: Hazard, time: number) => Math.min(surgeLength - drills[kind].duration, time - plannedWarningOffset);
-export function faultOnsets(kind: Hazard) {
-	const first = onsetOffset(kind, earliestPlannedIncident);
-	const last = onsetOffset(kind, latestPlannedIncident);
-	return Array.from({ length: last - first + 1 }, (_, i) => first + i);
-}
-export function eligibleSurgeTargets(board: Board, kind: Hazard) {
+
+function eligibleSurgeTargets(board: Board, kind: Hazard) {
 	const publicRoutes = publicFaultTargets(board);
 	return kind === 'app-outage' ? [...publicRoutes.apps] : [...publicRoutes.writers];
 }
-export interface ForecastFault { target: Pick<Machine, 'id'|'label'>; onset: number }
+interface ForecastFault { target: Pick<Machine, 'id'|'label'>; onset: number }
 
 interface ReplyCoverage {
 	delivered: number;

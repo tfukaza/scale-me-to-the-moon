@@ -55,8 +55,6 @@ import { taskArt, instrumentPlate, pressPlate, taskFloor, timerCase, timerHands,
 import { fixedStamps, motorMargin } from '../pallet/works/pod-gauge';
 import { drawCollector, PaperRoll, paperTurn } from '../pallet/works/telemetry';
 import { craneCycle } from '../factory/lunar-crane';
-import bench from '../pallet/works/task-machine.json';
-import tools from '../pallet/works/local-machine.json';
 import { encoderArt } from '../pallet/works/encoder-floor';
 import { EncoderTrace } from '../pallet/works/encoder';
 import { WorkerTrace } from '../pallet/works/worker-trace';
@@ -80,7 +78,6 @@ import { logArt, logFloor } from '../pallet/works/log-floor';
 import { LogTrace } from '../pallet/works/log-trace';
 import map from '../pallet/works/owner-map.json';
 import { drawSqliteMount, sqliteMountArt } from '../pallet/sqlite-mount';
-import sqlite from '../pallet/sqlite-mount.json';
 import { registerArt, registerFrame } from '../pallet/works/vault-register';
 import register from '../pallet/works/vault-register.json';
 import switchbank from '../pallet/works/switchbank.json';
@@ -97,7 +94,6 @@ import drawer from '../pallet/works/case.json';
 import { machineSprite } from '../factory/machine-sprites';
 
 const campaign = (id: string, label: string, goal = 1) => ({ label, href: `/campaign?chapter=${id}&goal=${goal}` });
-const tutorial = (lesson: string) => ({ label: 'Tutorial', href: '/tutorial?lesson=' + lesson });
 const kit = campaign('kit-service', 'Learn the Basics');
 const depot = campaign('blueprint-depot', 'The blueprint depot');
 const museum = campaign('museum-tickets', 'The museum’s launch tickets');
@@ -173,12 +169,10 @@ function platform(): Entry {
 		variants: ['Node.js · processing lane', 'Service processor · worker', 'Workshop desk server', 'Offline',
 			...localMachines.map(([, name]) => 'Local ' + name), 'Load window', 'Reply channel', 'Two stacked floors', 'Three stacked floors'],
 		configurations: [undefined,
-			{ id: 'works-processor', play: tutorial('kits/dispatch/1'), source: 'app/src/lib/pallet/works/service-grid.ts' },
-			{ id: 'desk-nodejs', play: { href: '/workshops/new-grad/catalog', label: 'Catalog launch' }, source: 'app/src/lib/factory/desk-platform.ts' },
+			{ id: 'works-processor', play: undefined, source: 'app/src/lib/pallet/works/service-grid.ts' },
+			{ id: 'desk-nodejs', play: undefined, source: 'app/src/lib/factory/desk-platform.ts' },
 			undefined, ...localMachines.map(([kind, , play]) => ({ id: 'works-local-' + kind, play, source: 'app/src/lib/pallet/works/local-machine.ts' })),
-			undefined, undefined, { id: 'works-stacked-platform', play: {
-				href: '/workshops/launch-grid?size=100&hybrid=1&roof-study=batch', label: 'Everything app · Batch study',
-			}, source: 'app/src/lib/factory/open-roof.ts' }],
+			undefined, undefined, { id: 'works-stacked-platform', play: undefined, source: 'app/src/lib/factory/open-roof.ts' }],
 		draw(c, images, i, variant = 0) {
 			const fittings = { atlas: images[moduleArt], shutters: images[intakeShutterArt] };
 			if (variant >= stackIndex) {
@@ -210,7 +204,7 @@ function platform(): Entry {
 }
 
 const localMachines = [
-	['sqlite', 'SQLite', kit], ['celery', 'Celery', control], ['ffmpeg', 'FFmpeg', archive], ['blender', 'Blender', tutorial('kits/render-farm/2/extra')],
+	['sqlite', 'SQLite', kit], ['celery', 'Celery', control], ['ffmpeg', 'FFmpeg', archive], ['blender', 'Blender', undefined],
 ] as const;
 
 function database(meta: Label, replica = false): Entry {
@@ -347,7 +341,6 @@ const storage: Entry[] = [
 
 const cinema = campaign('launch-archive', 'Launch archive', 4);
 const disks = campaign('fifth-disk', 'The fifth disk', 2);
-const dispatch = tutorial('kits/dispatch/1');
 
 const telemetryScope = machineSprite('app', 1, 'otel').motionUrl;
 // One impression from rest, on the floor's own paper roll: off, resting, one turn, interrupted.
@@ -359,7 +352,7 @@ const jackStudy = new WeakMap<CanvasRenderingContext2D, ReturnType<typeof fiber>
 const closing = span(closureStroke) - 1;
 const network: Entry[] = [
 	{
-		...label('jack', 'Fiber jack', 'Network', 'An arriving signal lights the glass collar. The dark rubber and nickel mounting flange stay fixed.', '../fiber', tutorial('kits/dispatch/1')),
+		...label('jack', 'Fiber jack', 'Network', 'An arriving signal lights the glass collar. The dark rubber and nickel mounting flange stay fixed.', '../fiber', undefined),
 		art: ethernetArt, width: 100, height: 84, frames: span(hopMs) + 6,
 		variants: ['Tank to worker', 'Return receipt', 'Idle'],
 		draw(c, images, i, variant = 0) {
@@ -385,7 +378,7 @@ const network: Entry[] = [
 			drawCollector(c, images[taskArt], images[telemetryScope], 56, 110, i > 0, interrupted, interrupted ? 0 : paper.pose(at(i - 2), false));
 		},
 	},
-	layers(label('cron', 'Cron timer', 'Infrastructure', 'The reader pulls a punched order through the rollers at each release. A parked timer rests at six.', 'task-machine', tutorial('cron-jobs/1')),
+	layers(label('cron', 'Cron timer', 'Infrastructure', 'The reader pulls a punched order through the rollers at each release. A parked timer rests at six.', 'task-machine', undefined),
 		taskArt, timerHands.length, i => {
 			const age = i ? (i - 1) * animationFrameMs : Infinity;
 			const card = timerCard((i - 1) / (timerHands.length - 1), age);
@@ -418,7 +411,7 @@ const network: Entry[] = [
 		},
 	},
 	strip(label('switch', 'Fiber switch', 'Network', 'One uplink for up to five individual fibers.', 'fiber-switches',
-		{ href: '/workshops/eclipse-relay', label: 'Eclipse relay' }),
+		undefined),
 		switchSheet, span(hopMs), i => [(i ? 1 + Math.min(2, Math.floor(3 * stroke(i, hopMs))) : 0) * 64, 0, 64, 64, -32, -42]),
 	{
 		...label('fabric', 'Fabric panel', 'Network', 'A shared trunk serves up to ' + fabricBranches + ' regular fiber leads. The shutters open as a signal crosses the panel.', 'fiber-switches', campaign('sky-prints', 'Sky prints', 5)),
@@ -496,7 +489,7 @@ function searchStudy(): Entry {
 	});
 	return {
 		...label('search', 'Elasticsearch reader', 'Storage', 'A slip descends and the indexed part rises. Each result lights its own contact on the way back to Node.js.',
-			'search-reader', tutorial('kits/knowledge-assistant/2')),
+			'search-reader', undefined),
 		art: [searchArt, partArt, cargoArt, fittingArt, gridCargo], width: 160, height: 144, frames: span(detailPace.screenAt(48)),
 		variants: ['Nozzle', 'Four lookups', 'Revised nozzle'],
 		draw(c, images, i, variant = 0) {
@@ -522,7 +515,7 @@ function gateStudy(): Entry {
 		]),
 	];
 	return {
-		...label('gate', 'NGINX router', 'Network', 'Each belt has a nickel slide that points toward its active exit. The center pawl rises when the valve refuses a slip.', 'gate-floor', tutorial('kits/dispatch/1')),
+		...label('gate', 'NGINX router', 'Network', 'Each belt has a nickel slide that points toward its active exit. The center pawl rises when the valve refuses a slip.', 'gate-floor', undefined),
 		art: [gateArt, fittingArt, cargoArt, kitCargoArt], width: 160, height: 152, frames: span(hopMs),
 		variants: ['Forward', 'Return', 'Refuse', 'Split', 'Two workers'],
 		draw(c, images, i, variant = 0) {
@@ -568,7 +561,7 @@ function brokerStudy(): Entry {
 	const movingPace = windowPace([[movingPickup, movingPickup + 4, hopMs]]);
 	let bed: ReturnType<typeof paintRail> | undefined;
 	return {
-		...label('broker', 'RabbitMQ', 'Workers', 'Cartons round the corner on rollers. The side shutter opens as a carton tips into the outlet well. A parallel pickup lowers each carton through its own gate.', 'broker-floor', dispatch),
+		...label('broker', 'RabbitMQ', 'Workers', 'Cartons round the corner on rollers. The side shutter opens as a carton tips into the outlet well. A parallel pickup lowers each carton through its own gate.', 'broker-floor', undefined),
 		variants: ['Parallel gates', 'Moving pickup'],
 		configurations: [undefined, { id: 'moving-pickup', play: campaign('flight-computer', 'Flight computer', 3), source: 'tools/art/lunar/clockwork.js' }],
 		art: [dispatchArt, railArt, cargoArt, foundationSheet], width: 160, height: 180, frames: 66,
@@ -837,7 +830,7 @@ function logStudy(): Entry {
 	});
 	return {
 		...label('log', 'Kafka log', 'Storage', 'A reader scans the paper and sends a copy. The red knife retracts expired paper. Amber arrows mark a skipped receipt still in the file.',
-			'log-floor', tutorial('kits/indexes/1')),
+			'log-floor', undefined),
 		art: [logArt, fittingArt, partArt, gridCargo, cargoArt], width: 160, height: 144, frames: 49,
 		variants: ['Copy nozzle v2', 'Skip edit', 'Expire both'],
 		draw(c, images, frame, variant = 0) {
@@ -955,10 +948,10 @@ const fixtures: Entry[] = [
 		},
 	},
 	strip(label('sorter', 'Film queue pickup', 'Workers', 'RabbitMQ dispatches a camera job to a connected encoder.', 'broker-floor',
-		{ href: '/workshops/eclipse-relay', label: 'Eclipse relay' }), '/machines/sorter.png', strokes,
+		undefined), '/machines/sorter.png', strokes,
 		i => machine(i ? i - 1 : strokes - 1)),
 	layers(label('receipt-rack', 'Receipt rack', 'Infrastructure', 'Indicators show which store supplied each item.', 'returns',
-		tutorial('kits/celebrity/2')), returnArt, span(returnMs), i => {
+		undefined), returnArt, span(returnMs), i => {
 			const pose: Layer[] = [[returns.frames[0][0]]];
 			if (i) for (let n = 0; n < 3; n++) {
 				const [x, y] = returns.sockets[n];

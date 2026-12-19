@@ -8,9 +8,9 @@ import type { ReplyContext, Station } from '../engine/station';
 import { serveInTurn } from './processor';
 
 /** How long a CDN keeps a copy of a video segment, in simulated ms. Segments never change once stored. */
-export const edgeCopyMs = 60_000;
+const edgeCopyMs = 60_000;
 /** Segments one CDN location keeps; the oldest copy goes first when it is full. */
-export const edgeEntries = 200;
+const edgeEntries = 200;
 const copyKey = (t: Trace) => 'segment/' + t.key;
 
 /**

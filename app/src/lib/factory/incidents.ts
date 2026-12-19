@@ -6,7 +6,7 @@ export type Hazard = 'app-outage' | 'disk-pressure' | 'sink-outage';
  * How much storage compaction slows a database's queries. Each query runs on one core, so scaling up does not
  * shorten a slowed query; this stays gentle enough that a slowed read still fits a 200 ms deadline.
  */
-export const diskPressureSlowdown = 2;
+const diskPressureSlowdown = 2;
 export const drills = {
 	'app-outage': {
 		name: 'Signal loss',
@@ -36,8 +36,8 @@ export interface Incident extends TargetFault {
 export function newSeed() {
 	return Math.floor(Math.random() * 1000000);
 }
-export const earliestPlannedIncident = 19;
-export const latestPlannedIncident = 31;
+const earliestPlannedIncident = 19;
+const latestPlannedIncident = 31;
 export function planIncident(
 	kind: Hazard,
 	seed: number,

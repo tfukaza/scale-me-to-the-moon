@@ -57,12 +57,12 @@ export function register<T extends OrderCard>(line: Line<T>) {
 }
 export const extras = new Map<Shift, Shift>();
 const entries = [...register(practiceRoofs(path)), ...register(fleet), ...register(records), ...register(line)];
-export const syllabus = [
+const syllabus = [
 	{ tier: 'New Grad', title: 'Your first web server', id: 'first-server', workloads: ['first-server'] },
 	...menuChapters('New Grad'),
 	...menuChapters('Junior'),
 ];
-export const shifts: Shift[] = syllabus.flatMap((c) =>
+const shifts: Shift[] = syllabus.flatMap((c) =>
 	c.workloads.flatMap((_, i) => {
 		const shift = entries.find((e) => e.card.id === c.id && e.card.goal === i + 1);
 		if (!shift) return [];

@@ -50,7 +50,7 @@ function unpack(bits: number, key: number, revision: number, via: Supply = 'prim
 }
 /** NGINX in front of the Node.js platforms. It alternates requests
  * between the live hosts wired to it, and replies return through it. */
-export const balancerPad = { kind: 'app', name: 'Load balancer', equipment: 'nginx' } as const;
+const balancerPad = { kind: 'app', name: 'Load balancer', equipment: 'nginx' } as const;
 export interface KitCard extends PathCard {
 	showQuery?: boolean;
 }

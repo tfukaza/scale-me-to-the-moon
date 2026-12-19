@@ -91,7 +91,3 @@ export function playCue(cue: keyof typeof cues) {
 		}
 	}
 }
-
-export function resultCue(passed?: boolean) {
-	return passed === undefined ? 'complete' : passed ? 'scenario' : 'miss';
-}

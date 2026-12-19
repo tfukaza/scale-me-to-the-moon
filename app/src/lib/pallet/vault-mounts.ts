@@ -14,7 +14,7 @@ function offset([x, y]: readonly number[], seat = 0): Point {
 // Roof ventilators sit 105.75 foundry units above the raised pedestal.
 export const vaultRoofHeight = 86;
 export const shelfSeats = atlas.pockets.map(pocket => offset(pocket, boxSeat));
-export const copyPort = offset(atlas.copy);
+const copyPort = offset(atlas.copy);
 const receiver = offset(atlas.positions[0].table);
 
 // Register once on a move or resize. Drawer windows, their masks and the

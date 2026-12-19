@@ -2,7 +2,7 @@ import { coupling, exitFor, intakeIndex, isRouter, isSplitter, neighbor, opposit
 	type Block, type Direction, type Grid } from './module-grid';
 import type { RoofSize } from './node-program';
 
-export function inlineQuery(block: Block | null | undefined) {
+function inlineQuery(block: Block | null | undefined) {
 	return block?.kind === 'read' && (block.lookup !== undefined || block.query !== undefined || block.audienceAbove !== undefined);
 }
 

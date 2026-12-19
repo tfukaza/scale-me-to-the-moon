@@ -4,7 +4,7 @@ import type { TrafficView } from './traffic';
  * How fast simulated time plays on screen. Backend work is the opposite of a usual factory game: cables are
  * near-instant and the time is spent inside machines, so a web request lives only tens of simulated ms.
  */
-export interface Timing {
+interface Timing {
 	/** Simulated ms per step. */
 	readonly interval: number;
 	/** Simulated ms played per real ms at 1×. */
@@ -18,23 +18,8 @@ export interface Timing {
  * 33 ms database query takes 2 s. 64× is real time; 256× is one simulated second every 250 ms.
  */
 export const webTiming: Timing = { interval: 50, pace: 1 / 64, speeds: [1, 4, 16, 64, 256] };
-
-/** A two-millisecond roof transfer spans about eight displayed frames at 30 fps. */
-export const roofCloseUpPace = 1 / 128;
-
-/** Jobs run for whole seconds on workers, so job models play one simulated ms per real ms. */
-export const jobTiming: Timing = { interval: 250, pace: 1, speeds: [1, 2, 4] };
-
-/**
- * The Sandbox plays at the web pace, so a request can be followed, on a longer ladder: its waves last a minute,
- * so 64× is real time and 1024× plays sixteen simulated seconds a second.
- */
-export const sandboxTiming: Timing = { interval: 50, pace: 1 / 64, speeds: [1, 8, 64, 256, 1024] };
-/** The Sandbox opens at real time. */
-export const sandboxSpeed = 64;
-
 /** While nothing is on the floor the clock skips ahead at the old whole-second pace. */
-export const idlePace = 4;
+const idlePace = 4;
 /** A long frame (a background tab, a slow device) advances at most this much real time. */
 const longestFrameMs = 100;
 

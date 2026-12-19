@@ -31,7 +31,7 @@ export const contracts = {
 	},
 } as const;
 export const duration = 60;
-export const maxScalingSlots = 6;
+const maxScalingSlots = 6;
 /** What the trial keeps for each copy: its queue, its database connections and this second's counters. */
 interface Served {
 	freeAt: number;
@@ -49,18 +49,18 @@ const served = (): Served => ({
 	pool: new ConnectionPool(machines.replica.capacity / 10, defaultPoolWaitMs),
 });
 type Group = CopyGroup<Served>;
-export interface GroupPolicy extends GroupLimits {
+interface GroupPolicy extends GroupLimits {
 	columns: number;
 	rows: number;
 }
-export interface ScalingPolicy {
+interface ScalingPolicy {
 	app: GroupPolicy;
 	replica: GroupPolicy;
 	committed: number;
 	primaryLevel: number;
 	readRoute: 'primary' | 'public' | 'all';
 }
-export const hasDatabaseChallenge = (contract: Contract) =>
+const hasDatabaseChallenge = (contract: Contract) =>
 	contract === 'readers' || contract === 'editors';
 export function initialPolicy(contract: Contract): ScalingPolicy {
 	const apps = hasDatabaseChallenge(contract) ? 3 : 1;

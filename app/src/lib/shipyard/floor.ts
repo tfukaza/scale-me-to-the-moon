@@ -39,7 +39,6 @@ import { lineAt, type ServiceLine, type LineLeg, type LineState } from '../game/
 import {
 	source,
 	foundations,
-	database,
 	replica,
 	berth, cable, panel, trunk,
 	width,
@@ -58,12 +57,12 @@ import {
 export const hostCycle = 790;
 export const overloadCycle = 410;
 
-export const camera = new WorkshopCamera({ w: 0, h: 0 });
+const camera = new WorkshopCamera({ w: 0, h: 0 });
 const tiles = Array.from({ length: width * height }, (_, id) => {
 	const { x, y } = cell(id);
 	return { id, at: { u: (x - 16) * berth, v: y * berth - 13, z: 0 }, footprint: { width: 2, depth: 2, height: 60 } };
 });
-export const feet = tiles.map((tile) => camera.pixel(tile.at));
+const feet = tiles.map((tile) => camera.pixel(tile.at));
 const dockLead = [{ x: dock.x, y: dock.y - 5 }, { x: feet[source].x, y: feet[source].y - 5 }];
 const deckOrder = camera.sprites(tiles).map(({ part }) => part.id);
 const mounts = new Map(foundations.map(id =>
@@ -311,7 +310,7 @@ export function traffic(network: Wiring, line: ServiceLine, drawings: Drawings) 
 	return { collect, shine, lamps, states, line, drawings, presses, program: readProgram(network.plan) };
 }
 export type CameraPosition = { x: number; y: number; unit: number };
-export interface Scene {
+interface Scene {
 	network: Wiring;
 	art: Art;
 	base: ReturnType<typeof platform>;

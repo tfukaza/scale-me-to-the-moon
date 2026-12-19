@@ -124,7 +124,7 @@ const index = entries.map((entry) => ({
 			entry.source,
 			entry.play?.label,
 			...entry.art,
-			...(entry.configurations ?? []).flatMap(c => c ? [c.id, c.source, c.play.label] : []),
+			...(entry.configurations ?? []).flatMap(c => c ? [c.id, c.source, c.play?.label ?? ''] : []),
 			...(entry.variants ?? []),
 		].join(' '),
 	),

@@ -24,14 +24,14 @@ interface Reader {
 	confirmed?: Table;
 }
 /** How a database's copies trail it. Profile data. */
-export interface CopyTiming {
+interface CopyTiming {
 	/** How long an edit stays out of what is sent to the copies. */
 	readonly settleMs: number;
 	/** How long a new copy prepares before its first transfer. */
 	readonly warmupMs: number;
 }
 /** A replica that copies what is two seconds old, two seconds after it is installed. */
-export const snapshotCopies: CopyTiming = { settleMs: 2000, warmupMs: 2000 };
+const snapshotCopies: CopyTiming = { settleMs: 2000, warmupMs: 2000 };
 /** A copy that follows its writer as fast as its cable carries the changes. */
 export const streamedCopies: CopyTiming = { settleMs: 0, warmupMs: 0 };
 export interface StorageState {
@@ -49,7 +49,7 @@ const initial: StoredRecord = { version: 1 };
 export function writerFor(node: Machine, targets: readonly Machine[]) {
 	return targets.find((n) => n.kind === 'primary' && (!node.writerId || n.id === node.writerId));
 }
-export function sourceFor(replica: Machine, board: Board) {
+function sourceFor(replica: Machine, board: Board) {
 	return replica.sourceId ?? board.nodes.find((n) => n.kind === 'primary')?.id;
 }
 export function cacheFor(targets: readonly Machine[], key: number) {
@@ -69,7 +69,7 @@ export function cacheFor(targets: readonly Machine[], key: number) {
 	}
 	return selected;
 }
-export interface ReadPromise {
+interface ReadPromise {
 	dataset?: string;
 	version: number;
 }

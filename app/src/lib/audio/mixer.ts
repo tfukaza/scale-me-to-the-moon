@@ -22,7 +22,7 @@ const scores = new Map<MusicTrack, Promise<AudioBuffer>>();
 let active = false;
 let unlocked = false;
 
-export function audioContext() {
+function audioContext() {
 	if (typeof window === 'undefined') return;
 	if (!context) {
 		const Audio = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;

@@ -30,7 +30,7 @@ export function tierSupport(
 
 // The shadow follows the two slopes, chamfers and lip of the actual deck.
 // Keep some fill light at the ceiling and let the exposed sill catch light.
-export function shadeAlpha(distance: number, rise = tierRise) {
+function shadeAlpha(distance: number, rise = tierRise) {
 	const t = Math.min(1, Math.max(0, distance / rise));
 	return Math.round(94 - 81 * t * t * (3 - 2 * t));
 }

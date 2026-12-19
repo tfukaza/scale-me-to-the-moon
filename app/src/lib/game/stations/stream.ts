@@ -8,7 +8,7 @@ import { serveInTurn } from './processor';
 import { targets } from './routing';
 
 /** Small requests' worth of work a batch costs its store for each video it updates. */
-export const batchWorkPerVideo = 0.05;
+const batchWorkPerVideo = 0.05;
 
 /**
  * An event log such as Kafka. It appends each view and acknowledges it at once; once a second it hands every

@@ -326,8 +326,8 @@ export const offers: Offer[] = [
 	},
 ];
 export const fiberMount = { x: 0, y: 177.5 } as const;
-export const fiberSockets = [0, 112, -112] as const;
-export function fiberSocket(slot = 0) {
+const fiberSockets = [0, 112, -112] as const;
+function fiberSocket(slot = 0) {
 	return { x: fiberMount.x, y: fiberMount.y + (fiberSockets[slot] ?? 0) };
 }
 
@@ -357,10 +357,6 @@ export function machineGrid(board: Board) {
 	return board.nodes.map(n => gridMachine(n, platformAt(board.platforms, n) ?? deck));
 }
 
-export function footprintOccupied(board: Board, target: { x: number; y: number }, except?: string, radius = machineRadius) {
-	return occupiedAt(machineGrid(board), target, except, radius);
-}
-
 export function occupiedAt(nodes: readonly Machine[], target: { x: number; y: number }, except?: string, radius: number | NonNullable<Machine['span']> = machineRadius) {
 	const width = typeof radius === 'number' ? radius * 2 : radius.width;
 	const height = typeof radius === 'number' ? radius * 2 : radius.height;
@@ -382,7 +378,7 @@ export function tileCenter(value: number, edge = 0, radius = machineRadius) {
 }
 
 export const extensionLength = 160;
-export const squareDeckSide = 576;
+const squareDeckSide = 576;
 export function deckBounds(board: Board) {
 	if (board.squareDeck) {
 		// Square decks grow on both axes around the fiber mount. Growing in 64-unit steps keeps
@@ -449,14 +445,6 @@ export function fiberConnection(board: Board, id?: string) {
 	return { source, connected, destination };
 }
 
-export function fiberInstruction(board: Board) {
-	const { connected, destination } = fiberConnection(board);
-	if (connected) return '';
-	return destination
-		? 'Drag from the modem to the ' + machines[destination.kind].name.toLowerCase() + '.'
-		: 'Build a router, load balancer, or app server to connect the modem.';
-}
-
 export function starter(ingress: 'disconnected' | 'connected' = 'disconnected'): Board {
 	const board: Board = {
 		nodes: [
@@ -478,27 +466,6 @@ export function starter(ingress: 'disconnected' | 'connected' = 'disconnected'):
 	if (ingress === 'connected') board.links.unshift(['clients', 'lb1']);
 	restoreBoardLayout(board);
 	identifyInstallations(board);
-	return board;
-}
-
-export function publishingStarter(withCache: boolean): Board {
-	const board: Board = {
-		nodes: [
-			{ id: 'clients', kind: 'client', label: machines.client.name, ...fiberMount, level: 1 },
-			{ id: 'app1', kind: 'app', label: machines.app.name, x: 320, y: 180, level: 2 },
-			{ id: 'db1', kind: 'primary', label: machines.primary.name, x: 700, y: 180, level: 1 },
-		],
-		links: [['clients', 'app1'], ['app1', 'db1']],
-		authorPrimary: true,
-		replicaShare: 50,
-	};
-	restoreBoardLayout(board);
-	identifyInstallations(board);
-	if (withCache) {
-		const cache = place(board, 'cache', 550, 50)!;
-		link(board, board.nodes[1], cache);
-		link(board, cache, board.nodes[2]);
-	}
 	return board;
 }
 
@@ -537,24 +504,6 @@ export function cableMismatch(a: Machine, b: Machine) {
 }
 
 // Replication and reporting delivery are one-way workloads. Web, cache and query calls expect replies.
-export function carriesReplies(source: Machine, target: Machine) {
-	return compatible(source.kind, target.kind) && source.kind !== 'primary' &&
-		source.kind !== 'counter';
-}
-
-export function setReplyBlock(board: Board, installation: string, blocked: boolean) {
-	const wire = board.links.find(link => link[2] === installation);
-	if (!wire) return;
-	if (blocked) wire[3] = 'block';
-	else if (wire[4]) wire[3] = undefined;
-	else wire.length = 3;
-}
-
-export function wireExplanation(board: Board, from: string, to: string) {
-	const a = board.nodes.find(n => n.id === from);
-	const b = board.nodes.find(n => n.id === to);
-	return a && b ? cableMismatch(...cableDirection(a, b)) : '';
-}
 
 export function link(b: Board, a: Machine, c: Machine, replace?: Connection, rims?: CableRims) {
 	const [source, destination] = cableDirection(a, c);
@@ -601,7 +550,7 @@ export function place(b: Board, kind: Kind, x: number, y: number) {
 	return n;
 }
 
-export function growDeckFor(board: Board, x: number) {
+function growDeckFor(board: Board, x: number) {
 	if (board.platforms?.length) return;
 	const { width } = deckBounds(board);
 	if (x > width) board.deckLength = width + Math.ceil((x - width + machineRadius) / extensionLength) * extensionLength;
@@ -626,16 +575,11 @@ export function identifyInstallations(board: Board) {
 	for (const reader of board.nodes) if (reader.kind === 'replica')
 		reader.sourceId ??= board.nodes.find(n => n.kind === 'primary')?.id;
 }
-export function moveMachine(node: Machine, x: number, y: number, top = 0) {
+function moveMachine(node: Machine, x: number, y: number, top = 0) {
 	if (node.kind === 'client') return;
 	const radius = footprintRadius(node.kind, node.art);
 	node.x = tileCenter(x, 0, radius);
 	node.y = tileCenter(y, top, radius);
-}
-
-export function resizeMachine(node: Machine, amount: number) {
-	if (node.kind === 'client') return;
-	node.level = Math.max(1, Math.min(4, node.level + amount));
 }
 
 export function uninstall(board: Board, id: string) {

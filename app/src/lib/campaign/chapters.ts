@@ -1,12 +1,11 @@
 import { returnsTitle, returnsBrief, returnsActs } from './returns-acts';
 import { scenarioTitle } from './series';
-import { platformTitle,platformBrief,platformActs,legacyPlatform } from './platform-acts';
+import { platformTitle,platformBrief,platformActs } from './platform-acts';
 import { stories } from './ai-stories';
 // The curriculum: every chapter, grouped by rank in play order. Workloads in one chapter share the installation.
 // See docs/game/curriculum.md for the rank guideline and the quality bar each level should meet.
 import { clusterChapters } from './infrastructure';
 import { seasons } from './seasons';
-import { tierSlug } from './availability';
 import type { Tier } from './runtime';
 
 export type ScenarioType = 'Tutorial' | 'Campaign';
@@ -170,32 +169,4 @@ export const chapters: readonly CatalogScenario[] = [
 
 // Calendar scenarios take a policy instead of a wired Installation.
 const catalog: readonly CatalogScenario[] = [...chapters, ...clusterChapters, ...seasons];
-const chapterById = new Map(catalog.map((c) => [c.id, c]));
-const chapterByWorkload = new Map(catalog.flatMap((c) => c.workloads.map((w) => [w, c] as const)));
-
-export function currentGoal(id: string) {
-	if(Object.hasOwn(legacyPlatform,id))return legacyPlatform[id];
- return id === 'worker-ack' ? 'idempotent-writes' : id === 'auction-night-check' ? 'auction-night-queue' : id;
-}
-
-export const findChapter = (id: string) => chapterById.get(id);
-export const chaptersFor = (tier: Tier) => chapters.filter((c) => c.tier === tier);
 export const menuChapters = (tier: Tier) => catalog.filter(c => c.tier === tier).filter((c) => !c.hidden);
-
-export function chapterLocation(workload: string) {
-	const chapter = chapterByWorkload.get(workload);
-	return chapter && { chapter, workload, href: chapterHref(chapter, workload) };
-}
-export function chapterHref(chapter: Chapter, workload = chapter.workloads[0]) {
-	return (
-		'/workshops/' +
-		tierSlug(chapter.tier) +
-		'/' +
-		chapter.id +
-		(workload === chapter.workloads[0] ? '' : '?workload=' + workload)
-	);
-}
-
-export function lessonHref(href: string) {
-	return href + (href.includes('?') ? '&' : '?') + 'lesson=1';
-}

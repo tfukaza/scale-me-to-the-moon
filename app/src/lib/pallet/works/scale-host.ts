@@ -39,10 +39,6 @@ function pose(phase: ScaleHostPhase, progress: number, reduced: boolean) {
 	return offsets[phase] + step;
 }
 
-export function scaleHostFrame(phase: ScaleHostPhase, reserved: boolean, progress: number, reduced: boolean) {
-	return frames[(reserved ? 42 : 0) + pose(phase, progress, reduced)];
-}
-
 export function scaleHost(
 	c: CanvasRenderingContext2D,
 	img: CanvasImageSource,

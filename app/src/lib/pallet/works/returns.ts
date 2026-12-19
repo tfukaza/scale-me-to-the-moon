@@ -1,36 +1,11 @@
-import { frames as pieces, ghosts } from './parts.json';
-import { stampPiece } from './loose-part';
+import { frames as pieces } from './parts.json';
 import type { Joint } from '../../game/packet-mark';
-import { coupled, tags, bands } from './joints.json';
+import { tags, bands } from './joints.json';
 import { stamp } from '../cargo';
 import type { Mark } from './types';
 import { frames, sockets } from './returns.json';
 
 export const returnArt = '/machines/pallet-return.png';
-const skin = { primary: 1, secondary: 2, cache: 3, missing: 4 };
-
-/** A red stop leaves a missing key open on the ten-well lifting bed. */
-export function receiptRack(
-	c: CanvasRenderingContext2D,
-	sheet: HTMLImageElement,
-	x: number,
-	top: number,
-	card: Mark | undefined,
-	phase: number,
-	input?: Mark['order'],
-) {
-	stamp(c, sheet, x, top, frames[0][0]);
-	// The incoming stamp is already on the carrier. Only the real reply
-	// can light delivery sources, missing slots or deadline markers.
-	const bays = card?.slip?.bays ?? input?.actual;
-	if (!bays) return;
-	for (let i = 0; i < bays.length && i < sockets.length; i++) {
-		const [dx, dy] = sockets[i];
-		stamp(c, sheet, x + dx, top + dy, frames[skin[bays[i].via]][phase]);
-	}
-	if (card?.slip?.late) stamp(c, sheet, x - 39, top - 5, frames[5][phase]);
-}
-
 export const partArt = '/machines/pallet-parts.png';
 export const jointArt = '/machines/pallet-joints.png';
 // Three rear and three front sockets leave the long diagonals clear.
@@ -40,60 +15,7 @@ const rack = [
 	[0, -10],
 	[26, 3],
 ];
-const output = [
-	[-25, -12],
-	[0, -20],
-	[25, -12],
-	[-25, 11],
-	[0, 18],
-	[25, 11],
-];
-/** Blueprint wells belong to the customer. Only matched replies fill a well. */
-export function cargoDeck(
-	c: CanvasRenderingContext2D,
-	sheet: HTMLImageElement,
-	parts: HTMLImageElement,
-	cargo: HTMLImageElement,
-	joints: HTMLImageElement,
-	x: number,
-	top: number,
-	m: Mark | undefined,
-	assembly: boolean,
-	phase: number,
-) {
-	stamp(c, sheet, x, top, frames[0][0]);
-	if (assembly) {
-		const outputs = m?.assemblies;
-		if (!outputs) {
-			for (const [index, slot] of [5, 8].entries()) {
-				const [dx, dy] = sockets[slot];
-				stamp(c, joints, x + dx, top + dy, tags[index]);
-			}
-		} else
-			for (const pair of outputs) {
-				const [dx, dy] = output[pair.well];
-				if (pair.wanted) {
-					stamp(c, joints, x + dx, top + dy, coupled[pair.left][phase]);
-					if (pair.leftBand !== undefined) stamp(c, joints, x + dx, top + dy + 2, bands[pair.leftBand]);
-				} else stamp(c, sheet, x + dx, top + dy, frames[4][phase]);
-			}
-		return;
-	}
-	for (let i = 0; i < cargoSockets.length; i++) {
-		const [dx, dy] = sockets[cargoSockets[i]];
-		if (m?.order) {
-			const well = m.order.wells[i];
-			if (!well) break;
-			if (well.actual) stampPiece(c, parts, cargo, x + dx, top + dy, well.actual, 5);
-			else stamp(c, sheet, x + dx, top + dy, frames[4][5]);
-			continue;
-		}
-		const bay = m?.slip?.bays[i];
-		if (bay?.via === 'missing') stamp(c, sheet, x + dx, top + dy, frames[4][phase]);
-		else stamp(c, parts, x + dx, top + dy, bay ? pieces[i][phase] : ghosts[i]);
-	}
-	if (m?.slip?.late) stamp(c, sheet, x - 39, top - 5, frames[5][phase]);
-}
+
 export function ingredientRack(
 	c: CanvasRenderingContext2D,
 	sheet: HTMLImageElement,

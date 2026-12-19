@@ -1,7 +1,6 @@
-import { corner, fibers, inlet, outlet, rim, sorterOpen, strokes, track } from './lunar-atlas.json';
+import { corner, inlet, outlet, rim, sorterOpen, strokes, track } from './lunar-atlas.json';
 import type { ReplayScale } from '../game/pace';
 import type { QueueLine } from '../game/resources/broker';
-import type { DotStyle, PlaybackRoute } from './traffic-playback';
 import type { CrateKind } from './lunar-crates';
 import { animationFrameMs, elapsedFrames } from '../ui/animation-frames';
 
@@ -41,52 +40,10 @@ const clamp = (t: number) => Math.max(0, Math.min(1, t));
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const nameFor = (kind: string, delayed: boolean): CrateKind =>
 	delayed ? 'delayed' : kind === 'urgent' ? 'urgent' : 'waiting';
-
-/** Each profile is a physical run from the preview deck, including its terminal glands. */
-export function fiberRun(route: PlaybackRoute) {
-	const a = route.pts[0],
-		b = route.pts[route.pts.length - 1];
-	const art = fibers.find((f) => Math.abs(f.dx - (b.x - a.x)) < 0.01 && Math.abs(f.dy - (b.y - a.y)) < 0.01);
-	if (!art) throw new Error('Missing baked cable for ' + route.id);
-	return { art, x: Math.round((a.x + b.x) / 2), y: Math.round((a.y + b.y) / 2) };
-}
-
 // The sample positions come directly from the 3D glass strip. A pulse is
 // just a short moving highlight. The underlying cable is always solid.
-export function shine(ctx: Surface, run: ReturnType<typeof fiberRun>, progress: number, style: DotStyle) {
-	if (progress < 0 || progress > 1) return;
-	const path = run.art.path;
-	const blue = style === 'reply';
-	const head = Math.round(progress * (path.length / 2 - 1));
-	const direction = blue ? -1 : 1;
-	const color = style === 'rejected' ? '#ff624a' : blue ? '#51baff' : '#58ffbf';
-	const alpha = ctx.globalAlpha;
-	ctx.fillStyle = color;
-	for (let i = 16; i >= 0; i--) {
-		const index = (head - direction * i) * 2;
-		if (index < 0 || index >= path.length) continue;
-		const x = run.x + path[index],
-			y = run.y + path[index + 1];
-		ctx.globalAlpha = (alpha * (17 - i)) / 110;
-		ctx.fillRect(x - 3, y - 3, 7, 7);
-		ctx.globalAlpha = (alpha * (17 - i)) / 17;
-		ctx.fillRect(x - 1, y - 1, 3, 3);
-		if (i <= 6) {
-			ctx.fillStyle = '#f2fffd';
-			ctx.fillRect(x, y, 1, 1);
-			ctx.fillStyle = color;
-		}
-	}
-	ctx.globalAlpha = alpha;
-}
-
 // Admission has no timed network leg in Dispatch. Confirmed offers trigger
 // an intake light, staggered at the same interval as the crate elevator.
-export function intakeLight(ctx: Surface, run: ReturnType<typeof fiberRun>, line: QueueLine, now: number) {
-	const elapsed = now - line.lastAdmission;
-	for (let i = 0; i < Math.min(track.length, line.admissions); i++)
-		shine(ctx, run, (elapsed - i * pitchMs) / signalMs, 'request');
-}
 
 export function usesRim(line: QueueLine) {
 	return line.sharedHead || line.parallelPickup || line.policy.discipline !== 'fifo' || line.policy.ordering === 'keyed';

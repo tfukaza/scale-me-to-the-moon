@@ -363,7 +363,7 @@ function reconstruct(line: ServiceLine, samples: LineSamples, i: number, save?: 
 	};
 }
 
-export interface TripFilter {
+interface TripFilter {
 	host?: string;
 	result?: LineTrip['result'];
 	stale?: boolean;

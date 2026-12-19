@@ -2527,7 +2527,7 @@
 			search = '';
 			panel = 'chapters';
 		}}
-		><PixelIcon name="Menu" size={18} /></button
+		><PixelIcon name="Scenarios" size={18} /></button
 	>
 {/snippet}
 {#snippet transport()}

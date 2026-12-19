@@ -14,11 +14,10 @@ import { ViewCounts } from '../../factory/view-counts';
 import { FiniteRun } from '../engine/finite-run';
 import { DurableWork } from '../resources/durable-work';
 import { runRefundWorkflow, type RefundLoad, type RefundPolicy } from '../resources/refund-workflow';
-import { RowStore, type Row } from '../resources/rows';
+import { type Row } from '../resources/rows';
 import { addSite, install, referenceCity, wire as cityWire } from '../../factory/city/network';
 import { initial as cityInitial, type CitySample } from '../../factory/city/state';
 import { CityWorld } from '../../factory/city/world';
-import { LaunchTrace } from '../../factory/city/launch-trace';
 import type { RecordOffer } from '../../factory/city/linked-tables';
 import { ConnectionPool } from '../../factory/connection-pool';
 import { QueryTable, type TableBatch } from '../resources/query-table';
@@ -29,18 +28,14 @@ import { needsRoofUpgrade, upgradePrograms } from '../resources/roof-upgrade';
 import { gridHost, runGrid, tileOwners, type Grid, type GridIO, type Trace } from '../resources/module-grid';
 import { runRecipes } from '../resources/recipe-line';
 import { Reservations } from '../resources/reservations';
-import { measureGrid } from '../../pallet/works/grid-reads';
 import { AssemblyCatalog, type Part } from '../resources/assembly';
 import { assembleCollection } from '../resources/collection-assembly';
-import { replaceAssembly } from '../../pallet/works/assembly-save';
-import { measureLinkedValues } from '../../pallet/works/linked-values';
 import { ClientAgent, clientsAt } from '../resources/client';
 import { inspectOrder, inspectPage, piece } from '../resources/order';
 import { packPage } from '../resources/packing-slip';
 import { FeedProjection, PublicationHistory } from '../resources/feed-projection';
 import { bindBoard, extras, playable } from '../../pallet/works/catalog';
 import { campaign } from '../../pallet/works/course';
-import { relayLab } from '../../pallet/works/eclipse-relay';
 import { path, type PathCard } from '../../pallet/works/path';
 import { programFor, programPins, programSockets, restoreRoof } from '../../pallet/works/roof-program';
 import { record, resume } from '../../pallet/works/progress';
@@ -977,100 +972,9 @@ describe('Module grid', () => {
 		expect(resizeProgram(cached, defaultRoof, { width: 4, height: 3 })).toBe(14);
 	});
 
-	it('filters the returned value on the shared CPU and preserves a simultaneous caller’s address', () => {
-		const reply = { kind: 'reply', direction: 0 } as const;
-		const grid: Grid = [
-			{ kind: 'read', source: 'list', direction: 3, found: 2 }, null, null, null,
-			{ kind: 'in', direction: 3 }, null, { kind: 'filter', direction: 1, match: '', found: 0, miss: 1 }, reply,
-			{ kind: 'empty', direction: 0 }, reply, { kind: 'turn', direction: 1 }, null,
-			null, null, { kind: 'read', source: 'guide', direction: 1 }, null,
-		];
-		const sources = [
-			{ id: 'list', unitMs: 2, rows: [{ key: 'iris', value: '' }, { key: 'fern', value: 'see guide' }] },
-			{ id: 'guide', unitMs: 3, rows: [{ key: 'fern', value: 'shade' }] },
-		];
-		const tickets = [
-			{ client: 'a', key: 'iris', expected: '' }, { client: 'b', key: 'fern', expected: 'shade' },
-		];
-		const measure = (orders: typeof tickets, reads: number) =>
-			measureGrid(grid, 4, sources, orders, { source: 'guide', reads }, 17);
-		const burst = tickets.map(t => ({ ...t, at: 12 }));
-		const trial = measure(burst, 1);
-		expect(trial).toMatchObject({ correct: 2, reads: 1, passed: true });
-		const [first, second] = trial.receipts.map(r => r.trace);
-		expect(trial.receipts[0].path[1]).toEqual({ at: first.steps[2].end, found: true, match: '' });
-		expect(trial.receipts[1].path.map(r => r.found)).toEqual([true, false, true]);
-		expect(second.steps[2].end - second.steps[2].start).toBe(8);
-		expect(second.steps[0].start).toBe(first.steps[0].end);
-		expect(second.steps[0].arrive).toBe(first.steps[0].end);
-		expect(second.steps[1].arrive).toBeGreaterThanOrEqual(first.steps[1].call!.arrive);
-		expect(second.steps[1].call!.liftAt).toBeGreaterThanOrEqual(first.steps[1].end);
-		expect(trial.stops.at(-1)).toBe(trial.end);
-		expect(measure(burst, 0)).toEqual({ ...trial, passed: false });
-		expect(measure(tickets, 1).receipts[1].trace.steps[0].start).toBe(4);
-	});
 });
 
-describe('Named assemblies', () => {
-	it('round-trips repeated parts and optional holes without releasing a partially valid input', () => {
-		const catalog = new AssemblyCatalog({
-			book: [{ name: 'cover', kind: 'cover' }, { name: 'insert', kind: 'paper', optional: true }],
-			cover: [{ name: 'front', kind: 'paper' }, { name: 'back', kind: 'paper' }],
-			paper: { variants: ['ivory', 'white'] },
-		});
-		const sheet = { kind: 'paper', variant: 'ivory' };
-		const cover = { kind: 'cover', slots: { back: sheet, front: sheet } };
-		const book = { kind: 'book', slots: { cover } };
-		const split = catalog.disassemble('book', book);
-		expect(split).toStrictEqual({ ok: true, outputs: [
-			{ name: 'cover', kind: 'cover', optional: false, part: cover },
-			{ name: 'insert', kind: 'paper', optional: true, part: undefined },
-		] });
-		if (!split.ok) throw new Error(split.error.path);
-		const parts = Object.fromEntries(split.outputs.flatMap(o => o.part ? [[o.name, o.part] as const] : []));
-		expect(catalog.assemble('book', parts)).toStrictEqual({ ok: true, part: book });
-		expect(catalog.disassemble('book', { kind: 'book', slots: { cover, insert: cover } })).toStrictEqual({
-			ok: false, error: { path: 'book.insert', expected: 'paper', received: 'cover' },
-		});
-		const replacement = { kind: 'book', slots: { cover, insert: sheet } };
-		const order = { address: 'B1', kind: 'book', previous: book, payload: replacement };
-		const missing = replaceAssembly(catalog, order, 'book', new Set(['cover']));
-		expect(missing).toMatchObject({ stage: 'storage', writes: 0, writeWork: 0, revision: 1 });
-		expect(missing.rebuilt).toEqual(book);
-		const stored = replaceAssembly(catalog, order, 'book', new Set(['cover', 'insert']));
-		expect(stored).toMatchObject({ writes: 1, revision: 2 });
-		expect(stored.rebuilt).toEqual(replacement);
-	});
-});
 
-describe('Linked reads', () => {
-	it('charges only visited stores and preserves every match before projecting private keys away', () => {
-		const books = RowStore.keyed<{ id: number; title: string; author: number; section: string }>('id');
-		const authors = RowStore.keyed<{ id: number; name: string; section: string }>('id');
-		books.seed({ id: 1, title: 'Tides', author: 0, section: 'Nature' });
-		authors.seed({ id: 0, name: 'Ada', section: 'Nature' });
-		authors.seed({ id: 2, name: 'Lee', section: 'Nature' });
-		const fields = {
-			title: { root: ['title'], related: [] },
-			byline: { root: [], related: ['name'] },
-		} as const;
-		const orders = (['title', 'byline'] as const).map(part => ({
-			request: { parts: [part] }, lookup: { field: 'id' as const, value: 1 },
-			expected: { root: { title: 'Tides' }, related: { name: 'Ada' } },
-		}));
-		const link = { left: 'author', right: 'id', filter: true } as const;
-		const once = measureLinkedValues(books, authors, fields, orders, link);
-		expect(once).toMatchObject({ reads: 3, correct: 2, joinOps: 2, filterOps: 2 });
-		expect(once.receipts[1].rows).toEqual([{ root: {}, related: { name: 'Ada' } }]);
-		const every = measureLinkedValues(books, authors, fields, orders, { ...link, filter: false });
-		expect(every).toMatchObject({ reads: 4, correct: 2, joinOps: 4, filterOps: 0 });
-		const multiple = measureLinkedValues(books, authors, fields, orders, {
-			left: 'section', right: 'section', filter: true,
-		});
-		expect(multiple).toMatchObject({ correct: 1, joinOps: 3 });
-		expect(multiple.receipts[1].rows).toHaveLength(2);
-	});
-});
 
 describe('Client observations', () => {
 	it('agrees on inclusive deadlines after fractional service without rounding away real delays', () => {
@@ -1886,18 +1790,6 @@ describe('Applications on the shared engine', () => {
 		expect(cut.filmPickup(address)?.deliveredAt).toBeUndefined();
 	});
 
-	it('keeps a pinned manual upload separate from scheduled offers on replay', () => {
-		const samples = new LaunchTrace();
-		const manual: CitySample = { id: 9, operation: 'upload', time: 1, ms: 47, manual: true,
-			quality: 'On time', ok: true, detail: '', steps: [], units: [], upload: { intent: 9, order: 3, started: 1000, store: 'object' } };
-		samples.watch(manual);
-		samples.clear();
-		samples.add({ ...manual, manual: false, offerOrdinal: 9 });
-		samples.add({ ...manual, upload: { ...manual.upload!, started: 1100 } });
-		expect(samples.watched?.current).toBeUndefined();
-		samples.add(manual);
-		expect(samples.watched?.current).toBe(manual);
-	});
 
 	it('opens a screening wave from real receipts and spreads its creators across reachable roofs', () => {
 		const layout = referenceCity();
@@ -2682,7 +2574,7 @@ describe('Applications on the shared engine', () => {
 	it('advances the shared clock and keeps payloads off dedicated controllers on every registered floor', () => {
 		const advance = vi.spyOn(Engine.prototype, 'advanceTo');
 		try {
-			for (const group of [campaign, lessons, workshopBoards, playable, relayLab, [...extras.values()]]) {
+			for (const group of [campaign, lessons, workshopBoards, playable, [...extras.values()]]) {
 				for (const shift of group) {
 					advance.mockClear();
 					const result = shift.measure(shift.card.start, 37);

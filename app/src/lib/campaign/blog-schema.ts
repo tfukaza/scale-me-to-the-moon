@@ -12,7 +12,7 @@ export { blogProfiles } from './blog-workloads';
 export const blogLayouts = ['PostgreSQL tables', 'MongoDB references', 'MongoDB embedded author', 'Copy author name'] as const;
 export const blogIndexOptions = ['No author index', 'Index newest posts by author'] as const;
 export const blogCopyOptions = ['Update copies in background', 'Wait for copies'] as const;
-export const blogDeadline = 200;
+const blogDeadline = 200;
 export const blogDuration = 4;
 export const blogInterval = 50;
 
@@ -366,7 +366,7 @@ class BlogSchemaTrial {
 	}
 }
 
-export function blogSimulation(design: BlogDesign, workload: BlogWorkProfile): PlayableModel {
+function blogSimulation(design: BlogDesign, workload: BlogWorkProfile): PlayableModel {
 	return new BlogSchemaTrial(design, workload);
 }
 

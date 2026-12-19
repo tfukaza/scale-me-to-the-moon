@@ -9,22 +9,22 @@ import { WorkLanes } from '../game/resources/lanes';
 import { messageHopMs, type Packet } from '../game/traffic';
 import { linkIndexDef, linkQuery, keepNewest, otherGroup, partitions, preset, type LinkLayout, type LinkRecord } from './link-index';
 import { countMetric, timingMetrics, type Scorecard } from './scorecard';
-export { preset, type LinkLayout, type StorageFamily } from './link-index';
+export { preset } from './link-index';
 
 // Request costs are discrete storage work units. The scheduler gives each connected shard its own queue.
 import { exchangeWaves, intakeSeconds, waveSeconds, linkTargets, creatorName, record, openingCatalog } from './link-profile';
-export { exchangeWaves, exchangeWinKey, waveSeconds, openingCatalog } from './link-profile';
+export { exchangeWaves, openingCatalog } from './link-profile';
 const second = 1000;
 /** The store's disk does one round of work every ten milliseconds, and the wave's requests arrive on those rounds. */
 const quantum = 10;
 const rounds = second / quantum;
-export type Operation = 'Redirect' | 'Creator page' | 'Publish';
+type Operation = 'Redirect' | 'Creator page' | 'Publish';
 const operations = ['Redirect', 'Creator page', 'Publish'] as const;
-export interface Trace {
+interface Trace {
 	operation: Operation; input: string; rows: number; partitions: number[]; result: string[];
 	latency: number; fresh: boolean; storageWrites?: number;
 }
-export interface ExchangeDemand {
+interface ExchangeDemand {
 	readonly bursts: readonly number[];
 	readonly extraWrites?: number;
 	readonly burstDurationMs?: number;
@@ -430,6 +430,6 @@ export class LinkExchange {
 	}
 }
 
-export function layoutCost(layout: LinkLayout) {
+function layoutCost(layout: LinkLayout) {
 	return 12 + (layout.secondary ? 3 : 0) + (layout.capacity === 'Expanded' ? 8 : 0);
 }

@@ -3,7 +3,7 @@ import { sampleService } from './service';
 import type { NetworkTally } from './sandbox-network';
 import { newWaveMeter, totals, waveSeconds, type ObservedUptime, type Save, type Totals } from './sandbox-state';
 
-export const waves = [
+const waves = [
 	{ name: 'The viral blog', detail: 'A front-page feature concentrates reads on the same post.' },
 	{ name: 'Catalog launch', detail: 'A product launch spreads reads across the catalog.' },
 	{ name: 'Premiere night', detail: 'Eight festival uploads arrive together at 00:10.' },
@@ -22,7 +22,7 @@ function sampleUptime(sample: ObservedUptime, offered: number, replied: number) 
 	sample.demandSeconds++;
 	if (replied) sample.replySeconds++;
 }
-export function featureAt(wave: number, seed: number) {
+function featureAt(wave: number, seed: number) {
 	const cycle = Math.floor(wave / waves.length);
 	// Rotate and reverse later tours. Every six-wave tour still visits every customer.
 	const offset = cycle ? (Math.imul(cycle, 2654435761) ^ seed) >>> 0 : 0;

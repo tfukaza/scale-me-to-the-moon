@@ -5,13 +5,10 @@ import type { Packet } from '../traffic';
 import { missedDeadline } from './deadline';
 import { Ownership, type Strategy } from './ownership';
 export type MigrationAction = 'copy' | 'fast' | 'catch' | 'verify' | 'switch';
-export type LiveCommand =
+type LiveCommand =
 	{ type: MigrationAction } | { type: 'build'; id: string; x: number; y: number } | { type: 'wire'; id: string };
-export interface Entry {
-	at: number;
-	command: LiveCommand;
-}
-export interface MigrationInput {
+
+interface MigrationInput {
 	readonly linkLoss?: readonly import('../engine/link-loss').LinkLoss[];
 	keys: readonly string[];
 	sources: string[];

@@ -10,7 +10,7 @@ import { work, type PartHost, type Work, type WorkSource } from './component';
  */
 export const holding: BrokerRules = { capacity: Infinity, policy: fifo, ack: 'commit', deliveries: 1 };
 
-export interface CrewRules {
+interface CrewRules {
 	/**
 	 * How long a slot is busy with one piece of work, from taking it to handing it back: a part that does `n`
 	 * pieces a second gives 1000 / n. The crossing to the part is part of that time.

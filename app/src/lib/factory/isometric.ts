@@ -122,7 +122,7 @@ function exitPoint(node: CableNode, port: RimPort, extra = cableClearance) {
 const singleJack = (node: CableNode) => footprintRadius(node.kind, node.art) < machineRadius;
 const opposite = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' } as const;
 
-export function cablePorts(links: Board['links'], nodes: ReadonlyMap<string, CableNode>, deck?: ReturnType<typeof deckBounds>) {
+function cablePorts(links: Board['links'], nodes: ReadonlyMap<string, CableNode>, deck?: ReturnType<typeof deckBounds>) {
 	type End = { key: string; along: number; requested?: RimPort };
 	const groups = new Map<string, { node: CableNode; radius: number; faces: Map<RimPort['side'], End[]> }>();
 	const footprints = Array.from(nodes.values(), node => ({ node, box: footprintOf(node) }));

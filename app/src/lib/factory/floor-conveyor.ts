@@ -51,7 +51,7 @@ export async function conveyorPainter(conveyor: HTMLImageElement, treatment: str
 
 // Distance below the upper lip follows the two projected runs through
 // their corner. Each roller cell uses the slope of its own side.
-export function shadeLowerRail(pixels: Uint8ClampedArray, width: number) {
+function shadeLowerRail(pixels: Uint8ClampedArray, width: number) {
 	const gateY = rim.height * 2;
 	const size = rim.gate.size;
 	const slope = 14 / 24;

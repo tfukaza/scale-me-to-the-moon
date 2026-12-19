@@ -616,7 +616,7 @@
 				</div>
 			{/if}
 			<div class="menu-group" role="group" aria-label="Navigation">
-				<a class="secondary" href={tierDesk(scenario?.difficulty ?? factoryDock?.workshop?.tier ?? factoryDock?.tier ?? 'New Grad')}><PixelIcon name="Boxes" size={15} /> Scenarios</a>
+				<a class="secondary" href={tierDesk(scenario?.difficulty ?? factoryDock?.workshop?.tier ?? factoryDock?.tier ?? 'New Grad')}><PixelIcon name="Scenarios" size={15} /> Scenarios</a>
 			</div>
 			<div class="menu-group options" role="group" aria-label="Game options">
 				<h3>Options</h3>

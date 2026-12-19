@@ -10,15 +10,15 @@ import { demandAt, duration } from './scaling';
 import { machines } from './topology';
 
 export const hostSlots = [0, 1, 2] as const;
-export type HostSlot = (typeof hostSlots)[number];
-export type HostKind = 'on-prem' | 'cloud';
-export type Pool = 'general' | 'render';
-export type Taint = 'NoSchedule' | 'NoExecute';
+type HostSlot = (typeof hostSlots)[number];
+type HostKind = 'on-prem' | 'cloud';
+type Pool = 'general' | 'render';
+type Taint = 'NoSchedule' | 'NoExecute';
 export type Workload = 'web' | 'render';
 export type PodPhase = 'pending' | 'starting' | 'ready' | 'draining' | 'failed';
-export const workloads = ['web', 'render'] as const;
-export const hostCapacity = { cpu: 4, memory: 8 };
-export const clusterBudget = 30;
+const workloads = ['web', 'render'] as const;
+const hostCapacity = { cpu: 4, memory: 8 };
+const clusterBudget = 30;
 const purchase = 18;
 const cloudTenthsPerSecond = 4;
 const boot = { 'on-prem': 8, cloud: 3 } satisfies Record<HostKind, number>;
@@ -46,8 +46,8 @@ type RenderSlot = WorkerSlot<RenderJob, RenderQueue>;
 type ClusterEvent = { readonly kind: 'jobs-due' | 'handout' };
 const jobsDue: ClusterEvent = { kind: 'jobs-due' }, handout: ClusterEvent = { kind: 'handout' };
 const batch = { 12: 36, 42: 18 } as Readonly<Partial<Record<number, number>>>;
-export const totalRenderJobs = 54;
-export const workloadSpec = {
+const totalRenderJobs = 54;
+const workloadSpec = {
 	web: { name: 'Web', cpu: 1, memory: 2, maximum: 4 },
 	render: { name: 'Render', cpu: 1, memory: 4, maximum: 3 },
 } as const;

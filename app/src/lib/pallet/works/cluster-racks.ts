@@ -12,7 +12,7 @@ type Pen = CanvasRenderingContext2D;
 type Host = NonNullable<Fitted['host']>;
 type Placement = Host['placements'][number];
 type Pod = Placement['pods'][number];
-export interface DeckSlot extends Point {
+interface DeckSlot extends Point {
 	readonly slot: number;
 	readonly col: number;
 	readonly row: number;

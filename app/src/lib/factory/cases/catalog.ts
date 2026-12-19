@@ -311,19 +311,3 @@ export const cases: CaseBrief[] = [
 		dials: [...edgeControls, ...storageControls],
 	},
 ];
-export type Design = Record<string, number>;
-export function designFor(brief: CaseBrief, saved: Design = {}): Design {
-	return Object.fromEntries(
-		brief.dials.map((d) => {
-			const n = saved?.[d.key],
-				min = d.min ?? 0;
-			return [
-				d.key,
-				Number.isInteger(n) && n >= min && n <= d.max && n % d.step === 0 ? n : d.initial,
-			];
-		}),
-	);
-}
-export function lease(brief: CaseBrief, design: Design) {
-	return brief.dials.reduce((sum, d) => sum + (d.price * design[d.key]) / d.step, 0);
-}

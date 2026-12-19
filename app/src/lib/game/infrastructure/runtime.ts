@@ -10,7 +10,7 @@ import { admit, ServiceDirectory, stepTime, type RecordWork, type RefusalProbe, 
 import { unitsOf } from './capacity';
 import type { Demand, Infrastructure, Requests } from './plan';
 
-export type InfrastructureEvent =
+type InfrastructureEvent =
 	| { kind: 'request'; wave: Requests }
 	| { kind: 'record'; record: NonNullable<Demand['records']>[number] }
 	| { kind: 'finish'; id: number; job: MediaJob; attempt: number }
@@ -19,7 +19,7 @@ export type InfrastructureEvent =
 
 const round = (n: number) => Math.round(n * 100) / 100;
 /** Mounted by a scenario on its own Engine. The parent owns the clock and traffic meters. */
-export type InfrastructurePort = Pick<Engine<InfrastructureEvent>, 'traffic' | 'now' | 'allocateId' | 'schedule'> &
+type InfrastructurePort = Pick<Engine<InfrastructureEvent>, 'traffic' | 'now' | 'allocateId' | 'schedule'> &
 	Partial<Pick<Engine<InfrastructureEvent>, 'linkLoss'>>;
 type BlockedPath = 'public' | 'private';
 interface SharedRead {
@@ -33,7 +33,7 @@ interface SharedRead {
  * the event that actually ended service, independently of configuration. */
 export type VisitMiss = 'skipped' | 'interrupted' | 'deadline' | 'offline' | 'empty';
 export type CopyFailure = 'unavailable' | 'refused' | 'interrupted' | 'offline' | 'deadline';
-export class InfrastructureRuntime {
+class InfrastructureRuntime {
 	readonly network: RegionalNetwork;
 	readonly controller: ClusterController;
 	private readonly services: ServiceDirectory;

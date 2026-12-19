@@ -6,7 +6,7 @@ export interface Slot {
 	id: string; label: string; options: readonly (readonly [string, string])[];
 	unlock?: number;
 }
-export type Timing = 'read' | 'commit' | 'perKey' | 'single';
+
 export type Operand = `row.${string}` | `request.${string}` | 'clock' | number | boolean | { literal: Value };
 export interface Condition {
 	left: Operand; op: '=' | '>' | '<' | '<='; right: Operand;
@@ -77,12 +77,7 @@ export function defaults(def: DatabaseScenario): Settings {
 export function field(ref: string, settings: Settings) {
 	return ref.startsWith('$') ? settings[ref.slice(1)] : ref;
 }
-export function expression(ref: Operand, settings: Settings) {
-	if (typeof ref === 'object') return JSON.stringify(ref.literal);
-	if (typeof ref !== 'string' || ref === 'clock') return String(ref);
-	const [source, name] = ref.split('.');
-	return source + '.' + field(name, settings);
-}
+
 export function operand(ref: Operand, row: Row | undefined, input: Row, now: number, settings: Settings) {
 	if (typeof ref === 'object') return ref.literal;
 	if (typeof ref !== 'string') return ref;

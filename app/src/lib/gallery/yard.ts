@@ -235,7 +235,7 @@ export const yard: Entry[] = [
 		description:
 			'The same steel tile supports equipment bays and cable aisles. Each exposed tile edge has a finished wall.',
 		source: 'app/src/lib/factory/deck-sprites.ts',
-		play: { href: '/workshops/eclipse-relay', label: 'Eclipse relay' },
+		play: undefined,
 		art: [deckTileSheet],
 		width: 48,
 		height: 42,
@@ -253,7 +253,7 @@ export const yard: Entry[] = [
 		description: 'An open steel channel carries a through-cable under a machine foundation. The same cable emerges on the far side.',
 		source: 'tools/art/lunar/jacks.js',
 		art: [cableUnderpassArt, cableSheet, deckTileSheet],
-		play: { href: '/workshops/launch-grid?size=100&hybrid=1', label: 'Everything app' },
+		play: undefined,
 		width: 96, height: 76, frames: 1,
 		variants: ['Fiber · right wall', 'Fiber · bottom wall', 'Fabric · right wall', 'Fabric · bottom wall'],
 		draw(c, images, _frame, variant = 0) {

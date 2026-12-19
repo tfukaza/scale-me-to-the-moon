@@ -1,32 +1,21 @@
-import { platformGoals,platformReference } from './platform-design';
-import { aiGoals, aiById, reference } from './ai-design';
-import { dataDesigns, designFor } from './data-designs';
+import { dataDesigns } from './data-designs';
 import { recipes } from './catalog';
-import { chapters, type Chapter } from './chapters';
 import {
-	attach,
-	install,
-	makeInstallation,
 	ranks,
 	queueSettings,
 	setting,
-	type Tool,
-	type Installation,
-	type Installed,
+	type Tool
 } from './equipment';
 import { accessRuleLabels } from '../factory/access-scenarios';
 import { databaseScenarios } from '../factory/field-db/scenarios';
-import type { Dial, Settings, Tier } from './runtime';
+import type { Dial, Tier } from './runtime';
 import type { Experiment } from './experiment';
 import { defaultPoolWaitMs } from '../factory/connection-pool';
-import { videoStarter } from './video-designs';
-import { renderStarter } from './render-designs';
-import { fiberMount, type CacheWrites } from '../factory/topology';
+import { type CacheWrites } from '../factory/topology';
 
-import {recipeById,policyKey,recipeControl} from './recipe-control';export {recipeById,policyKey,recipeControl};
+import {recipeById,policyKey,recipeControl} from './recipe-control';export {recipeControl};
 /** PgBouncer's query_wait_timeout: its real 120 s default first, then the short limits apps often set. */
-export const poolWaitTimes = [120000, 350, defaultPoolWaitMs] as const;
-export const evictionEntries = (level: number) => level + 1;
+const poolWaitTimes = [120000, 350, defaultPoolWaitMs] as const;
 const domainTools: Partial<Record<Extract<Experiment['model'], string>, Tool>> = {
 	guestbook: 'app',
 	publishing: 'db',
@@ -57,7 +46,7 @@ const domainTools: Partial<Record<Extract<Experiment['model'], string>, Tool>> =
 	staticAssets: 'cdn',
 	loadBalancer: 'gateway',
 };
-export function owner(recipe: Experiment): Tool {
+function owner(recipe: Experiment): Tool {
 	if (recipe.receiver) return recipe.receiver;
 	return typeof recipe.model === 'string' ? (domainTools[recipe.model] ?? 'app') : 'app';
 }
@@ -180,284 +169,3 @@ add('log', setting('storage', 'History retention', ['8 seconds', '20 seconds']))
 for (const design of dataDesigns)
 	for (const tool of Object.keys(design.controls) as Tool[])
 		for (const dial of design.controls[tool] ?? []) add(tool, dial);
-export const policiesFor = (tool: Tool, tier: Tier = 'Staff') =>
-	[...(controls.get(tool)?.values() ?? [])].filter(
-		(d) => ranks.indexOf(firstRank.get(tool + '.' + d.key)!) <= ranks.indexOf(tier),
-	);
-
-export function receiverSettings(recipe: Experiment, receiver: Installed): Settings {
-	const settings = { ...recipe.configuration };
-	for (const dial of recipe.dials) settings[dial.key] = receiver.settings[policyKey(recipe, dial)] ?? dial.choices[0];
-	if (recipe.model === 'access' || recipe.model === 'field') {
-		const dials = policiesFor(receiver.tool);
-		for (const dial of dials)
-			if (!dial.key.includes('/')) settings[dial.key] = receiver.settings[dial.key] ?? dial.choices[0];
-	}
-	return settings;
-}
-type Layout = readonly (readonly Tool[])[];
-const layouts: Record<string, Layout> = {
- ...Object.fromEntries(aiGoals.map(g=>[g.chapter,g.design.layout])),
-	byline: [['fiber', 'gateway', 'app', 'db']],
-	'blog-data': [['fiber', 'gateway', 'app', 'db']],
-	'public-market': [['fiber', 'gateway', 'app', 'db']],
-	// Fans start on the origin. The player adds Cloudflare in the first goal.
-	'edge-cdn': [['fiber', 'app']],
-	'upload-intake': [['fiber', 'app', 'queue', 'worker'], ['app', 'worker']],
-	'worker-recovery': [['fiber', 'app', 'queue', 'worker', 'db']],
-	'request-path': [['fiber', 'app']],
-	// One RabbitMQ feeds three render nodes, which store finished frames in S3. The player splits the lanes.
-	'render-farm': [['fiber', 'app', 'queue', 'render']],
-	'auction-practice': [['fiber', 'gateway', 'app', 'db']],
-	'auction-night': [['fiber', 'gateway', 'app', 'db']],
-	'app-outages': [['fiber', 'gateway', 'app', 'db']],
-	relay: [['fiber', 'gateway', 'app', 'db']],
-	archive: [['fiber', 'gateway', 'app', 'db']],
-	'link-exchange': [['fiber', 'app', 'dynamo']],
-	clickstream: [['fiber', 'app', 'queue', 'worker', 'report']],
-	guestbook: [['fiber', 'app', 'db']],
-	catalog: [['fiber', 'app', 'db']],
-	blog: [['fiber', 'app', 'db']],
-	launch: [['fiber', 'gateway', 'app', 'db']],
-	'midnight-drop': [['fiber', 'gateway', 'app', 'db']],
-	'on-call': [['fiber', 'gateway', 'app', 'pool', 'db']],
-	premiere: [['fiber', 'queue', 'encode']],
-	fulfillment: [['fiber', 'app', 'queue', 'worker']],
-	dispatch: [['fiber', 'queue', 'worker']],
-	receipts: [['fiber', 'app', 'queue', 'worker', 'db']],
-	night: [['fiber', 'gateway', 'app', 'db']],
-	seats: [['fiber', 'app', 'mysql']],
-	chat: [
-		['fiber', 'app', 'db'],
-		['app', 'log'],
-	],
-	indexes: [['fiber', 'app', 'log', 'index']],
-	availability: [['fiber', 'gateway', 'app', 'db']],
-	// A capstone starts from a near-blank floor: the player designs the rest.
-	'video-site': [['fiber', 'app']],
-};
-/**
- * Lumen starts with a working cache and pool. Direct entry to the morning rush
- * uses the smaller app pair and larger database from the midnight experiment.
- */
-function midnightDropStarter(board: Installation, first: ReadonlyMap<Tool, Installed>, workload: string) {
-	const gateway = first.get('gateway')!, app = first.get('app')!, db = first.get('db')!;
-	const second = install(board, 'app', 480, 370);
-	attach(board, gateway, second);
-	for (const node of [app, second]) node.level = 2;
-	db.level = 2;
-	db.settings.maxConnections = '30';
-	const redis = install(board, 'cache', 296, 530);
-	for (const node of [app, second]) {
-		attach(board, node, redis);
-		if (workload === 'doorbusters') node.level = 1;
-	}
-	if (workload === 'wide-surge') db.level = 1;
-	const pool = install(board, 'pool', 664, 370);
-	pool.settings.connections = '10';
-	board.links = board.links.filter(([from, to]) => !(from === app.id && to === db.id));
-	for (const node of [app, second]) attach(board, node, pool);
-	attach(board, pool, db);
-}
-/**
- * Pulse Fitness runs Node.js behind NGINX, sharing PostgreSQL 2× through PgBouncer. The Saturday sale adds two apps for the bigger crowd.
- */
-function onCallStarter(board: Installation, first: ReadonlyMap<Tool, Installed>, workload: string) {
-	const gateway = first.get('gateway')!, pool = first.get('pool')!, db = first.get('db')!;
-	const apps = workload === 'oncall-sale' ? [[480, 370], [296, 370]] : [];
-	for (const [x, y] of apps) {
-		const app = install(board, 'app', x, y);
-		attach(board, gateway, app);
-		attach(board, app, pool);
-	}
-	pool.settings.connections = '10';
-	db.level = 2;
-}
-/** Prepared installations remain available to lessons and isolated experiments. */
-export function constructionStart(chapter: Chapter, id: string) {
-	const board = starterInstallation(chapter, id);
-	if (!buildFromScratch(chapter) || chapter.id === 'growing-pains') return board;
-	board.nodes = board.nodes.filter((n) => n.tool === 'fiber');
-	board.links = [];
-	return board;
-}
-export function buildFromScratch(chapter: Chapter) {
-	return (
-		chapter.tier === 'Junior' &&
-		chapters.some((c) => c.id === chapter.id && c.type === 'Campaign' && !c.hidden)
-	);
-}
-export function starterInstallation(chapter: Chapter, workload: string): Installation {
-	const design = designFor.get(workload);
-	if (design) return design.starter(workload);
-	const board = makeInstallation();
-	const recipe = recipeById.get(workload);
-	const endpoint = recipe ? owner(recipe) : 'app';
-	const layout =
-		(workload === 'edge-ticket' || workload === 'edge-cdn' ? [['fiber', 'cdn', 'app']] as Tool[][] : undefined) ??
-		layouts[workload === 'dead-letters' ? 'worker-recovery' : chapter.id] ??
-		(['db', 'replica', 'app', 'gateway', 'router'].includes(endpoint)
-			? [['fiber', 'gateway', 'app', 'db']]
-			: [['fiber', 'app', endpoint]]);
-	const first = new Map<Tool, Installed>();
-	for (const chain of layout) {
-		let previous: Installed | undefined;
-		for (const tool of chain) {
-			let node = first.get(tool);
-			if (!node) {
-				const i = first.size;
-				node = install(
-					board,
-					tool,
-					// The Earth tether hooks over the deck's west edge, so the fiber sits on that edge.
-					tool === 'fiber' ? fiberMount.x : 112 + Math.min(i, 3) * 184,
-					i > 3 ? 370 : 210,
-					tool === 'fiber' ? 'clients' : undefined,
-				);
-				first.set(tool, node);
-			}
-			if (previous && previous !== node) attach(board, previous, node);
-			previous = node;
-		}
-	}
-	if (chapter.id === 'edge-cdn' && workload !== 'edge-opening') {
-		first.get('cdn')!.settings[recipeControl(workload, 'assets')] = 'CDN';
-		if (workload === 'edge-cdn') first.get('app')!.settings[recipeControl(workload, 'publish')] = 'Overwrite and purge';
-	}
-	if (chapter.id === 'night' && workload !== 'api-gateway') {
-		const gateway = first.get('gateway')!;
-		const search = install(board, 'app', 300, 420);
-		search.settings.endpoint = '/api/search';
-		attach(board, gateway, search);
-		gateway.settings[recipeControl('api-gateway', 'route')] = 'Match endpoint';
-		if (workload === 'ingress-rate-limit') {
-			Object.assign(first.get('app')!.settings, { read: 'Report worker for this resource', write: 'Listing owner' });
-		}
-	}
-	if (workload === 'cache-eviction') attach(board, first.get('app')!, install(board, 'cache', 300, 370));
-	if (chapter.id === 'fulfillment') {
-		const broker = first.get('queue')!;
-		if (workload === 'keyed-order') {
-			broker.label = 'Grouped FIFO';
-			broker.art = 'log';
-		}
-		attach(board, broker, install(board, 'worker', 664, 370));
-	}
-	if (chapter.id === 'dispatch' || workload === 'idempotent-writes') {
-		const worker = install(board, 'worker', 460, 365);
-		attach(board, first.get('queue')!, worker);
-		if (chapter.id === 'receipts') attach(board, worker, first.get('db')!);
-	}
-	if (chapter.id === 'chat') attach(board, first.get('log')!, install(board, 'worker', 640, 365));
-	if (chapter.id === 'render-farm') {
-		// A column of three render nodes beside the queue, each storing its frames in S3 at the far edge.
-		const queue = first.get('queue')!, top = first.get('render')!;
-		const store = install(board, 'object', top.x + 184, 370);
-		attach(board, top, store);
-		for (const y of [370, 530]) {
-			const node = install(board, 'render', top.x, y);
-			attach(board, queue, node);
-			attach(board, node, store);
-		}
-	}
-	if (chapter.id === 'catalog' || chapter.id === 'blog') first.get('app')!.level = 2;
-	// The flash sale starts from the launch answer: PostgreSQL at 2×.
-	if (workload === 'connection-pool') first.get('db')!.level = 2;
-	if (chapter.id === 'availability') first.get('db')!.level = 2;
-	if (chapter.id === 'midnight-drop') midnightDropStarter(board, first, workload);
-	if (chapter.id === 'on-call') onCallStarter(board, first, workload);
-	if (chapter.id === 'blog-data' || chapter.id === 'byline') {
-		const index = recipeControl('blog-schema-design', 'index');
-		first.get('db')!.settings[index] = workload === 'blog-schema-design' || chapter.id === 'byline' ? 'No author index' : 'Index newest posts by author';
-		first.get('db')!.settings[recipeControl('blog-schema-design', 'layout')] =
-			workload === 'blog-author-rename' ? 'Copy author name' : 'PostgreSQL tables';
-	}
-	if (chapter.id === 'request-path') {
-		const fiber = first.get('fiber')!, app = first.get('app')!;
-		fiber.settings[recipeControl('send-buffer', 'buffer')] = workload === 'packet-budget' ? '16' : '4';
-		app.settings[recipeControl('server-queue', 'depth')] = '16';
-		if (workload !== 'network-bandwidth') {
-			fiber.settings[recipeControl('network-bandwidth', 'bandwidth')] = '128';
-			app.settings[recipeControl('cpu-contention', 'threads')] = '16';
-		}
-	}
-	if (workload === 'survivor-capacity') {
-		const primary = first.get('db')!;
-		// The load test in the goal's opening already sized PostgreSQL for the sale.
-		primary.level = 2;
-		const spare = install(board, 'app', 480, 370);
-		attach(board, first.get('gateway')!, spare);
-		attach(board, spare, primary);
-	}
-	if (chapter.id === 'upload-intake') {
-		if(workload!=='buffer-admission') first.get('app')!.settings[recipeControl('buffer-admission','mode')]='Buffered';
-		first.get('queue')!.settings.capacity = '6';
-		first.get('worker')!.level = 2;
-	}
-	if (chapter.id === 'public-market') {
-		attach(board, first.get('fiber')!, first.get('app')!);
-		if (workload === 'market-day-policy') first.get('app')!.settings.marketRoutes = 'Catalog and listings';
-	}
-	if (workload === 'auction-night-queue' || workload === 'auction-night-closing') first.get('db')!.settings.check = 'Database commit';
-	if (workload === 'auction-night-closing') first.get('app')!.settings.queue = 'Per auction';
-	if (workload === 'dead-letters') {
-		first.get('queue')!.settings.ack = 'After commit';
-		first.get('db')!.settings.dedup = 'Reuse receipt';
-	}
-	if (chapter.id === 'worker-recovery' || workload === 'dead-letters') {
-		first.get('queue')!.settings.deliveries = '3';
-		first.get('worker')!.level = 2;
-	}
-	// A capstone act starts from the reference answers to the acts before it.
-	const ai = aiById.get(workload);
-	if (ai?.design.kind === 'search') {
-		first.get('cache')!.settings.ttl = '1';
-		first.get('app')!.settings.cacheOrder = 'On cache miss';
-	}
-	if (ai?.design.kind === 'platform') {
- first.get('app')!.settings.workflow='One at a time';
- const stage=platformGoals.findIndex(g=>g.id===workload);
- if(stage>0)platformReference(board,stage-1);
- } else if (ai?.stress) reference(board, aiById.get(ai.chapter + '-launch')!);
-	if (chapter.id === 'video-site') videoStarter(board, chapter.workloads.indexOf(workload));
-	if (chapter.id === 'render-farm') renderStarter(board, chapter.workloads.indexOf(workload));
-	return board;
-}
-
-export class InstalledGraph {
-	private readonly outputs = new Map<string, Installed[]>();
-	constructor(readonly board: Installation) {
-		const nodes = new Map(board.nodes.map((n) => [n.id, n]));
-		for (const [from, to] of board.links) {
-			const target = nodes.get(to);
-			if (!target) continue;
-			const list = this.outputs.get(from) ?? [];
-			list.push(target);
-			this.outputs.set(from, list);
-		}
-	}
-	outputsOf(node: Installed): readonly Installed[] {
-		return this.outputs.get(node.id) ?? [];
-	}
-	downstream(node: Installed, tool: Tool) {
-		return this.outputs.get(node.id)?.find((n) => n.tool === tool);
-	}
-	receiver(tool: Tool) {
-		return this.reachable().find((node) => node.tool === tool);
-	}
-	reachable() {
-		const pending = this.board.nodes.filter((n) => n.tool === 'fiber');
-		const seen = new Set(pending.map((n) => n.id));
-		for (let i = 0; i < pending.length; i++) {
-			const n = pending[i];
-
-			for (const target of this.outputs.get(n.id) ?? []) {
-				if (!seen.has(target.id)) {
-					pending.push(target);
-					seen.add(target.id);
-				}
-			}
-		}
-		return pending;
-	}
-}

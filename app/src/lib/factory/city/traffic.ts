@@ -15,7 +15,6 @@ import {
 	recordTransit,
 	type Transit,
 	type Network,
-	type Cable,
 	type Crossing,
 	type Unit,
 	type Role,
@@ -67,7 +66,7 @@ const unloadCarMs = 4;
 const batchKeyProbeMs = 3;
 const extraAuthorProbeMs = 8;
 
-export interface CityHost extends EventScheduler<CityEvent> {
+interface CityHost extends EventScheduler<CityEvent> {
 	readonly now: number;
 	readonly traffic: Traffic;
 	allocateId(): number;

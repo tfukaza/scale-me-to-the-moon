@@ -18,15 +18,6 @@ export function boundKey(binding: RowBinding, ticket: Row, previous?: Row): Valu
 	return source && Object.hasOwn(source, binding.key) ? source[binding.key] : undefined;
 }
 
-export function lookupOne(store: RowStore<Row>, field: string, value: Value) {
-	const plan = store.read({ field, value, order: [], limit: 2 });
-	return {
-		row: plan.found.length === 1 ? plan.found[0] : undefined,
-		matches: plan.found.length,
-		examined: plan.rows,
-	};
-}
-
 /** A single set predicate. An unindexed column is scanned once, even
  * when there are multiple search values. Results have no key-list order. */
 export function lookupSet(store: RowStore<Row>, field: string, keys: readonly Value[]) {

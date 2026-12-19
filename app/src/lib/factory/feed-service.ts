@@ -36,7 +36,7 @@ interface Query { readonly id: number; readonly source: FeedSource }
 const cacheMs = 2;
 const probeMs = hop * 2 + cacheMs;
 const readerSources: readonly FeedSource[] = ['list', 'direct'];
-export interface ReaderWork {
+interface ReaderWork {
 	/** The original visit, including when a branch has its own SQL packet. */
 	readonly packet: Packet;
 	readonly sent: number;
@@ -61,7 +61,7 @@ export interface FeedLoad {
 	burst: number;
 	refreshAfter?: number;
 }
-export interface ReaderExperience {
+interface ReaderExperience {
 	readonly clientId: string;
 	readonly current: boolean;
 	readonly elapsed: number;
@@ -102,7 +102,7 @@ interface Routes {
 	worker?: string;
 	cache?: { id: string; ttl: number; invalidate: boolean };
 }
-export interface FeedTiming { duration: number; first: number; spacing: number; visitsAfter: number; deadline: number; pageSize: number }
+interface FeedTiming { duration: number; first: number; spacing: number; visitsAfter: number; deadline: number; pageSize: number }
 
 /** Bounded episode. A list insert costs 10 ms and maintaining the owner index
  * another 10 ms. One 10 ms query unit examines up to one page of rows. */

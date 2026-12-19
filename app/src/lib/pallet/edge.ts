@@ -6,7 +6,6 @@ import type { Item, Tray } from './yard';
 import model from './edge.json';
 
 export const edgeArt = '/machines/pallet-edge.png';
-type Point = [number, number];
 const datum = -16;
 export interface EdgeRelease {
 	readonly slot: number;
@@ -15,39 +14,9 @@ export interface EdgeRelease {
 
 // Each mounting location comes from its own projection in the foundry.
 // Landing and chamber return the loaded carton's bottom, not the tray lip.
-export function edgeLanding(x: number, y: number): Point {
-	const [u, v] = model.records[12];
-	return [x + u, y + datum + v + 7];
-}
-export function edgeChamber(x: number, y: number): Point {
-	const [u, v] = model.output;
-	return [x + u, y + datum + v + 7];
-}
-export function edgePocket(x: number, y: number, index: number): Point {
-	const [u, v] = model.slots[Math.min(index, model.slots.length - 1)];
-	return [x + u, y + datum + v + 7];
-}
-export function edgeBuffer(x: number, y: number): Point {
-	const [u, v] = model.inlet;
-	return [x + u, y + datum + v + 5];
-}
 type Pen = CanvasRenderingContext2D;
 // Carrier and carton follow a single baked pivot path. The network hop
 // between the two local strokes has no pallet on screen.
-export function swing(
-	c: Pen,
-	art: HTMLImageElement,
-	x: number,
-	y: number,
-	cache: boolean,
-	progress: number,
-): Point {
-	const step = (cache ? 0 : 21) + Math.round(20 * progress);
-	const [dx, dy] = model.path[step];
-	stamp(c, art, x, y, model.shoe[step]);
-	return [x + dx, y + datum + dy + 7];
-}
-
 // An invalidation takes the original, with no customer pallet. The shoe
 // collects it under the same claw and swings it into the disposal jaws.
 const onShoe = 0.36;

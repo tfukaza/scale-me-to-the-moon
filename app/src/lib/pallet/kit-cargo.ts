@@ -35,7 +35,7 @@ export function prepareKitCargo(image: HTMLImageElement) {
 	prepared.set(image, sheets);
 }
 
-export function kitFrame(part: number, _key = 0, version = 1) {
+function kitFrame(part: number, _key = 0, version = 1) {
 	return frames[2 * part + Number(version >= 2)];
 }
 

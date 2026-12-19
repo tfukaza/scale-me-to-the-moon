@@ -3,7 +3,7 @@ import type { Point } from '../../game/polyline';
 import type { Grid, Trace } from '../../game/resources/module-grid';
 import { drawStationFile, sqliteFooting, sqliteMountArt } from '../sqlite-mount';
 import { board, type YardArt } from '../scene';
-import { WorkshopCamera, atOffset, groundOffset, halfTile } from './workshop-camera';
+import { WorkshopCamera, groundOffset, halfTile } from './workshop-camera';
 import { buildingTiles, modemPad } from './workshop-deck';
 import { modemClearance } from './modem';
 import { hasModelHead, printFloor } from './floor';

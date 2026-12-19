@@ -4,12 +4,6 @@ import type { ReplayScale } from '../game/pace';
 import { queueShutter } from '../pallet/vault';
 import type { Mark } from '../pallet/works/types';
 import { batchStroke, cacheStroke, detail, recoveryStroke, returnStroke, storageVisit, workerStroke } from '../pallet/works/replay-pace';
-
-/** Gallery frame i is floor frame i. Every pose below is sampled on the
- * floor's 30 fps grid, with the stroke lengths the floor's replay pace gives
- * each kind of work. The gallery never invents its own timing. */
-export const frameMs = animationFrameMs;
-
 /** Screen ms at gallery frame i. */
 export const at = (i: number) => i * animationFrameMs;
 

@@ -3,12 +3,12 @@
  * reads at its own pace, and a record leaves only when it is older than the retention window or its partition
  * is full. `at` and the retention are in the same unit, whichever the model keeps its clock in.
  */
-export interface LogRecord {
+interface LogRecord {
 	readonly id: number;
 	readonly at: number;
 }
-export const consumerGroups = ['history', 'analytics'] as const;
-export type ConsumerGroup = typeof consumerGroups[number];
+const consumerGroups = ['history', 'analytics'] as const;
+type ConsumerGroup = typeof consumerGroups[number];
 /** How many partitions a log has. One consumer of a group reads one partition at a time. */
 export const logPartitions = 2;
 const partitions = logPartitions;

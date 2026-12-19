@@ -4,14 +4,14 @@ import { evaluateAccess, type AccessDecision } from './access-rules';
 import type { AccessBreakdown, AccessRequest, AccessScenario, AccessSettings } from './access-scenarios';
 import { CustomerMonitor } from './monitor';
 
-export const accessDecisionLabels: Record<AccessDecision, string> = {
+const accessDecisionLabels: Record<AccessDecision, string> = {
 	allowed: 'Allowed',
 	'sign-in-required': 'Sign-in required',
 	'reauthentication-required': 'Re-authentication required',
 	forbidden: 'Forbidden',
 };
 
-export interface AccessTrace {
+interface AccessTrace {
 	readonly request: AccessRequest;
 	readonly resourceLabel: string;
 	readonly decision: AccessDecision;

@@ -24,28 +24,3 @@ export interface Mission {
 	events?: readonly ScheduledAction<string>[];
 	start(settings: Settings, seed?: number): ModelRun;
 }
-export function initialSettings(mission: Mission): Settings {
-	return Object.fromEntries(mission.dials.map(dial => [dial.key, dial.choices[0]]));
-}
-export function completeSettings(mission: Mission, settings: Settings): Settings {
-	const completed = { ...settings };
-	for (const dial of mission.dials) {
-		if (completed[dial.key] === undefined && dial.defaultWhenMissing !== undefined)
-			completed[dial.key] = dial.defaultWhenMissing;
-	}
-	return completed;
-}
-
-export function measure(mission: Mission, settings: Settings, seed?: number) {
-	settings = completeSettings(mission, settings);
-	for (const dial of mission.dials)
-		if (!dial.choices.includes(settings[dial.key])) throw new Error('Invalid setting for ' + dial.label);
-	const run = mission.start(settings, seed);
-	run.finish();
-	return score(mission, run);
-}
-export function score(mission: Mission, run: ModelRun) {
-	const metrics = run.snapshot();
-	return { metrics, evidence: run.evidence(), elapsed: run.time, passed: mission.targets.every(target => Number.isFinite(metrics[target.metric])
-		&& (target.maximum ? metrics[target.metric] <= target.threshold : metrics[target.metric] >= target.threshold)) };
-}

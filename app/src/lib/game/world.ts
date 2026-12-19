@@ -25,7 +25,7 @@ function compare<E>(a: Scheduled<E>, b: Scheduled<E>) {
 	return a.at - b.at || priority[a.phase ?? 'delivery'] - priority[b.phase ?? 'delivery'] || a.order - b.order;
 }
 
-export interface WorldState<S, E> {
+interface WorldState<S, E> {
 	timeMs: number;
 	randomState: number;
 	nextId: number;
@@ -37,7 +37,7 @@ export interface EventScheduler<E> {
 	schedule(at: number, event: E, phase?: Phase): void;
 }
 
-export interface WorldDefinition<S, E, V> {
+interface WorldDefinition<S, E, V> {
 	initial(): S;
 	handle(state: S, event: E, world: SimulationWorld<S, E, V>): void;
 	view(state: S): V;

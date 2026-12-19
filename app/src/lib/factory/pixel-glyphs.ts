@@ -1,3 +1,5 @@
+import type { ColorGlyph } from './pixel-icons';
+
 // Seven-pixel control faces with a one-pixel breathing space on each side.
 // Rows are binary masks, most-significant pixel on the left.
 const faces = {
@@ -68,7 +70,9 @@ const faces = {
 	LogOut: [112, 68, 66, 95, 66, 68, 112],
 } as const;
 
-export type Glyph = keyof typeof faces;
+type MonoGlyph = keyof typeof faces;
+// Names with a colour face in pixel-icons.ts draw that face. The rest draw the mask.
+export type Glyph = MonoGlyph | ColorGlyph;
 function outline(rows: readonly number[]) {
 	let path = '';
 	rows.forEach((row, y) => {
@@ -80,4 +84,4 @@ function outline(rows: readonly number[]) {
 }
 export const glyphPath = Object.fromEntries(
 	Object.entries(faces).map(([name, rows]) => [name, outline(rows)]),
-) as Record<Glyph, string>;
+) as Record<MonoGlyph, string>;

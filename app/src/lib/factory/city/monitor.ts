@@ -4,7 +4,7 @@ import type { CityState } from './state';
 import type { CityTraffic } from './traffic';
 import { verbs } from './operations';
 
-export const rackReportTimeout = 12;
+const rackReportTimeout = 12;
 
 export interface RackHealth {
 	target: string;

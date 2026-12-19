@@ -23,7 +23,7 @@ interface Adjustment {
 interface Slot extends Socket {
 	parts: Adjustment[];
 }
-export interface Batch {
+interface Batch {
 	product?: Mark['product'];
 	wanted: readonly number[];
 	contents: readonly number[];

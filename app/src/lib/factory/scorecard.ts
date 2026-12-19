@@ -27,13 +27,7 @@ export interface BenchmarkFrame extends MeasureSample {
 	unit?: 'cases' | 'days';
 }
 
-export function goalReading(id: string, label: string, actual: number | null, target: number,
-	unit: ScoreGoal['unit'], limit = false, scaleMax?: number): ScoreGoal {
-	return { id, label, actual, target, unit, limit, scaleMax,
-		met: actual === null ? null : limit ? actual <= target : actual >= target };
-}
-
-export interface CapacityWindow { start: number; end: number; duration: number; capacity: number }
+interface CapacityWindow { start: number; end: number; duration: number; capacity: number }
 
 export interface ScoreSummary {
 	goals: readonly ScoreGoal[];
@@ -59,18 +53,7 @@ export interface Scorecard {
 	baseline?: Scorecard;
 }
 
-export interface RecordedScorecard extends Scorecard {
-	attempt: number;
-	version: number;
-}
-
-export const scorecardVersion = 1;
-export const scorecardEvent = 'moon-scorecards-changed';
-const storageKey = 'moon-scorecards-v1';
-const attemptLimit = 5;
 const percentFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
-type ScoreStorage = Pick<Storage, 'getItem' | 'setItem'>;
-type Archive = Record<string, RecordedScorecard[]>;
 
 export function countMetric(id: string, label: string, count: number, offered: number): ScoreRow {
 	return {
@@ -115,55 +98,4 @@ export function histogramMetrics(histogram: TimingHistogram, prefix = 'Response 
 	}
 	return percentileRows(p50, p95, prefix, 'ms').map(row =>
 		row.value === 60_001 ? { ...row, value: 'Over 60 s', unit: undefined } : row);
-}
-
-function key(scenario: string, stage?: string) {
-	return JSON.stringify(scenario === 'Sandbox' || scenario === 'everything' ? [scenario, stage ?? ''] : ['campaign-v3', scenario, stage ?? '']);
-}
-
-function browserStorage() {
-	try { return typeof window === 'undefined' ? undefined : window.localStorage; }
-	catch { return undefined; }
-}
-
-function archive(storage: ScoreStorage): Archive {
-	const raw = storage.getItem(storageKey);
-	try {
-		const data = JSON.parse(raw ?? '{}');
-		return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
-	} catch { return {}; }
-}
-
-function entries(data: Archive, bucket: string) {
-	return Array.isArray(data[bucket]) ? data[bucket].filter(card => card && Number.isSafeInteger(card.attempt)
-		&& typeof card.workload === 'string' && typeof card.design === 'string' && Array.isArray(card.rows)) : [];
-}
-
-export function readScorecards(scenario: string, stage?: string, storage = browserStorage() as ScoreStorage | undefined) {
-	try {
-		const cards = storage ? entries(archive(storage), key(scenario, stage)).slice(0, attemptLimit) : [];
-		// Keep old attempts comparable after the rename without rewriting the archive.
-		if (scenario === 'workshop:idempotent-writes') {
-			for (const card of cards) if (card.workload === 'Lost receipt') card.workload = 'Lost acknowledgement';
-		}
-		return cards;
-	}
-	catch { return []; }
-}
-
-export function recordScorecard(card: Scorecard, storage = browserStorage() as ScoreStorage | undefined) {
-	if (!storage) return;
-	try {
-		const data = archive(storage);
-		const bucket = key(card.scenario, card.stage);
-		const previous = entries(data, bucket);
-		const attempt = Math.max(0, ...previous.map(item => item.attempt)) + 1;
-		const result: RecordedScorecard = { ...card, attempt, version: card.version ?? scorecardVersion };
-		data[bucket] = [result, ...previous].slice(0, attemptLimit);
-		storage.setItem(storageKey, JSON.stringify(data));
-		if (typeof window !== 'undefined') window.dispatchEvent(new Event(scorecardEvent));
-		return result;
-	} catch {
-		/* Finished results remain available when browser storage is disabled. */
-	}
 }

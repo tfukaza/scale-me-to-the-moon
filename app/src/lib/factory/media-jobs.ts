@@ -26,9 +26,9 @@ type Slot = WorkerSlot<MediaJob, Queue>;
 /** Transcoding slots per capacity level of a worker machine: FFmpeg runs one job per core. */
 export const slotsPerLevel = 2;
 /** Simulated ms one slot takes to transcode one megabyte of upload. */
-export const transcodeMsPerMB = 6;
+const transcodeMsPerMB = 6;
 /** Jobs one queue holds before it refuses new ones. */
-export const queueCapacity = 400;
+const queueCapacity = 400;
 
 /**
  * The job queues and worker slots of a floor. Each queue machine keeps a `BrokerQueue` under its id; every worker
@@ -104,6 +104,6 @@ export function jobMs(job: MediaJob) {
 }
 
 /** How long one slot takes to transcode `sizeMB`. A larger worker has more slots, not faster ones. */
-export function transcodeMs(sizeMB: number) {
+function transcodeMs(sizeMB: number) {
 	return Math.max(1, Math.round(sizeMB * transcodeMsPerMB));
 }

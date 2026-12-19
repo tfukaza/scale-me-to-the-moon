@@ -1,4 +1,4 @@
-export interface ClickJourney {
+interface ClickJourney {
 	id: number;
 	wave: number;
 	arrival: number;
@@ -13,7 +13,7 @@ export const newJourneyState = () => ({
 	pinNext: false,
 	origins: {} as Record<number, number>,
 });
-export type JourneyState = ReturnType<typeof newJourneyState>;
+type JourneyState = ReturnType<typeof newJourneyState>;
 export function recordArrival(
 	state: JourneyState,
 	id: number,

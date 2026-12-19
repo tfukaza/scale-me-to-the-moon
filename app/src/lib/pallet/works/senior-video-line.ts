@@ -42,7 +42,7 @@ export interface ArchiveCard extends Omit<Fixture<InstallationParts, string>, 't
 
 // Translate fitted parts into installed machines. Each app gets the same routes.
 // The existing stations own processing, delivery, charges, cache hits and failover.
-export function assemble(p: InstallationParts) {
+function assemble(p: InstallationParts) {
 	const board = makeInstallation();
 	const fiber = install(board, 'fiber', 0, 210, 'clients');
 	const add = (tool: Tool, level = 1, b = false) => {

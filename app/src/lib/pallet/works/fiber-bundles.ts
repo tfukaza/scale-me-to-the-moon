@@ -9,7 +9,7 @@ export { fiberColors } from '../fiber-material';
 
 // The lit jacket, its rubber edge and the dark seam project to seven
 // vertical pixels. Only the two pixels of cast shadow may overlap.
-export const fiberPitch = halfTile.y;
+const fiberPitch = halfTile.y;
 interface Rail {
 	readonly id: number;
 	readonly left: number;

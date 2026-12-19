@@ -6,10 +6,10 @@ import type { Station } from '../engine/station';
 import { serveInTurn } from './processor';
 
 /** Megabytes object storage moves in the time it takes to answer one small request. */
-export const objectMBPerUnit = 2;
+const objectMBPerUnit = 2;
 
 /** How many small requests' worth of work a file of `sizeMB` takes to store or serve. */
-export function objectWork(sizeMB = 0) {
+function objectWork(sizeMB = 0) {
 	return Math.max(1, sizeMB / objectMBPerUnit);
 }
 

@@ -1,15 +1,8 @@
-import type { BrokerRules, Delivery } from '../game/resources/broker';
-import { RowStore } from '../game/resources/rows';
-import { insertKey, type InsertKey } from '../construction/identity';
+import type { Delivery } from '../game/resources/broker';
 import type { Fault } from '../construction/kit';
 import type { Order } from './yard';
 
-export interface DeliveryPolicy {
-	ack: BrokerRules['ack'];
-	die: Exclude<InsertKey, 'pair'>;
-}
-
-export interface Parcel extends Delivery {
+interface Parcel extends Delivery {
 	order: Order;
 }
 
@@ -51,31 +44,5 @@ export class Receipt {
 	}
 }
 
-type Slip = { key: string; id: number; mark: number; at: number };
-
 // A slip is the effect itself. Its key lives in the indexed store. The
 // ordered output lets the printer display only rows that actually committed.
-export class ReceiptBook {
-	private readonly rows = new RowStore<Slip>({ id: 'key', group: 'id', order: [], buckets: 1 });
-	readonly slips: Slip[] = [];
-	last?: Receipt;
-	constructor(readonly policy: DeliveryPolicy) {}
-	private key({ job }: Receipt) {
-		return insertKey(this.policy.die, job.id, job.order.group ?? job.id, 0, job.id + '/' + job.attempts);
-	}
-	// The disk serializes its work. Inspect the current key for the lift
-	// before it moves, then check at commit as well.
-	match(r: Receipt) {
-		return this.rows.primary.get(this.key(r))?.id;
-	}
-	commit(r: Receipt, at: number) {
-		this.last = r;
-		r.committedAt = at;
-		const slip = { key: this.key(r), id: r.job.id, mark: r.job.order.key, at };
-		r.matched = this.rows.insertIfAbsent(slip)?.id;
-		if (r.matched !== undefined) return false;
-		this.slips.push(slip);
-		r.count++;
-		return true;
-	}
-}

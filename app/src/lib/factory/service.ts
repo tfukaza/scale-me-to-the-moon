@@ -1,7 +1,7 @@
 import type { Trace } from './workload';
 
-export type ServicePhase = 'preparing' | 'online' | 'offline';
-export interface AudienceRow { label: string; visits: number; satisfaction: number | null }
+type ServicePhase = 'preparing' | 'online' | 'offline';
+interface AudienceRow { label: string; visits: number; satisfaction: number | null }
 
 export function newService(phase: ServicePhase = 'preparing') {
 	return { phase, elapsed: 0, available: 0, preparation: 0, shutdownAt: -1 };
@@ -16,23 +16,10 @@ export function restoreService(saved: ServiceRecord | undefined, legacyLive: boo
 	return newService(legacyLive ? 'online' : 'preparing');
 }
 
-export function changeService(record: ServiceRecord) {
-	if (record.phase === 'online') {
-		record.phase = 'offline';
-		record.shutdownAt = record.elapsed;
-	} else if (record.phase === 'preparing' || record.elapsed > record.shutdownAt) {
-		record.phase = 'online';
-	}
-}
-
 export function sampleService(record: ServiceRecord, served: number) {
 	if (record.phase === 'preparing') { record.preparation++; return; }
 	record.elapsed++;
 	if (record.phase === 'online' && served > 0) record.available++;
-}
-
-export function serviceSnapshot(record: ServiceRecord) {
-	return { ...record, uptime: record.elapsed ? 100 * record.available / record.elapsed : null };
 }
 
 export function serviceHealth(record: ServiceRecord, served: number) {
@@ -46,7 +33,7 @@ export function audienceRow(label: string, visits: number, happy: number): Audie
 	return { label, visits, satisfaction: visits ? Math.round(100 * happy / visits) : null };
 }
 
-export const audienceWindowSeconds = 5;
+const audienceWindowSeconds = 5;
 type Cohort = 'public' | 'author';
 interface Visits {
 	offered: number;

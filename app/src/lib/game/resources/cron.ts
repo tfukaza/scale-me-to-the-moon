@@ -1,6 +1,6 @@
 import { requestSlip, type Piece, type RequestSlip } from './order';
 
-export interface ParcelTemplate {
+interface ParcelTemplate {
 	readonly operation: RequestSlip['operation'];
 	readonly object: RequestSlip['object'];
 	readonly address: string;

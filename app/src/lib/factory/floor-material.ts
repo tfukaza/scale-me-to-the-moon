@@ -74,7 +74,7 @@ export function mountingPlate(radius: number, halfHeight = radius) {
 	return { canvas, left, top, edges: corners };
 }
 
-export function rim(ctx: Context, a: Point, b: Point, dark: boolean, view: ViewFrame) {
+function rim(ctx: Context, a: Point, b: Point, dark: boolean, view: ViewFrame) {
 	const start = Math.max(Math.round(a.x), view.left);
 	const stop = Math.min(Math.round(b.x), view.left + view.width);
 	for (let x = start; x <= stop; x++) {

@@ -28,16 +28,16 @@ export interface VideoAct {
 export const hoursPerMonth = 730;
 
 /** A watch page: the video's title, description and counts, read from the database. */
-export const watchPage = (perSecond: number, hot = 0.1): RequestClass =>
+const watchPage = (perSecond: number, hot = 0.1): RequestClass =>
 	({ id: 'page', label: 'Watch pages', op: 'page', perSecond, sizeMB: 0, hot, keys: 400, promiseMs: 200 });
 /** The first few seconds of video a player fetches before it starts playing. */
-export const segment = (perSecond: number, hot = 0.1): RequestClass =>
+const segment = (perSecond: number, hot = 0.1): RequestClass =>
 	({ id: 'segment', label: 'Video segments', op: 'segment', perSecond, sizeMB: 2, hot, keys: 400, promiseMs: 300 });
 /** A view: one per watch, added to the video's counter. */
-export const view = (perSecond: number, hot = 0.8): RequestClass =>
+const view = (perSecond: number, hot = 0.8): RequestClass =>
 	({ id: 'view', label: 'Views', op: 'view', perSecond, sizeMB: 0, hot, keys: 400, promiseMs: 200 });
 /** A creator's upload: the file is received, transcoded for playback and stored. */
-export const upload = (perSecond: number, sizeMB: number): RequestClass =>
+const upload = (perSecond: number, sizeMB: number): RequestClass =>
 	({ id: 'upload', label: 'Uploads', op: 'upload', perSecond, sizeMB, hot: 0, keys: 1000, promiseMs: 5000 });
 
 export const videoMetrics = {
@@ -189,5 +189,3 @@ export const videoActs: readonly VideoAct[] = [
 		observations: [m.pageP95, m.segmentP95, m.uploadsFailed, m.viewsCounted, m.egress, m.cost],
 	},
 ];
-
-export const videoActById = new Map(videoActs.map(act => [act.id, act]));

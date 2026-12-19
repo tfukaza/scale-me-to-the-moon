@@ -34,7 +34,7 @@ const publishing: LabProfile = {
 };
 
 // The palette and controls belong to the scenario, including on direct entry to a later goal.
-export const labProfiles: Readonly<Record<string, LabProfile>> = {
+const labProfiles: Readonly<Record<string, LabProfile>> = {
 	'blog-data': publishing,
 	byline: { tools: stack, fields: { db: [...publishing.fields.db!, {
  key: blogCopies, available: node => node.settings[blogLayout] === 'Copy author name',
@@ -65,4 +65,3 @@ export const labProfiles: Readonly<Record<string, LabProfile>> = {
 // Lost acknowledgement uses the lab format only for its second experiment.
 const labGoals = new Set(chapters.filter(c => Object.hasOwn(labProfiles, c.id)).flatMap(c => c.workloads));
 labGoals.add('dead-letters');
-export const isLabWorkload = (id: string) => labGoals.has(id);

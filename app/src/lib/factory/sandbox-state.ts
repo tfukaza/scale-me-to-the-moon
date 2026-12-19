@@ -4,7 +4,7 @@ import { starterPipeline, type Pipeline } from './clickstream';
 import { newJourneyState } from './journeys';
 import type { LinkStats } from './report-channel';
 import type { ClickProgress } from './sandbox-clicks';
-import { cohortKeys, newProduct, newCohorts, newQualification, qualificationWaves, type Qualification } from './app-growth';
+import { cohortKeys, newProduct, newQualification, qualificationWaves, type Qualification } from './app-growth';
 import { scheduleFault, type WorldIncident } from './world-events';
 import { emptyNetwork, type NetworkEvent } from './sandbox-network';
 import type { EngineSave } from '../game/engine/engine';
@@ -38,7 +38,7 @@ export function newWaveMeter(complete = true) {
 	const uptime = complete ? { feed: newUptime(), shop: newUptime(), links: newUptime(), video: newUptime() } : undefined;
 	return { peakLease: 0, rentSeconds: 0, timing: {} as TimingHistogram, uptime };
 }
-export interface SandboxWaveRecord extends ReturnType<typeof newWaveMeter> {
+interface SandboxWaveRecord extends ReturnType<typeof newWaveMeter> {
 	modelVersion?: number;
 	wave: number;
 	workload: string;
@@ -72,7 +72,7 @@ export interface SecondPlan {
 	uploadReplies: number;
 	feature: number;
 }
-export const sandboxModelVersion = 4;
+const sandboxModelVersion = 4;
 export function freshState(seed: number) {
 	const board = starter();
 	board.nodes.find((n) => n.kind === 'balance')!.x = 413;

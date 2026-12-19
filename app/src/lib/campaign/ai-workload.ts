@@ -17,7 +17,7 @@ export interface StoredAnswer {
 	readonly version: number;
 	readonly expires: number;
 }
-export interface SearchVisit {
+interface SearchVisit {
 	readonly depart: number;
 	readonly start: number;
 	readonly finish: number;
@@ -110,7 +110,7 @@ export interface WorkObserver {
 	published?(append: Readonly<TrafficLeg>, until: number, index: string, delivery?: Readonly<TrafficLeg>): void;
 	lost(worker: string): void;
 }
-export interface Workload {
+interface Workload {
 	observe?: WorkObserver;
 	sources: Source[];
 	index?: string;

@@ -32,30 +32,9 @@ export function prepareCargo(image: HTMLImageElement) {
 
 // The 28-unit square pitch projects to 19.80 × 11.55 pixels. Project from
 // the centre and round once to keep the paired rollers under each tray.
-const bays = [
-	[0, -23],
-	[20, -12],
-	[-20, -12],
-	[40, 0],
-	[0, 0],
-	[-40, 0],
-	[20, 12],
-	[-20, 12],
-	[0, 23],
-] as const;
-
-export function dockSlot(x: number, y: number, i: number): [number, number] {
-	const [dx, dy] = bays[i];
-	return [x + dx, y - 143 + dy];
-}
-
-export function dock(c: Pen, x: number, y: number, count: number) {
-	c.drawImage(sheet, count > 8 ? 144 : 0, count > 3 ? 112 : 0, 144, 112, x - 72, y - 153 - 56, 144, 112);
-}
-
 // Slips, original cartons and revised cartons use the same record finish.
 // Family stamps select tools. The record key travels with the physical load.
-export function cargoColumn(key: number, loaded: boolean, version = 1) {
+function cargoColumn(key: number, loaded: boolean, version = 1) {
 	return finishIndex(key) + (loaded ? (version >= 2 ? 6 : 3) : 0);
 }
 

@@ -62,11 +62,3 @@ export function canDispatch(
 		ordering === 'parallel' || !activeKeys.size || (ordering === 'keyed' && (key === undefined || !activeKeys.has(key)))
 	);
 }
-
-/** A serial service can accept a handoff even with zero waiting places.
- * Overflow rejects only the incoming job. Work already admitted stays in FIFO order. */
-export function admitToBuffer<J>(waiting: J[], job: J, busy: boolean, capacity = Infinity) {
-	if (busy && waiting.length >= capacity) return false;
-	waiting.push(job);
-	return true;
-}

@@ -1,9 +1,7 @@
-import { AppModules } from '../factory/app-modules';
 import { fiberLease } from '../factory/public-ingress';
 import { stackNames, type StackArt } from '../technologies';
 import type { ServiceArt } from '../factory/service-art';
-import { linksAfterDrop, type CableDrop } from '../factory/cable-drop';
-import type { Board, CacheMode, Connection, Kind, Machine } from '../factory/topology';
+import type { Board, CacheMode, Kind, Machine } from '../factory/topology';
 import type { Dial, Settings, Tier } from './runtime';
 
 type Port = 'http' | 'query' | 'job' | 'event' | 'record' | 'replication' | 'result';
@@ -75,10 +73,8 @@ export const equipment = {
 	},
 } satisfies Record<string, Equipment>;
 export type Tool = keyof typeof equipment;
-const tools = Object.keys(equipment) as Tool[];
 export const ranks: Tier[] = ['New Grad', 'Junior', 'Senior', 'Staff'];
-export const toolkit = (tier: Tier) =>
-	tools.filter((tool) => ranks.indexOf(equipment[tool].tier) <= ranks.indexOf(tier));
+
 export interface Installed extends Machine {
 	tool: Tool;
 	settings: Settings;
@@ -112,12 +108,8 @@ export function install(board: Installation, tool: Tool, x: number, y: number, i
 	board.nodes.push(node);
 	return node;
 }
-export function installSqlite(host: Installed) {
-	if (host.tool !== 'app') return false;
-	host.modules = new AppModules([{ id: 'sqlite', kind: 'sqlite', open: true }]).snapshot();
-	return true;
-}
-export function portsMatch(from: Tool, to: Tool) {
+
+function portsMatch(from: Tool, to: Tool) {
 	const source: Equipment = equipment[from], target: Equipment = equipment[to];
 	return source.outputs.some((port) => target.inputs.includes(port));
 }
@@ -132,30 +124,7 @@ export function attach(board: Installation, from: Installed, to: Installed) {
 	return true;
 }
 // Equipment that passes traffic on. Compute and storage are where a cable ends.
-const relays: ReadonlySet<Kind> = new Set(['router', 'balance', 'cache', 'pooler', 'counter']);
-/**
- * Whether a tool joins the cable it lands on, and how. A relay takes the cable over. A cache-aside cache hangs off
- * the app, which still queries its database on a miss. A machine that is already cabled (`id`) stays as wired.
- */
-export function cableDrop(board: Installation, tool: Tool, cable: Connection, id?: string): CableDrop | undefined {
-	const from = board.nodes.find((node) => node.id === cable[0]),
-		to = board.nodes.find((node) => node.id === cable[1]);
-	if (!from || !to || (id && board.links.some(([a, b]) => a === id || b === id))) return;
-	const spec: Equipment = equipment[tool], source: Equipment = equipment[from.tool], target: Equipment = equipment[to.tool];
-	// A cable is there for the first thing its source sends that its destination takes.
-	const carried = source.outputs.find((port) => target.inputs.includes(port));
-	if (!carried || !spec.inputs.includes(carried) || !relays.has(spec.kind)) return;
-	if (spec.cacheMode === 'cache-aside') return source.kind === 'app' ? 'branch' : undefined;
-	return portsMatch(tool, to.tool) ? 'cut' : undefined;
-}
-/** Joins a placed machine to the cable it was dropped on. Returns how it joined, or undefined when it did not. */
-export function dropOnCable(board: Installation, node: Installed, cable: Connection) {
-	const drop = cableDrop(board, node.tool, cable, node.id);
-	if (!drop) return;
-	board.links = linksAfterDrop(board.links, node.id, cable, drop);
-	for (const link of board.links) if (!link[2] && (link[0] === node.id || link[1] === node.id)) link[2] = nextWire(board);
-	return drop;
-}
+
 export function lease(board: Installation) {
 	const fibers = board.nodes.filter((n) => n.tool === 'fiber').length;
 	return (
@@ -163,75 +132,7 @@ export function lease(board: Installation) {
 		Math.max(0, fibers - 1) * fiberLease
 	);
 }
-export function validInstallation(board: unknown, tier: Tier): board is Installation {
-	if (
-		!board ||
-		typeof board !== 'object' ||
-		!('nodes' in board) ||
-		!Array.isArray(board.nodes) ||
-		!('links' in board) ||
-		!Array.isArray(board.links)
-	)
-		return false;
-	const ids = new Set<string>(),
-		kit = toolkit(tier);
-	for (const n of board.nodes) {
-		if (
-			!n ||
-			!kit.includes(n.tool) ||
-			n.kind !== equipment[n.tool as Tool].kind ||
-			typeof n.id !== 'string' ||
-			ids.has(n.id) ||
-			!Number.isFinite(n.x) ||
-			!Number.isFinite(n.y) ||
-			!Number.isInteger(n.level) ||
-			n.level < 1 ||
-			n.level > 4 ||
-			!n.settings ||
-			typeof n.settings !== 'object' ||
-			Object.values(n.settings).some((value) => typeof value !== 'string')
-		)
-			return false;
-		ids.add(n.id);
-	}
-	const nodes = new Map<string, Installed>(board.nodes.map((n) => [n.id, n]));
-	return board.links.every((link) => {
-		if (!Array.isArray(link)) return false;
-		const from = nodes.get(link[0]),
-			to = nodes.get(link[1]);
-		if (!from || !to || from === to) return false;
-		return portsMatch(from.tool, to.tool);
-	});
-}
-const webTools: Partial<Record<Kind, Tool>> = {
-	client: 'fiber',
-	router: 'router',
-	balance: 'gateway',
-	app: 'app',
-	primary: 'db',
-	replica: 'replica',
-	cache: 'cache',
-};
-export function importWebBoard(source: Board): Installation | undefined {
-	const board = makeInstallation();
-	for (const old of source.nodes) {
-		const tool = webTools[old.kind];
-		if (!tool) return;
-		const n = install(board, tool, old.x, old.y, old.id);
-		Object.assign(n, old, { tool, art: equipment[tool].art, settings: {} });
-		if (tool === 'cache' && old.cachePolicy)
-			Object.assign(n.settings, {
-				ttl: String(old.cachePolicy.ttl),
-				eviction: old.cachePolicy.eviction === 'fifo' ? 'First in, first out' : 'Least recently used',
-			});
-		if (tool === 'app') n.settings.author = source.authorPrimary ? 'Primary' : 'Shared read path';
-	}
-	board.links = source.links.map((link) => [...link]);
-	board.authorPrimary = source.authorPrimary;
-	board.replicaShare = source.replicaShare;
-	board.nextLink = source.nextLink ?? source.links.length;
-	return validInstallation(board, 'New Grad') ? board : undefined;
-}
+
 export const setting = (key: string, label: string, choices: string[], help = ''): Dial => ({
 	key,
 	label,

@@ -3,7 +3,7 @@ import type { Block, Grid, Trace } from '../../game/resources/module-grid';
 import type { GridTrace } from '../../game/resources/packet-line';
 import type { ProgramTrace } from './roof-program';
 
-export interface ExitHold {
+interface ExitHold {
 	readonly from: number;
 	readonly to: number;
 	readonly start: number;

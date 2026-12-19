@@ -6,7 +6,6 @@ export interface RecordSchema {
 	valid: boolean;
 }
 export type Lane = 'publish' | 'consume' | 'query';
-export const lanes: Lane[] = ['publish', 'consume', 'query'];
 export type ProcessingGraph = Record<Lane, (Operation | null)[]> & {
 	routes?: Partial<Record<Lane, number[]>>;
 	retry?: number;
@@ -14,7 +13,7 @@ export type ProcessingGraph = Record<Lane, (Operation | null)[]> & {
 	maxGroup?: number;
 	minGroup?: number;
 };
-export interface OperationDefinition {
+interface OperationDefinition {
 	label: string;
 	lanes: Lane[];
 	help: string;
@@ -22,7 +21,7 @@ export interface OperationDefinition {
 function part(label: string, lanes: Lane[], help: string): OperationDefinition {
 	return { label, lanes, help };
 }
-export const parts = {
+const parts = {
 	small: part('Filter ≤', ['publish'], 'Pass records with up to the chosen number of destinations.'),
 	expand: part('Expand', ['publish'], 'Emit one record for each related destination.'),
 	send: part('Enqueue', ['publish'], 'Send each current record to RabbitMQ.'),
@@ -64,25 +63,4 @@ export interface ConstructionScenario {
 	limit: number;
 	targets: { writes: number; delay: number; deadline: number; percent: number };
 	brief: string;
-}
-export function validate(g: ProcessingGraph, s: ConstructionScenario) {
-	if (![8, 32, 512].includes(g.maxGroup ?? 32) || ![8, 32, 512].includes(g.minGroup ?? 32))
-		return 'Invalid group filter.';
-	if (![0, 1000, 2000, 4000].includes(g.retry ?? 0) || ![1, 2, 3, 6].includes(g.tries ?? 3))
-		return 'Invalid broker policy.';
-	for (const lane of lanes) {
-		const route = g.routes?.[lane];
-		if (route && (route.length !== 4 || route.some((v, i) => !Number.isInteger(v) || v <= i || v > 4)))
-			return 'Cables must go forward.';
-		if (g[lane].length !== 4) return 'Four sockets per machine.';
-		const seen = new Set<Operation>();
-		for (const op of g[lane]) {
-			if (op === null) continue;
-			if (!s.active.includes(lane) || !s.palette.includes(op) || !parts[op].lanes.includes(lane))
-				return 'Incompatible port.';
-			if (seen.has(op)) return 'Each module is available once.';
-			seen.add(op);
-		}
-	}
-	return '';
 }

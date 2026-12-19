@@ -28,7 +28,7 @@ const steelBands = { waiting: 0x136762, urgent: 0xab2532, delayed: 0x78579e };
 // The urgent tape has a break across its lid. Project a narrow nickel strip
 // at z=0 through the same tip around y=4 as models.js. Limit the inlay to
 // the lit tape mask, including when the far side turns out of sight.
-export function steelStrip(pixels: Uint8ClampedArray, mask: Uint8ClampedArray, kind: CrateKind) {
+function steelStrip(pixels: Uint8ClampedArray, mask: Uint8ClampedArray, kind: CrateKind) {
 	const { size, origin } = crate;
 	const slope = 14 / 24;
 	const up = Math.sqrt(1 - slope * slope);

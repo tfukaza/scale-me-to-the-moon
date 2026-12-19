@@ -37,17 +37,17 @@ export const cargoSources = {
 	log: { url: logArt, bake: 'bake-log.mjs' },
 };
 type Sheet = keyof typeof cargoSources;
-export type CargoSheets = Record<Sheet, HTMLImageElement>;
-export const shelves = ['Packages', 'Records', 'Parts', 'Hardware'] as const;
+type CargoSheets = Record<Sheet, HTMLImageElement>;
+const shelves = ['Packages', 'Records', 'Parts', 'Hardware'] as const;
 
 type Pen = CanvasRenderingContext2D;
 type Frame = readonly number[];
-export interface Sample {
+interface Sample {
 	readonly name: string;
 	readonly poses: number;
 	paint(c: Pen, sheet: HTMLImageElement, x: number, y: number, pose: number): void;
 }
-export interface CargoFamily {
+interface CargoFamily {
 	readonly name: string;
 	readonly shelf: (typeof shelves)[number];
 	readonly source: Sheet;

@@ -30,7 +30,7 @@ export function allocationRank(index: number, count: number) {
 
 /** Each connected host offers one unit. Capped sockets do not join the
  * cluster, request machines or incur rent. Reservations can be cold. */
-export function scalePlan(policy: ScalePolicy): Infrastructure {
+function scalePlan(policy: ScalePolicy): Infrastructure {
 	const { warm, reserved, limit, base, max } = policy;
 	const count = policy.zones ?? 1;
 	const hosts: Infrastructure['hosts'] = [];

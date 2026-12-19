@@ -1,10 +1,9 @@
 import type { Mount } from './tracking';
-import { edgeLanding, edgeChamber, edgePocket, edgeBuffer } from './edge';
 import { box, tray, stamp, boxSeat, traySeat } from './cargo';
-import type { Item, Tray, Machine } from './yard';
+import type { Item, Tray } from './yard';
 import type { Mark } from '../game/packet-mark';
 import anchors from './vault.json';
-import { copyPort, shelfSeats, type VaultMounts } from './vault-mounts';
+import { shelfSeats, type VaultMounts } from './vault-mounts';
 import { groundOffset } from './works/workshop-camera';
 import { gridLoad, pipeFrame } from './works/grid-cargo';
 import type { ReplayScale } from '../game/pace';
@@ -13,7 +12,6 @@ export const vaultArt = '/machines/pallet-vault.png';
 // Full travel of the hoist and the bolted replica coupling, in native pixels.
 export const vaultCell = { width: 160, height: 160, x: 80, y: 132 } as const;
 type Pen = CanvasRenderingContext2D;
-type Point = [number, number];
 const datum = -groundOffset;
 const steps = 36;
 const home = anchors.positions[0].record;
@@ -52,7 +50,7 @@ export function drawerReach(job: Mark | undefined, now: number, still: boolean) 
 	return still ? 5 : Math.round(5 * Math.min(1, entry, (1 - t) / 0.18, Math.abs(t - 0.5) / 0.18));
 }
 
-export function drawerLoad(job: Mark, now: number) {
+function drawerLoad(job: Mark, now: number) {
 	if (!engaged(job, now) || job.readMiss) return 0;
 	const received = now - job.at >= (job.until - job.at) / 2;
 	return (job.op === 'write' || job.op === 'copy') !== received ? job.version ?? 0 : 0;
@@ -138,21 +136,6 @@ export function drawDrives(
 	}
 }
 
-export function landing(pad: Machine, x: number, y: number): Point {
-	if (pad === 'edge') return edgeLanding(x, y);
-	return pad === 'empty' ? [x - 29, y + 14] : [x + home[0], y + datum + home[1] + boxSeat];
-}
-export function chamberSlot(pad: Machine, x: number, y: number): Point {
-	return pad === 'edge' ? edgeChamber(x, y) : [x + copyPort.x, y + copyPort.y + boxSeat];
-}
-export function pocket(pad: Machine, x: number, y: number, index: number): Point {
-	if (pad === 'edge') return edgePocket(x, y, index);
-	const seat = shelfSeats[index];
-	return [x + seat.x, y + seat.y];
-}
-export function bufferSlot(pad: Machine, x: number, y: number): Point {
-	return pad === 'edge' ? edgeBuffer(x, y) : [x + anchors.inlet[0], y + datum + anchors.inlet[1] + 5];
-}
 function moduleFrame(ctx: Pen, art: CanvasImageSource, x: number, y: number, index: number) {
 	stamp(ctx, art, x, y, anchors.attachments[index]);
 }

@@ -22,7 +22,7 @@ function textures(workload: AssignedPod['workload']) {
 		starting: Array.from({ length: 6 }, (_, i) => prefix + 'starting' + (i ? '-' + i : '') + '.png'),
 	};
 }
-export const podArt = { web: textures('web'), render: textures('render') };
+const podArt = { web: textures('web'), render: textures('render') };
 export const podArtUrls = Object.values(podArt).flatMap(set => [set.ready, set.failed, set.draining, ...set.starting]);
 
 export function podUrl(pod: AssignedPod) {

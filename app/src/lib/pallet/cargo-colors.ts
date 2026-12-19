@@ -37,9 +37,7 @@ export function finishCargo(
 // Expand only the finite game swatches, once on decode. CSS thumbnails
 // can still read the first template directly from the source PNG.
 const prepared = new WeakMap<HTMLImageElement, HTMLCanvasElement>();
-export function cargoSheet(image: HTMLImageElement) {
-	return prepared.get(image) ?? image;
-}
+
 export function prepareColors(image: HTMLImageElement) {
 	const existing = prepared.get(image);
 	if (existing) return existing;

@@ -114,7 +114,7 @@ export class HistoryStore {
 	}
 }
 
-export interface ActivityPolicy {
+interface ActivityPolicy {
 	pipeline: 'direct' | 'log';
 	read: Consistency;
 	write: Consistency;

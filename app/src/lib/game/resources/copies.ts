@@ -1,5 +1,5 @@
 /** When a group of copies grows and shrinks on its own. Profile data. */
-export interface ScaleRule {
+interface ScaleRule {
 	/** A control period is busy when the load reaches this share of what the group's copies can serve. */
 	readonly busyShare: number;
 	/** How many busy periods in a row call for one more copy. */
@@ -11,7 +11,7 @@ export interface ScaleRule {
 }
 
 /** Two busy periods add a copy; five quiet ones remove one. */
-export const steadyScaling: ScaleRule = { busyShare: 0.85, busyPeriods: 2, quietShare: 0.65, quietPeriods: 5 };
+const steadyScaling: ScaleRule = { busyShare: 0.85, busyPeriods: 2, quietShare: 0.65, quietPeriods: 5 };
 
 /** Counts a group's busy and quiet control periods in a row, against its rule. */
 export class ScaleSignal {
@@ -40,10 +40,10 @@ export class ScaleSignal {
 	reset() { this.busy = this.quiet = 0; }
 }
 
-export type CopyPhase = 'starting' | 'ready' | 'draining';
+type CopyPhase = 'starting' | 'ready' | 'draining';
 
 /** One copy of a machine in a group. Times are simulated ms. */
-export interface Copy<S> {
+interface Copy<S> {
 	readonly id: number;
 	/** Its place on the floor: the lowest free one when it started. */
 	readonly slot: number;

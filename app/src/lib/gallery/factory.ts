@@ -12,12 +12,6 @@ import { isStackArt, stackNames } from '../factory/stack-art';
 import { mastY, yardX, yardY } from '../factory/yard-atlas';
 import receiver from '../factory/receiver.json';
 
-const workshop = (path: string, label: string) => ({ href: '/workshops/' + path, label });
-const catalog = workshop('new-grad/catalog', 'Catalog launch');
-const dispatch = workshop('new-grad/dispatch', 'Dispatch desk');
-const farm = workshop('junior/render-farm', 'Shared render farm');
-const video = workshop('senior/video-site?workload=video-zone-failure', 'Make a video site');
-const shared = workshop('junior/shared-machine', 'The shared machine');
 const yard = '/machines/yard.png';
 const aerial = '/machines/receiver.png';
 // A read stay, then a write stay, each over the floor's storage stroke.
@@ -101,37 +95,37 @@ function machine(
 }
 
 export const factory: Entry[] = [
-	machine('postgresql', 'Storage', 'The writer takes a row into storage and sends a copy back on a read.', catalog, 'PostgreSQL desk writer'),
+	machine('postgresql', 'Storage', 'The writer takes a row into storage and sends a copy back on a read.', undefined, 'PostgreSQL desk writer'),
 	machine('postgresql-replica', 'Storage', 'A second database applies changes from the writer. Readers can reach it before a change arrives.',
-		workshop('new-grad/morning-edition?workload=old-headline', 'The morning edition'), 'PostgreSQL desk replica'),
+		undefined, 'PostgreSQL desk replica'),
 	machine('redis', 'Storage', 'A cached copy saves a trip to the database until it expires or gets evicted.',
-		workshop('new-grad/blog?workload=cache-eviction', 'The viral blog'), 'Redis desk cache'),
+		undefined, 'Redis desk cache'),
 	machine('sqlite', 'Storage', 'Each application server keeps its own file. Another server can have different contents.', undefined, 'SQLite file insert'),
 	machine('mongodb', 'Storage', 'A product and its attributes can travel together in one document.',
-		workshop('new-grad/product-catalog', 'The expanding catalog')),
+		undefined),
 	machine('mysql', 'Storage', 'A transaction reserves a seat while competing customers try to claim it.',
-		workshop('new-grad/seats', 'Last seat'), 'MySQL desk store'),
+		undefined, 'MySQL desk store'),
 	machine('cassandra', 'Storage', 'The partition key determines where activity history is stored.',
-		workshop('junior/history-store', 'Activity history')),
-	machine('dynamodb', 'Storage', 'A short code is the lookup key for its destination.', workshop('new-grad/short-links', 'Short links')),
-	machine('neo4j', 'Storage', 'Follow connections between people to find mutual contacts.', workshop('junior/people', 'People you may know')),
-	machine('s3', 'Storage', 'Workers upload completed renders for later pickup.', farm, 'Amazon S3 desk store'),
-	machine('clickhouse', 'Storage', 'Count view events in batches without querying the video catalog for every report.', video),
+		undefined),
+	machine('dynamodb', 'Storage', 'A short code is the lookup key for its destination.', undefined),
+	machine('neo4j', 'Storage', 'Follow connections between people to find mutual contacts.', undefined),
+	machine('s3', 'Storage', 'Workers upload completed renders for later pickup.', undefined, 'Amazon S3 desk store'),
+	machine('clickhouse', 'Storage', 'Count view events in batches without querying the video catalog for every report.', undefined),
 	machine('elasticsearch', 'Storage', 'A search index lets the assistant retrieve relevant documents.',
-		workshop('staff/knowledge-assistant?workload=knowledge-assistant-incident', 'Enterprise knowledge assistant')),
-	machine('kafka', 'Workers', 'Keep an ordered event log for consumers that read at their own pace.', video),
-	machine('rabbitmq', 'Workers', 'The broker holds a job until a worker can take it.', dispatch, 'RabbitMQ desk broker'),
-	machine('celery', 'Workers', 'A worker picks up a queued job and runs it in the background.', dispatch, 'Celery desk worker'),
-	machine('blender', 'Workers', 'Preview jobs and finished frames compete for the same rendering capacity.', farm, 'Blender desk renderer'),
-	machine('ffmpeg', 'Workers', 'Turn an uploaded film into a playable encoding.', workshop('new-grad/premiere', 'Premiere Night')),
+		undefined),
+	machine('kafka', 'Workers', 'Keep an ordered event log for consumers that read at their own pace.', undefined),
+	machine('rabbitmq', 'Workers', 'The broker holds a job until a worker can take it.', undefined, 'RabbitMQ desk broker'),
+	machine('celery', 'Workers', 'A worker picks up a queued job and runs it in the background.', undefined, 'Celery desk worker'),
+	machine('blender', 'Workers', 'Preview jobs and finished frames compete for the same rendering capacity.', undefined, 'Blender desk renderer'),
+	machine('ffmpeg', 'Workers', 'Turn an uploaded film into a playable encoding.', undefined),
 	machine('otel', 'Infrastructure', 'A collector forwards observations from running services.', { href: '/campaign?chapter=launch-screenings', label: 'Launch screenings' }),
-	machine('pgbouncer', 'Network', 'Applications share a limited pool of database connections.', workshop('junior/midnight-drop', 'Midnight Drop')),
-	machine('nginx', 'Network', 'The inlet piston follows traffic. The stop stays shut under overload.', workshop('new-grad/blog-data', 'The publishing platform')),
+	machine('pgbouncer', 'Network', 'Applications share a limited pool of database connections.', undefined),
+	machine('nginx', 'Network', 'The inlet piston follows traffic. The stop stays shut under overload.', undefined),
 	machine('frr', 'Network', 'A router connects paths between networks.'),
 	machine('nftables', 'Network', 'A firewall decides which packets may continue.'),
 	machine('cloudflare', 'Network', 'Serve a cached poster near the visitor and fetch a new copy when needed.',
-		workshop('new-grad/edge-cdn?workload=edge-ticket', 'Festival poster')),
-	machine('docker', 'Compute', 'The container carries the application and the files it needs to run.', { href: '/', label: 'Title floor' }, 'Docker'),
+		undefined),
+	machine('docker', 'Compute', 'The container carries the application and the files it needs to run.', undefined, 'Docker'),
 	machine('kube-service', 'Infrastructure', 'The service gives callers one address for a changing set of Pods.', undefined, 'Kubernetes Service'),
 	machine('node-server', 'Infrastructure', 'An owned host provides space for scheduled Pods.', undefined, 'Server node'),
 	machine('node-cloud', 'Infrastructure', 'A rented host provides capacity while its lease is active.', undefined, 'Cloud node'),
@@ -140,7 +134,7 @@ export const factory: Entry[] = [
 	{
 		id: 'desk-mast', name: 'Control mast', group: 'Infrastructure', family: 'Cluster yard',
 		description: 'The controller keeps in touch with each host over a separate radio link.',
-		source: 'app/src/lib/factory/infrastructure-art.ts', play: shared, art: [yard],
+		source: 'app/src/lib/factory/infrastructure-art.ts', art: [yard],
 		width: 72, height: 105, frames: cycle(mastMs) + 1, still: cycle(mastMs),
 		draw(c, images, frame) {
 			const stage = Math.min(5, Math.floor(6 * at(frame) / mastMs));
@@ -151,7 +145,7 @@ export const factory: Entry[] = [
 	{
 		id: 'desk-receiver', name: 'Host radio', group: 'Infrastructure', family: 'Cluster yard',
 		description: 'The dish turns to face the controller as a host joins the cluster.',
-		source: 'app/src/lib/factory/infrastructure-art.ts', play: shared, art: [aerial],
+		source: 'app/src/lib/factory/infrastructure-art.ts', art: [aerial],
 		// A join from straight up to a controller half a turn away, sampled as the floor turns it.
 		width: 32, height: 32, frames: dishFrames,
 		draw(c, images, frame) {

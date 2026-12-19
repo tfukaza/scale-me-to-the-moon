@@ -8,7 +8,6 @@ import {
 	type Region,
 	type WorkloadPlan,
 } from '../game/infrastructure/plan';
-import type { InfrastructureFrame } from '../game/infrastructure/runtime';
 import type { Chapter, ScenarioType } from './chapters';
 
 export interface Targets {
@@ -23,7 +22,7 @@ export interface Targets {
 	cost: number;
 	crossings?: number;
 }
-export interface Challenge {
+interface Challenge {
 	id: string;
 	title: string;
 	story: string;
@@ -38,7 +37,7 @@ export interface Challenge {
 type ClusterGoal = Challenge & {
 	construction?: Pick<Challenge, 'starter'> & Partial<Pick<Challenge, 'story' | 'demand' | 'targets'>>;
 };
-export interface ClusterChapter extends Chapter {
+interface ClusterChapter extends Chapter {
 	type: ScenarioType;
 	goals: ClusterGoal[];
 	recap: string;
@@ -53,7 +52,6 @@ const app = (image: WorkloadPlan['image'], props: Partial<WorkloadPlan> = {}): W
 	...props,
 });
 export const wan = (a: string, b: string) => ({ a, b, latencyMs: 40, perSecond: 200, price: 0.002 });
-export const newRegion = region;
 const floor = (hosts: HostPlan[], workloads: WorkloadPlan[], east = false): Infrastructure => ({
 	regions: east ? [region('West'), region('East')] : [region('West')],
 	hosts,
@@ -489,47 +487,6 @@ export const clusterChapters: ClusterChapter[] = [
 	),
 ];
 export const clusterById = new Map(clusterChapters.map((c) => [c.id, c]));
-export const clusterRecaps = Object.fromEntries(clusterChapters.map((c) => [c.id, [c.recap]]));
-export function score(frame: InfrastructureFrame, t: Targets) {
-	const result: { label: string; value: string; goal: string; pass: boolean }[] = [];
-	const min = (label: string, value: number, goal: number | undefined) => {
-		if (goal !== undefined) result.push({ label, value: String(value), goal: '≥ ' + goal, pass: value >= goal });
-	};
-	if (t.service !== undefined)
-		result.push({
-			label: 'On time',
-			value: frame.total ? frame.service.toFixed(1) + '%' : '—',
-			goal: '≥ ' + t.service + '%',
-			pass: frame.service >= t.service,
-		});
-	min('Videos', frame.completed, t.completed);
-	min('Records recovered', frame.reads, t.reads);
-	min('Logged replies', frame.logged, t.logged);
-	min('v1 before release', frame.original, t.original);
-	min('New version', frame.updated, t.updated);
-	min('WAN crossings', frame.crossings, t.crossings);
-	if (t.first)
-		result.push({
-			label: 'First video',
-			value: frame.first ? frame.first / 1000 + ' s' : '—',
-			goal: '≤ ' + t.first / 1000 + ' s',
-			pass: !!frame.first && frame.first <= t.first,
-		});
-	if (t.canary)
-		result.push({
-			label: "Trial v2 replies",
-			value: String((frame.versions[2] ?? 0) - frame.updated),
-			goal: `${t.canary - 10}–${t.canary + 10}`,
-			pass: Math.abs(((frame.versions[2] ?? 0) - frame.updated) - t.canary) <= 10,
-		});
-	result.push({
-		label: 'Cost',
-		value: frame.cost.toFixed(2),
-		goal: '≤ ' + t.cost + ' cr',
-		pass: frame.cost <= t.cost,
-	});
-	return result;
-}
 
 /** The small incident boards remain isolated examples. Campaigns share the player's fleet. */
 export function constructionGoal(c: ClusterChapter, index: number): Challenge {
