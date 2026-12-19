@@ -1,4 +1,3 @@
-export { joins } from './join';
 import { configure, fit, bench, Tape, type LineCard, type Feed, type StationPlan } from './line-core';
 import { runFeed } from './line-feed';
 import { type Port } from './fitting';

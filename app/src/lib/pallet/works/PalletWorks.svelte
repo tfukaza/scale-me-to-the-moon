@@ -92,7 +92,7 @@
 	import PodGaugeTargets from './PodGaugeTargets.svelte';
 	import { podGauge, rackRoof, tryFit, type Detent, type PodPreview } from './pod-gauge';
 	import { podPanel } from './pod-panel';
-	import type { Lesson, Cue } from './tutorial';
+	import type { Cue } from './campaign-lessons';
 	import { campaignLesson } from './campaign-lessons';
 	import { pipeName } from './blueprint-catalog';
 	import { modelArt, recipeModel } from './model-art';
@@ -107,7 +107,7 @@
 	import type { ReadWindow } from './read-trace';
 	import { kitLabel, type AssemblyWindow } from './assembly-trace';
 	import { alignedSpan, pixelDensity } from '$lib/factory/pixel-density';
-	import { extras, playable, kitShifts, juniorKits, gradKits, cronLab, urlFor, type Shift } from '$lib/pallet/works/catalog';
+	import { urlFor, type Shift } from '$lib/pallet/works/catalog';
 	import {
 		Playback,
 		amount,
@@ -133,26 +133,12 @@
 
 	type YardView = typeof import('$lib/shipyard/Shipyard.svelte').default;
 	type YardProps = ComponentProps<YardView>;
-	let { campaign: course, tutorial, storage, lab = false, practice = false, Shipyard }: {
-		campaign?: readonly Shift[];
-		tutorial?: readonly Lesson[];
-		storage?: Pick<Storage, 'getItem' | 'setItem'>;
-		lab?: boolean;
-		practice?: boolean;
+	let { campaign, Shipyard }: {
+		campaign: readonly Shift[];
 		Shipyard?: YardView;
 	} = $props();
 	let yard = $state.raw<{ board: Shift; props: YardProps }>();
-	const campaign = $derived(tutorial ?? course);
-	const journey = $derived(!!course && !practice && !lab);
-	const saveSlot = $derived(journey ? 'scenarios' : lab ? 'lab' : !!tutorial);
-	const lesson = $derived.by(() => tutorial?.find((s) => s === shift) ?? (journey ? campaignLesson(shift) : undefined));
 	let inspected = $state(false);
-	const boards = $derived(
-		campaign?.flatMap((s) => {
-			const extra = extras.get(s);
-			return extra ? [s, extra] : [s];
-		}) ?? [],
-	);
 	let stored = $state(false);
 	let restored = $state(false);
 	let memory = new Map<string, readonly number[]>();
@@ -220,7 +206,7 @@
 	// goal inside the same stage keeps playing.
 	let introduced = '';
 	$effect(() => {
-		if (!journey || !opened || card.site) return;
+		if (!opened || card.site) return;
 		const id = card.id;
 		untrack(() => {
 			if (introduced === id) return;
@@ -320,7 +306,8 @@
 	let layouts = new Map<string, Layout>();
 	let layout = $state.raw<Layout>([]);
 	let tool = $state<Tool>();
-	let play = $state.raw(new Playback(playable[0], playable[0].card.start));
+	// svelte-ignore state_referenced_locally the course never changes after mount
+	let play = $state.raw(new Playback(campaign[0], campaign[0].card.start));
 	const roofRepair = $derived(!!play.receipt.program && needsRoofUpgrade(play.receipt.program.grid, play.receipt.program.width));
 	const floor = $derived(sitePlan(baseFloor, layout, play.roofSize, play.receipt.program?.hosts.map(host => host.pad)));
 	let ownerDrag = $state.raw<Move>();
@@ -388,6 +375,7 @@
 	const handoffs = $derived(handoffSeats(play, floor.camera, floor.bases));
 	const width = $derived(alignedSpan(split ? 160 : 316, unit)),
 		height = $derived(alignedSpan(split ? 104 * play.drawerRows : 104, unit));
+	const lesson = $derived(campaignLesson(play.shift));
 	let shift = $derived(play.shift),
 		card = $derived(play.card),
 		dockPad = $derived(modemPad(card.pads)),
@@ -626,13 +614,8 @@
 		roofPitch = pitch;
 	}
 	const sharedRack = $derived(sizing && receipt.fitted?.some(s => s.fixedPods));
-	const shifts = $derived(
-		campaign ?? (shift.level ? (shift.rank === 'Junior' ? juniorKits : gradKits) : playable),
-	);
+	const shifts = $derived(campaign);
 	const chapters = $derived(shift.level ? shifts.findLast((s) => s.rank === shift.rank)?.level : undefined);
-	const other = $derived(
-		(shift.level ? playable : kitShifts).find((s) => s.card.id === card.id && s.card.goal === card.goal),
-	);
 	let running = $state(false),
 		time = $state(0),
 		speed = $state(1),
@@ -644,7 +627,7 @@
 	const building = $derived(!!campaign && card.sockets.some((s) => s.jack !== undefined));
 	// A campaign build floor is an open canvas. The stage fills the screen
 	// and the player pans across a board larger than the view.
-	const openFloor = $derived(journey && building && !card.site);
+	const openFloor = $derived(building && !card.site);
 	let pan = $state({ x: 0, y: 0 });
 	let roofCell = $state(-1);
 	let framed = '';
@@ -785,53 +768,18 @@
 	let benchmark = $state.raw<Receipt>();
 	let completed = $state<string[]>([]);
 	let opened = $state(false);
-	const base = $derived(shift.bonus ? shifts.find((s) => extras.get(s) === shift)! : shift);
-	const extra = $derived(extras.get(base));
-	// A previously absent workshop size can already have a rule in each
-	// saved filter. Point out the newly exposed switches before dispatch.
-	const newRoute = $derived.by(() => {
-		if (!shift.bonus || !direct || running || time || !card.controls) return;
-		let size: number | undefined;
-		const enabled: string[] = [];
-		for (const [i, rail] of card.controls.entries()) {
-			const previous = base.card.controls?.[i];
-			if (rail.kind !== 'filter' || previous?.kind !== 'filter') continue;
-			const key = rail.keys.find((k) => k.size && !previous.keys.some((p) => p.size === k.size));
-			if (!key?.size || (size && size !== key.size)) continue;
-			size = key.size;
-			if (!(rail.masks[play.pins[i]] & key.bit)) continue;
-			if (card.sockets[i].readSelection && receipt.reader !== 'ready') continue;
-			enabled.push(rail.label);
-		}
-		if (size) return { size, label: enabled.join(' + ') || 'No route' };
-	});
-	const previousShift = $derived(shift.bonus ? base : shifts[shifts.indexOf(base) - 1]);
+	const previousShift = $derived(shifts[shifts.indexOf(shift) - 1]);
 	const reusable = $derived.by(() => {
 		if (previousShift?.card.id !== card.id || previousShift.card.sockets.length !== shift.card.sockets.length)
 			return;
 		if (shift.card.sockets.every((s, i) => s === previousShift.card.sockets[i]))
 			return memory.get(previousShift.key);
 	});
-	const cpuLab = $derived(
-		campaign?.map((s) => extras.get(s)).find((s) => s?.card.sockets.some((p) => p.floorScale)),
-	);
-	const next = $derived(shifts[shifts.indexOf(base) + 1]);
-	const cleared = $derived(campaign?.filter((s) => completed.includes(s.key)).length ?? 0);
-	const unfinished = $derived(campaign?.find((s) => !completed.includes(s.key)));
-	const nextLabel = $derived(
-		tutorial
-			? 'lesson'
-			: next && next.rank !== shift.rank && campaign
-				? next.rank
-				: next?.card.id === card.id
-					? 'goal'
-					: journey ? 'scenario' : 'chapter',
-	);
-	const nextExtra = $derived.by(() => {
-		if (!shift.bonus || next?.card.id !== card.id) return;
-		const linked = extras.get(next);
-		if (linked?.card.sockets === card.sockets) return linked;
-	});
+	const next = $derived(shifts[shifts.indexOf(shift) + 1]);
+	const cleared = $derived(campaign.filter((s) => completed.includes(s.key)).length ?? 0);
+	const unfinished = $derived(campaign.find((s) => !completed.includes(s.key)));
+	const nextLabel = $derived(next && next.rank !== shift.rank ? next.rank : next?.card.id === card.id ? 'goal' : 'scenario');
+
 	let forecast = $state(0);
 	let fleetPanel = $state<FleetPanel>();
 	let fleetPane = $state<HTMLElement>();
@@ -1626,14 +1574,9 @@
 	const goals = $derived(
 		shifts
 			.filter((g) => g.card.id === card.id)
-			.map((g) => {
-				const lab = extras.get(g);
-				return shift.bonus && lab?.card.sockets === card.sockets ? lab : g;
-			}),
 	);
 	const resumeGoal = $derived.by(() => {
-		if (!journey) return unfinished;
-		const here = shifts.indexOf(base);
+		const here = shifts.indexOf(shift);
 		return goals.find((s) => !completed.includes(s.key))
 			?? shifts.find((s, index) => index > here && !completed.includes(s.key))
 			?? unfinished;
@@ -1641,7 +1584,7 @@
 	const groupGoals = $derived(compact && goals.length > 3);
 	const inspecting = $derived(!running && !!stamp?.slip && !end);
 	let brief = $state<HTMLElement>();
-	const menu = $derived(chapterIndex(campaign ?? (rank.endsWith(' kits') ? kitShifts : playable)));
+	const menu = $derived(chapterIndex(campaign));
 	const searching = $derived(!!search.trim());
 	const groups = $derived(chapterMatches(menu, rank.replace(' kits', ''), search));
 	function visit(pad: number, center = false) {
@@ -1736,7 +1679,7 @@
 			if (sites) layouts.set(board.key, sites);
 		}
 		try {
-			completed = record(storage ?? localStorage, board, pins, completed, boards, saveSlot, sites, size);
+			completed = record(localStorage, board, pins, completed, campaign, 'scenarios', sites, size);
 			stored = true;
 		} catch {
 			stored = false;
@@ -1918,8 +1861,7 @@
 		if (intent === 'visit') {
 			const program = p.receipt.program;
 			// A campaign level opens on the whole floor. The player opens a roof from its host.
-			const open = !journey && (hasPodDeck(p) || (program?.hosts.length === 1 && !program.options?.openService));
-			roofIndex = open ? 0 : -1;
+			roofIndex = -1;
 		}
 		inspected = false;
 		if (heightsChanged || roofChanged) resize();
@@ -1978,7 +1920,7 @@
 		running = false;
 		yard = { board, props };
 		saveCheckpoint(board);
-		const query = urlFor(board).replace('&mode=kits', '');
+		const query = urlFor(board);
 		if (location.search !== query) void tick().then(() => {
 			if (yard?.props === props) replaceState('/campaign' + query, page.state);
 		});
@@ -1990,7 +1932,6 @@
 		clearTool();
 		magnify = false;
 		showGoals = collapsed = false;
-		if (!campaign) memory.set(shift.key, play.pins);
 		selected = slot = -1;
 		benchmark = previous = undefined;
 		history = [];
@@ -2002,57 +1943,32 @@
 		}
 		// Reattach the ordinary floor before measuring its new geometry.
 		if (yard) flushSync(() => { yard = undefined; });
-		const continuing = advancing && (!!s.level || cronLab.includes(s)) && shift.card.id === s.card.id;
+		const continuing = advancing && shift.card.id === s.card.id;
 		// A chapter can have a second bench with different equipment. Keep
 		// each build on its own bench when moving between successive goals.
 		const compatible = (from?: Shift) =>
 			from?.card.id === s.card.id &&
 			s.card.sockets.length === from.card.sockets.length &&
 			s.card.sockets.every((v, i) => v === from.card.sockets[i]);
-		const previousBench = shift.bonus
-			? base
-			: s.bonus && previousShift
-				? extras.get(previousShift)
-				: undefined;
 		const carriedFrom = priorGoal && priorGoal !== s ? priorGoal
-			: continuing && compatible(shift) ? shift
-			: continuing && compatible(previousBench) ? previousBench : undefined;
+			: continuing && compatible(shift) ? shift : undefined;
 		const carried = carriedFrom === shift ? play.pins : carriedFrom && memory.get(carriedFrom.key);
 		const carriedRoof = carriedFrom === shift ? play.roofSize : carriedFrom && roofSizes.get(carriedFrom.key);
 		const remembered = memory.get(s.key);
 		// Continue at the same physical bench when the next brief carries
 		// this installation. A different set of hosts gets its own entry view.
 		const sameBench = continuing && compatible(shift) ? roofIndex : undefined;
-		const useCurrent = !s.level && s.bonus && base === shift && s.card.sockets.length === play.pins.length;
-		install(new Playback(s, remembered ?? carried ?? (useCurrent ? play.pins : s.card.start),
-			remembered ? roofSizes.get(s.key) : carried ? carriedRoof : useCurrent ? play.roofSize : undefined), 0,
+		install(new Playback(s, remembered ?? carried ?? s.card.start,
+			remembered ? roofSizes.get(s.key) : carried ? carriedRoof : undefined), 0,
 			layouts.get(priorGoal?.key ?? s.key) ?? (carried && compatible(shift) ? layout : []));
 		if (sameBench === -1 || (sameBench !== undefined && play.receipt.program?.hosts[sameBench]))
 			roofIndex = sameBench;
 		if (continuing)
-			carry = campaign
-				? remembered
-					? 'Build restored'
-					: carried
-						? 'Build carried over'
-						: 'New equipment'
-				: remembered
-					? 'Restored your earlier build.'
-					: carried
-						? 'Your build carried over. ' + (s.level ? 'Starter' : 'Reset') + ' loads the example fault.'
-						: 'New equipment for this experiment.';
+			carry = remembered ? 'Build restored' : carried ? 'Build carried over' : 'New equipment';
 		resize();
 		refitSavedRoof();
-		replaceState(
-			tutorial
-				? '/tutorial?lesson=' + encodeURIComponent(s.key)
-				: campaign
-					? '/campaign' + urlFor(s).replace('&mode=kits', '')
-					: '/preview/pallet-works' + urlFor(s),
-			page.state,
-		);
-		if (campaign) field.closest('main')?.scrollTo(0, 0);
-		else if (s.level || cronLab.includes(s)) window.scrollTo(0, 0);
+		replaceState('/campaign' + urlFor(s), page.state);
+		field.closest('main')?.scrollTo(0, 0);
 	}
 	function restart(pins: readonly number[] = card.start, sites: Layout = [], size = pins === card.start ? undefined : play.roofSize) {
 		history.push({ play, layout });
@@ -2357,29 +2273,23 @@
 		const query = new URLSearchParams(location.search);
 		const id = query.get('chapter'),
 			goal = Number(query.get('goal')) || 1;
-		const course = campaign ?? (query.get('mode') === 'kits' ? kitShifts : playable);
 		let recent: Shift | undefined;
-		if (campaign) {
-			try {
-				const data = resume(storage ?? localStorage, boards, saveSlot);
-				completed = data.completed;
-				memory = data.builds;
-				roofSizes = data.roofs;
-				layouts = data.layouts;
-				if (!id) recent = boards.find((s) => s.key === data.last);
-			} catch {
-				// A private window can still play the entire course.
-			}
+		try {
+			const data = resume(localStorage, campaign, 'scenarios');
+			completed = data.completed;
+			memory = data.builds;
+			roofSizes = data.roofs;
+			layouts = data.layouts;
+			if (!id) recent = campaign.find((s) => s.key === data.last);
+		} catch {
+			// A private window can still play the entire course.
 		}
 		const first =
-			course.find((s) => s.card.id === id && s.card.goal === goal) ??
-			course.find((s) => s.card.id === id) ??
-			course[0];
-		const initial =
-			(tutorial && tutorial.find((s) => s.key === query.get('lesson'))) ??
-			recent ??
-			(query.get('extra') === '1' ? (extras.get(first) ?? first) : first);
-		const from = checkpoint(initial, course, memory) ?? initial;
+			campaign.find((s) => s.card.id === id && s.card.goal === goal) ??
+			campaign.find((s) => s.card.id === id) ??
+			campaign[0];
+		const initial = recent ?? first;
+		const from = checkpoint(initial, campaign, memory) ?? initial;
 		const pins = memory.get(from.key) ?? initial.card.start;
 		if (initial.card.shipyard && Shipyard) enterYard(initial, initial.card.shipyard, pins);
 		else {
@@ -2483,7 +2393,7 @@
 
 <svelte:head
 	><title
-		>{tutorial ? 'Tutorial · ' : ''}{yard?.board.card.title ?? card.title} · {campaign ? 'Scale Me to the Moon' : 'Pallet Works'}</title
+		>{yard?.board.card.title ?? card.title} · Scale Me to the Moon</title
 	></svelte:head
 >
 <svelte:window
@@ -2496,7 +2406,7 @@
 			else if (selected >= 0) closeParts();
 			else clearTool();
 		}
-		if (campaign && !panel && !e.repeat && e.key === 'Alt') {
+		if (!panel && !e.repeat && e.key === 'Alt') {
 			e.preventDefault();
 			details = !details;
 		}
@@ -2504,26 +2414,20 @@
 />
 {#snippet verdict()}
 	<RunVerdict
-		{brief} {campaign} {card} {check} {cleared} {compact} {compared} {delivery} {extra} {incident}
-		{lab} {magnify} {missedTrip} {next} {nextExtra} {nextLabel} {play} {practice} {prior} {receipt}
-		{recipe} {replayIssue} {shift} {track} {trip} {tutorial} {unfinished} {uplinkFocus} {dismiss}
+		{campaign} {card} {check} {cleared} {compact} {compared} {delivery} {incident}
+		{magnify} {missedTrip} {next} {nextLabel} {play} {prior} {receipt}
+		{recipe} {replayIssue} {shift} {track} {trip} {unfinished} {uplinkFocus} {dismiss}
 		{jump} {open} {seek} {watchContact}
 	/>
 {/snippet}
 {#snippet chapterPicker()}
 	<button
 		class="pick"
-		aria-label={tutorial ? 'Lessons' : journey ? 'Scenarios' : 'Chapters'}
-		title={tutorial ? 'Lessons and main menu' : journey ? 'Scenarios and main menu' : 'Chapters and main menu'}
+		aria-label="Scenarios"
+		title="Scenarios and main menu"
 		onclick={() => {
 			if (running) seekFloor(clock.playhead);
-			rank = campaign
-				? shift.rank
-				: shift.level
-					? shift.rank + ' kits'
-					: shift.rank === 'Lab'
-						? 'Junior'
-						: shift.rank;
+			rank = shift.rank;
 			search = '';
 			panel = 'chapters';
 		}}
@@ -2532,9 +2436,9 @@
 {/snippet}
 {#snippet transport()}
 	<TransportBar
-		{chapterPicker} {action} {art} {at} {campaign} {card} {clock} {description} {dispatchFocus}
+		{chapterPicker} {action} {art} {at} {card} {clock} {description} {dispatchFocus}
 		{dispatchPane} {end} {followingJob} {iconControls} {items} {lesson} {logEntry} {magnify}
-		{missingDock} {play} {projector} {readerFocus} {receipt} {reset} {reusable} {roofRepair}
+		{missingDock} {play} {projector} {readerFocus} {receipt} {reset} {roofRepair}
 		{rowFocus} {running} {time} {tracingAddress} {track} {undoCount} {watched} {watchingHours}
 		{watchRead} {watchUntil} {workerLine} {clearTool} {customers} {finish} {receipts}
 		{refitSavedRoof} {restart} {revealOrders} {seekFloor} {toggle} {undo} {zoomPacket} bind:details
@@ -2556,19 +2460,19 @@
 
 {#snippet briefPanel()}
 	<BriefPanel
-		{verdict} {addressVisit} {at} {base} {bill} {campaign} {card} {carry} {check} {clock} {deckOpen}
+		{addressVisit} {at} {bill} {card} {carry} {check} {clock} {deckOpen}
 		{delivery} {deliveryMiss} {description} {details} {diskNote} {dispatchFocus} {dispatchNote}
 		{displayed} {dropped} {earlier} {editing} {editSteps} {end} {fault} {field} {fleetChange}
 		{fleetHour} {floor} {followed} {followingJob} {forecast} {height} {hint} {hourly} {incident}
-		{input} {inspectedStage} {inspecting} {items} {jobStep} {jobVisit} {joint} {journey}
-		{keyedTable} {kitFocus} {kitNote} {later} {lesson} {logEntry} {magnify} {newRoute} {nextChange}
+		{input} {inspectedStage} {inspecting} {items} {jobStep} {jobVisit} {joint}
+		{keyedTable} {kitFocus} {kitNote} {later} {lesson} {logEntry} {magnify} {nextChange}
 		{nextPair} {nextStep} {order} {orderPage} {pageCount} {pairing} {pairNote} {pairStep} {pending}
 		{pinnedRead} {play} {previous} {previousPair} {prevStep} {productionJob} {productionNote}
 		{readerFocus} {readNote} {readTrip} {receipt} {recipe} {recipeStep} {replies} {replyLabel}
 		{request} {requestLabel} {restored} {result} {returnToMiss} {running} {savedRecipe} {sharedRack}
 		{shift} {showingOrder} {showingResult} {showTrace} {site} {soloReads} {spare} {stableVisit}
 		{stage} {staleRoute} {stamp} {stepped} {streamVisit} {time} {tracingAddress} {track} {trip}
-		{tripNote} {tutorial} {unit} {viewingRows} {watched} {watchUntil} {width} {browseBox} {focus}
+		{tripNote} {unit} {viewingRows} {watched} {watchUntil} {width} {browseBox} {focus}
 		{jump} {open} {openFleet} {receipts} {seek} {selectForecast} {targets} {toggle} {trackAddress}
 		{trackJob} {trackStream} {visit} {visitStream} {watchAddress} {watchJob} {watchPeak}
 		{watchScale} {zoomPacket} bind:brief bind:caseView bind:inside bind:inspected bind:saved
@@ -2602,42 +2506,11 @@
 			</header>
 		{:else}
 		<header>
-			{#if !campaign}{@render chapterPicker()}{/if}
 			<div class="title" title={chapter}>
-				{#if tutorial && lesson}
-					<button
-						class="lesson-list"
-						onclick={() => {
-							if (running) seek(clock.playhead);
-							panel = 'chapters';
-						}}>Tutorial {tutorial.indexOf(lesson) + 1}/{tutorial.length} · {lesson.topic} ▾</button
-					>
-				{:else if !journey && (!campaign || details)}<small>{chapter}</small>{/if}
-				<h1>{journey ? shift.chapter : card.title}</h1>
+				<h1>{shift.chapter}</h1>
 			</div>
-			{#if groupGoals && !journey}
-				<button
-					class="goal-count"
-					aria-expanded={showGoals}
-					aria-label="Choose goal"
-					title="Choose goal"
-					onclick={() => (showGoals = !showGoals)}>{card.goal} / {goals.length}</button
-				>
-			{/if}
-			{#if !tutorial && !journey && (!campaign || (goals.length > 1 && (!groupGoals || showGoals)))}<nav
-					class:expanded={groupGoals}
-					aria-label="Goals"
-				>
-					{#each goals as s}
-						<button
-							class:chosen={s === shift}
-							title={s.card.title}
-							aria-label={'Goal ' + s.card.goal}
-							aria-pressed={s === shift}
-							onclick={() => open(s)}>{completed.includes(s.key) ? '✓' : s.card.goal}</button
-						>
-					{/each}
-				</nav>{/if}
+
+
 			{#if receipt.clients?.length}
 				<button class="people" title="Customers" aria-label="Customers" onclick={customers}>
 					<PixelIcon name="Users" size={16} />{#if !compact} Customers{/if}
@@ -2859,7 +2732,7 @@
 						class:outage={outage(i)} class:reader={!!cells}
 						class:fixed
 						class:quiet={!track && !sizing && !details && !receipt.fitted?.[i]?.offline && !pods?.pending && !disk &&
-							((!building && fixed) || (journey && tool === undefined && !pods && !rack && !gauge && !play.bays[i] && !card.site))}
+							((!building && fixed) || (tool === undefined && !pods && !rack && !gauge && !play.bays[i] && !card.site))}
 						aria-label={screen && proof ? 'Project film #' + proof.key : pick ? (waiting ? 'Select a waiting ' : 'Find next ') + pick.item + (waiting ? '' : ' arrival')
 							: paired ? 'Pod press · ' + (time && nextChange ? 'Next change' : 'Peak')
 							: owners && !tool && !details ? pad.name + ' · Inspect'
@@ -3263,7 +3136,6 @@
 							<FloorControls
 								{installed} live={receipt.fitted?.[i]?.tier}
 								{sample}
-								newSize={newRoute?.size}
 								reader={receipt.reader}
 								{card}
 								slots={pins}
@@ -3413,7 +3285,7 @@
 				{/if}
 				{#if building && !running && !details && !magnify && !panel && selected < 0}
 					<ConstructionTools {ghosts} switches={fittings.installed} {fitSwitch} wireOwner={focus} {floor} base={baseFloor} {play} {art} {layout} {field} {tool}
-						start={linkSlot} fiberHint={fiberGroup?.hint} choose={chooseTool} {put} {cut} {cuts} bind:cutting platforms={platformPads} tutorial={!!tutorial} />
+						start={linkSlot} fiberHint={fiberGroup?.hint} choose={chooseTool} {put} {cut} {cuts} bind:cutting platforms={platformPads} />
 				{/if}
 			{:else}<span class="loading">{hint || 'Fitting machines…'}</span>{/if}
 		</div>
@@ -3510,7 +3382,7 @@
 	{#if !integrated && selected >= 0}{@render fitting()}{/if}
 	{#snippet fitting()}
 		<PartFitter
-			{aiming} {art} {at} {bay} {building} {campaign} {card} {contacts} {control} {cue} {dispatches}
+			{aiming} {art} {at} {bay} {building} {card} {contacts} {control} {cue} {dispatches}
 			{dispatchFocus} {integrated} {keyedTable} {layout} {linkedTool} {machineStops} {opened}
 			{operable} {operations} {play} {projector} {readers} {receipt} {selected} {socket} {tableRows}
 			{time} {choiceStyle} {chooseTool} {closeParts} {entryText} {fit} {focus} {inspectHost} {jump}
@@ -3593,7 +3465,7 @@
 		{/if}
 	</GameWindow>
 	<GameWindow
-		title={journey ? shift.chapter + ' · Goal ' + card.goal : card.title}
+		title={shift.chapter + ' · Goal ' + card.goal}
 		icon={panel === 'targets' ? 'Crosshair' : 'Receipt'}
 		size={panel === 'receipts' && campaign && magnify ? 'large' : 'standard'}
 		open={panel === 'receipts' || panel === 'targets'}
@@ -3601,7 +3473,7 @@
 		closeLabel={panel === 'targets' ? 'Close targets' : 'Close receipts'}
 	>
 		{#if panel === 'targets'}
-			{#if journey}<small>Goal {card.goal} of {shift.total} · {shift.followup ?? card.title}</small>{/if}
+			<small>Goal {card.goal} of {shift.total} · {shift.followup ?? card.title}</small>
 			<p>{card.brief}</p>
 			{#if card.site}<p>Connect two machines with Fiber. To share a trunk, select a machine with multiple links and place a Switch for up to {fiberPitchLimit - 1} branches or Fabric for up to {fabricBranches}. Remove restores the direct runs. Timing, capacity and rent stay the same.</p>{/if}
 			{#if card.site && end && play.passed}<p>{card.lesson}</p>{/if}
@@ -3628,7 +3500,7 @@
 					{#if visible}<TargetMeter check={c} before={previous?.checks[i]} />{/if}
 				</div>
 			{/each}
-			{#if journey && shift.premise}
+			{#if shift.premise}
 				<details class="context"><summary>Scenario brief</summary><p>{shift.premise}</p></details>
 			{/if}
 		{/if}
@@ -3655,15 +3527,13 @@
 			{/each}
 		{/if}
 	</GameWindow>
-	{#if campaign && !card.site}
+	{#if !card.site}
 		<GameWindow title={play.passed ? 'Goal passed' : 'Goal missed'} icon={play.passed ? 'Check' : 'X'}
 			tone={play.passed ? 'success' : 'warning'} open={panel === 'result'} {dismiss} closeLabel="Close result">
 			{#if panel === 'result' && end}
 				{@render verdict()}
 				<div class="row result-actions">
-					{#if play.passed && nextExtra}
-						<button class="advance" onclick={() => nextExtra && open(nextExtra, true)}>Next lab →</button>
-					{:else if play.passed && next && unfinished}
+					{#if play.passed && next && unfinished}
 						<button class="advance" title={next.card.title} onclick={() => open(next, true)}>Next {nextLabel} →</button>
 					{/if}
 					{#if at >= 0}<button onclick={receipts}><PixelIcon name="Receipt" size={16} />Receipts</button>{/if}
@@ -3677,9 +3547,9 @@
 
 {#snippet chapterMenu()}
 	<ChapterMenu
-		{base} {campaign} {card} {cleared} {completed} {course} {cpuLab} {groups} {journey} {lab}
-		{layouts} {lesson} {other} {panel} {practice} {previousShift} {reusable} {searching} {shift}
-		{stored} {tutorial} {unfinished} {yard} {dismiss} {open} {receipts} {restart} {targets}
+		{campaign} {card} {cleared} {completed} {groups}
+		{layouts} {panel} {previousShift} {reusable} {searching} {shift}
+		{stored} {unfinished} {yard} {dismiss} {open} {restart} {targets}
 		bind:rank bind:search
 	/>
 {/snippet}
@@ -3880,27 +3750,19 @@
 		gap: 3px;
 		padding: 3px 3px 3px 6px;
 	}
-	.flight .compact header :is(h1, .title small, .lesson-list) { color: white; }
-	.flight .compact header button:not(.lesson-list) {
+	.flight .compact header h1 { color: white; }
+	.flight .compact header button {
 		border: 1px solid;
 		border-color: var(--desktop-bevel);
 		background: var(--lunar-panel);
 		color: black;
 	}
-	.flight .compact header button:not(.lesson-list):is(:hover, :focus-visible, [aria-pressed=true]) {
+	.flight .compact header button:is(:hover, :focus-visible, [aria-pressed=true]) {
 		background: white;
 		color: var(--desktop-title);
 	}
-	.flight .console button:not(.lesson-list):hover { background-color: var(--lunar-inset); }
+	.flight .console button:hover { background-color: var(--lunar-inset); }
 	@media (max-width: 740px) {
-		.flight .title small {
-			font-size: 10px;
-		}
-		.flight header nav {
-			flex-wrap: wrap;
-			max-width: 49%;
-			gap: 2px;
-		}
 		.flight h1 {
 			overflow-wrap: anywhere;
 		}
@@ -3979,13 +3841,6 @@
 	small {
 		font: var(--game-label);
 		color: var(--lunar-muted);
-	}
-	nav {
-		display: flex;
-		gap: 4px;
-	}
-	nav button {
-		min-width: 36px;
 	}
 	.stage {
 		position: relative;
@@ -4297,10 +4152,8 @@
 		padding: var(--ui-seam) var(--ui-gap);
 		border: 0;
 	}
-	.workbench .console > header small { color: #ddd; }
 	.workbench .console { max-width: 900px; }
 	.workbench .console > header h1 { margin: 0; color: inherit; }
-	.workbench .console > header .pick { display: grid; place-items: center; }
 	.workbench .machine:not(.here, .miss, .active, .destination, .outage, :hover, :focus-visible) {
 		background: transparent;
 		border-color: transparent;
@@ -4370,13 +4223,6 @@
 		}
 		h1 {
 			font-size: 17px;
-		}
-		header small {
-			font-size: 11px;
-		}
-		nav button {
-			min-width: 27px;
-			padding: 6px;
 		}
 		button,
 		.slip button {
@@ -4517,14 +4363,6 @@
 		width: min(calc(100% - 2 * var(--desktop-gap)), 382px);
 		margin: 0 var(--desktop-gap);
 	}
-	.flight button.lesson-list {
-		color: var(--lunar-sand);
-		font: var(--game-label);
-		background: transparent;
-		padding: 3px 0;
-		text-align: left;
-		border: none;
-	}
 	.compact header {
 		flex-wrap: wrap;
 		gap: 6px;
@@ -4533,26 +4371,6 @@
 		font-size: 18px;
 		line-height: 1.25;
 		color: var(--lunar-light);
-	}
-	.compact nav {
-		flex-wrap: wrap;
-		max-width: 50%;
-	}
-	.flight .compact header nav.expanded {
-		order: 1;
-		max-width: 100%;
-		flex-basis: 100%;
-	}
-	.compact nav button,
-	.goal-count {
-		font-size: 13px;
-		padding: 3px;
-		min-width: 30px;
-		min-height: 30px;
-		border-width: 1px;
-	}
-	.goal-count {
-		padding-inline: 8px;
 	}
 	@media (min-width: 560px) and (max-width: 899px) and (max-height: 520px) {
 		/* Keep the followed crew and its stops together while the player
@@ -4626,14 +4444,13 @@
 	}
 	.flight .transport button:active,
 	.views button:active,
-	.flight .compact header button:active:not(.lesson-list) { border-color: var(--desktop-pressed); }
+	.flight .compact header button:active { border-color: var(--desktop-pressed); }
 	@media (min-width: 960px) and (pointer: fine) {
 		.flight .compact header {
 			padding: var(--ui-seam) var(--ui-seam) var(--ui-seam) var(--ui-gap);
 			gap: var(--ui-seam);
 		}
-		.flight .compact header nav { gap: var(--ui-seam); }
-		.flight .compact header button:not(.lesson-list) {
+		.flight .compact header button {
 			min-width: var(--ui-key-height);
 			min-height: var(--ui-key-height);
 			padding: var(--ui-key-padding);
@@ -4642,7 +4459,6 @@
 		.flight .compact header button.people {
 			padding-inline: var(--ui-seam);
 		}
-		.flight button.lesson-list { padding-block: 0; }
 		.flight .views button {
 			min-width: var(--ui-tool-size);
 			min-height: var(--ui-key-height);
@@ -4688,7 +4504,6 @@
 		   tabs with the tray, ahead of the longer mission text. */
 		.flight .console:has(:global(.magnify)) header { flex-wrap: wrap; }
 		.flight .console:has(:global(.magnify)) .title { flex-basis: 100%; }
-		.flight .console:has(:global(.magnify)) header nav { max-width: none; }
 		.flight .transport button {
 			min-width: 32px;
 			padding: 3px;

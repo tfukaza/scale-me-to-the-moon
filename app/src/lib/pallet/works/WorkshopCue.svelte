@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import type { Cue } from './tutorial';
+	import type { Cue } from './campaign-lessons';
 	import { cuePosition, type CuePosition } from './cue-position';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import type { Glyph } from '$lib/factory/pixel-glyphs';

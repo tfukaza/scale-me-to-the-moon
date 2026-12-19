@@ -10,7 +10,7 @@
 	import { printFloor } from './floor';
 	import type { Playback } from './playback';
 
-	let { ghosts, switches, fitSwitch, wireOwner, floor, base, play, art, layout, field, tool, start, fiberHint, choose, put, cut, cuts, cutting = $bindable(-1), platforms, tutorial }: {
+	let { ghosts, switches, fitSwitch, wireOwner, floor, base, play, art, layout, field, tool, start, fiberHint, choose, put, cut, cuts, cutting = $bindable(-1), platforms }: {
 		ghosts?: readonly FiberSwitch[];
 		switches: readonly FiberSwitch[];
 		fitSwitch: (s: FiberSwitch) => void;
@@ -30,7 +30,6 @@
 		cuts: readonly CutHandle[];
 		cutting?: number;
 		platforms: ReadonlySet<number>;
-		tutorial: boolean;
 	} = $props();
 
 	const card = $derived(play.shift.card);
@@ -261,7 +260,7 @@
 	{/each}
 {/if}
 <nav class="desktop-panel game-keys" data-tool-group aria-label="Construction">
-	{#if tip && (!tutorial || targetCable)}<output class:danger={targetCable}>{tip}</output>{/if}
+	{#if tip}<output class:danger={targetCable}>{tip}</output>{/if}
 	{#each layout as site, i}
 		{#if !site && !card.site}
 			{@const name = card.pads[i].name}

@@ -31,7 +31,7 @@ const reply: Block = { kind: 'reply', direction: 0 };
 /** One admission splitter feeds both processors. The bottom processor
  * accepts either a second ticket or the first processor's matched rows.
  * Their elbow is a single socket, so facing outputs cannot form a loop. */
-export function processingRoof(lanes: Lanes) {
+function processingRoof(lanes: Lanes) {
 	const grid: Cells = Array(16).fill(null);
 	const cpus = [6, 9];
 	grid[1] = { kind: 'in', direction: 1 };

@@ -2,8 +2,36 @@
 // only the visible bench (built pads, cables, roof program, last run), and
 // the measured run alone decides whether a goal passes.
 import type { Shift } from './catalog';
-import type { Bench, Cue, Lesson } from './tutorial';
-import type { Mark } from './types';
+import type { Layout, Tool } from './construction';
+import type { Mark, Receipt } from './types';
+
+export interface Cue {
+	text: string;
+	target?: string;
+	fitting?: boolean;
+	wire?: number;
+}
+export interface Bench {
+	pins: readonly number[];
+	aiming?: boolean;
+	lead: number;
+	tool?: Tool;
+	layout?: Layout;
+	deckOpen?: boolean;
+	slot: number;
+	selected: number;
+	/** The roof cell whose settings are open, or -1. */
+	cell?: number;
+	ran: boolean;
+	attempted: boolean;
+	receipt: Receipt;
+	inspectedTable: boolean;
+}
+export interface Lesson extends Shift {
+	topic: string;
+	guide: (bench: Bench) => Cue;
+	watch: (mark?: Mark) => string;
+}
 
 type Guide = (bench: Bench, shift: Shift) => Cue;
 

@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { hourLabel } from './calendar-replay';
 	import { evidence, goalText, measure, missed, timestamp } from '$lib/pallet/works/playback';
-	import type { Lesson } from './tutorial';
 	import type { UplinkFocus, UplinkTrip } from './uplink-trace';
 	import type { Shift } from '$lib/pallet/works/catalog';
 	import type { ForecastTrace } from '$lib/pallet/works/fleet-trace';
@@ -9,7 +8,6 @@
 	import type { Check, Mark, OrderCard, Receipt } from '$lib/pallet/works/types';
 
 	let {
-		brief,
 		campaign,
 		card,
 		check,
@@ -17,16 +15,12 @@
 		compact,
 		compared,
 		delivery,
-		extra,
 		incident,
-		lab,
 		magnify,
 		missedTrip,
 		next,
-		nextExtra,
 		nextLabel,
 		play,
-		practice,
 		prior,
 		receipt,
 		recipe,
@@ -34,7 +28,6 @@
 		shift,
 		track,
 		trip,
-		tutorial,
 		unfinished,
 		uplinkFocus,
 		dismiss,
@@ -43,24 +36,19 @@
 		seek,
 		watchContact,
 	}: {
-		brief: HTMLElement | undefined;
-		campaign: readonly Shift[] | undefined;
+		campaign: readonly Shift[];
 		card: OrderCard;
 		check: Check;
 		cleared: number;
 		compact: boolean;
 		compared: { check: Check; before: Check | undefined; wait: number; delta: string; };
 		delivery: Mark | undefined;
-		extra: Shift | undefined;
 		incident: Mark;
-		lab: boolean;
 		magnify: boolean;
 		missedTrip: UplinkTrip | undefined;
 		next: Shift;
-		nextExtra: Shift | undefined;
 		nextLabel: string;
 		play: Playback;
-		practice: boolean;
 		prior: Check | undefined;
 		receipt: Receipt;
 		recipe: NonNullable<Mark['models']>['recipe'] | undefined;
@@ -68,7 +56,6 @@
 		shift: Shift;
 		track: ForecastTrace | undefined;
 		trip: UplinkTrip | undefined;
-		tutorial: readonly Lesson[] | undefined;
 		unfinished: Shift | undefined;
 		uplinkFocus: UplinkFocus | undefined;
 		dismiss: () => void;
@@ -87,16 +74,12 @@
 		</div>
 	{/if}
 	{#if play.passed}
-		{#if !tutorial}<p>{card.lesson}</p>{/if}
+		<p>{card.lesson}</p>
 		{#if play.inspect >= 0}<button onclick={() => jump(play.inspect)}>Inspect return</button>{/if}
-		{#if shift.bonus && play.problem >= 0 && !card.cargo}
-			<button onclick={() => jump(play.problem)}>Trace late reply</button>
-		{/if}
 	{/if}
 {/snippet}
 <div class="result" class:passed={play.passed} aria-live="polite">
-	{#if campaign}
-		<details open>
+	<details open>
 			<summary>{play.passed ? 'Why it worked' : 'Review run'}</summary>
 			{#if receipt.review?.note && (!receipt.review.onlyHere || receipt.review.box === delivery)}
 				<p>{receipt.review.note}</p>
@@ -110,37 +93,24 @@
 			{/if}
 			{@render review()}
 		</details>
-	{:else}
-		<p>
-			<strong>{play.passed ? 'Shipment cleared' : 'Try another arrangement'}</strong>
-			{goalText(check)} · {prior ? measure(prior) + ' → ' : ''}{measure(check)}
-		</p>
-	{/if}
-	{#if play.passed && nextExtra && (!campaign || magnify)}
-		<button onclick={() => nextExtra && open(nextExtra, true)}>Extra shift · {nextExtra.card.title}</button>
-	{/if}
-	{#if play.passed && campaign && !unfinished}
-		<strong
-			>{tutorial ? 'Tutorial' : lab ? 'Lab' : 'Campaign'} complete · {cleared} / {campaign.length}
-			{tutorial ? 'lessons' : 'goals'}</strong
-		>
-		{#if tutorial}<a href="/campaign">Play campaign</a>{:else if !lab && !practice}<a href="/shipyard">Sky prints · Staff</a>{/if}
+	{#if play.passed && !unfinished}
+		<strong>Campaign complete · {cleared} / {campaign.length} goals</strong>
 		<a href="/">Main menu</a>
-	{:else if play.passed && next && (!campaign || magnify)}<button onclick={() => open(next, true)}
+	{:else if play.passed && next && magnify}<button onclick={() => open(next, true)}
 			>Next {nextLabel} →</button
 		>
 	{:else if play.passed && !next && unfinished}
 		<button onclick={() => unfinished && open(unfinished, true)}
-			>First unfinished {tutorial ? 'lesson' : 'goal'} →</button
+			>First unfinished goal →</button
 		>
-	{:else if campaign && !magnify && !play.passed && incident && (incident.at < receipt.duration || ((play.assembly || play.dispatch || play.uplink) && play.replayContact))}
+	{:else if !magnify && !play.passed && incident && (incident.at < receipt.duration || ((play.assembly || play.dispatch || play.uplink) && play.replayContact))}
 		{#if play.replayContact}
 			<button onclick={() => { dismiss(); watchContact(); }}>{play.replayContact.title}{uplinkFocus && missedTrip && missedTrip !== trip ? ' · ' + missedTrip.name : ''} ↺</button>
 		{:else}
 			{@const start = receipt.marks[replayIssue].at}
 			<button onclick={() => { dismiss(); seek(start, replayIssue); }}>See {#if receipt.calendar && receipt.calendar.forecasts.length > 1}{receipt.calendar.forecasts[receipt.marks[replayIssue].forecast ?? receipt.calendar.focus].name} · {/if}{track ? hourLabel(start) : timestamp(start)} ↺</button>
 		{/if}
-	{:else if !play.passed && play.problem >= 0 && (!campaign || magnify)}<button
+	{:else if !play.passed && play.problem >= 0 && magnify}<button
 			onclick={() => jump(play.problem)}
 			>{incident?.models?.edit
 				? 'Trace edit'
@@ -159,26 +129,13 @@
 								: 'Trace incident'}</button
 		>{/if}
 </div>
-{#if !campaign}{@render review()}{/if}
-{#if play.passed}
-	{#if extra && !shift.bonus}
-		<button
-			onclick={() => {
-				if (extra) {
-					open(extra, !!extra.level);
-					brief?.scrollIntoView({ block: 'start' });
-				}
-			}}>Extra shift · {extra.card.title}</button
-		>
-	{/if}
-{/if}
 
 <style>
 	:global(.flight .console) *:is(:global(.ticket button:not(.inspect, .target)), .result button) {
 		border: 1px solid;
 		border-color: var(--desktop-bevel);
 	}
-	:global(.flight .console) button:not(.lesson-list):hover { background-color: var(--lunar-inset); }
+	:global(.flight .console) button:hover { background-color: var(--lunar-inset); }
 	:global(.flight .compact) .result summary { padding: 4px 0; }
 	:global(.compact) .result {
 		padding: 0;

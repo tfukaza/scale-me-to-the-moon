@@ -23,7 +23,7 @@
 	import type { poolReplay } from './pool-replay';
 	import type { ReadWindow } from './read-trace';
 	import type { StreamTicket } from './stream-trace';
-	import type { Lesson } from './tutorial';
+	import type { Lesson } from './campaign-lessons';
 	import type { UplinkTrip } from './uplink-trace';
 	import type { PaceClock } from '$lib/game/pace';
 	import type { Joint } from '$lib/game/packet-mark';
@@ -39,12 +39,9 @@
 	import type { Check, Mark, OrderCard, Receipt, Socket } from '$lib/pallet/works/types';
 
 	let {
-		verdict,
 		addressVisit,
 		at,
-		base,
 		bill,
-		campaign,
 		card,
 		carry,
 		check,
@@ -82,7 +79,6 @@
 		jobStep,
 		jobVisit,
 		joint,
-		journey,
 		keyedTable,
 		kitFocus,
 		kitNote,
@@ -90,7 +86,6 @@
 		lesson,
 		logEntry,
 		magnify,
-		newRoute,
 		nextChange,
 		nextPair,
 		nextStep,
@@ -142,7 +137,6 @@
 		track,
 		trip,
 		tripNote,
-		tutorial,
 		unit,
 		viewingRows,
 		watched,
@@ -175,12 +169,9 @@
 		saved = $bindable(),
 		sheet = $bindable(),
 	}: {
-		verdict: Snippet;
 		addressVisit: Visit | undefined;
 		at: number;
-		base: Shift;
 		bill: { text: string; pad?: number | undefined; } | undefined;
-		campaign: readonly Shift[] | undefined;
 		card: OrderCard;
 		carry: string;
 		check: Check;
@@ -218,7 +209,6 @@
 		jobStep: JobStep | undefined;
 		jobVisit: Mark | undefined;
 		joint: Joint | undefined;
-		journey: boolean;
 		keyedTable: Receipt['keyedTable'];
 		kitFocus: AssemblyWindow | undefined;
 		kitNote: string | undefined;
@@ -226,7 +216,6 @@
 		lesson: Lesson | undefined;
 		logEntry: string | undefined;
 		magnify: boolean;
-		newRoute: { size: number; label: string; } | undefined;
 		nextChange: number | undefined;
 		nextPair: number;
 		nextStep: number | undefined;
@@ -278,7 +267,6 @@
 		track: ForecastTrace | undefined;
 		trip: UplinkTrip | undefined;
 		tripNote: string | undefined;
-		tutorial: readonly Lesson[] | undefined;
 		unit: number;
 		viewingRows: boolean;
 		watched: { logged: number; counted: number; pending: number; oldestPendingMs: number | undefined; stroke: number | undefined; processing: number; counter: boolean; connected: boolean; } | undefined;
@@ -336,7 +324,7 @@
 			{receipt.connected} online · ${rent.value} / ${rent.target}/hr
 		</button>{/if}
 	{:else if card.cargo}
-		{#if !campaign || magnify}<div class="cutaway">
+		{#if magnify}<div class="cutaway">
 				<button
 					class="enlarge"
 					aria-label={magnify ? 'Reduce packet' : 'Enlarge packet'}
@@ -400,11 +388,11 @@
 			</div>
 		{/if}
 		<div class="order" class:watchingJob={(followingJob || followed) && !magnify && !details}>
-			{#if campaign && !magnify}
+			{#if !magnify}
 				<div class="ticket">
 					<button class="target" onclick={targets} aria-label="Targets" title="Targets"
 						aria-describedby={recipe ? 'recipe-times' : 'target-reading'}>
-						{#if journey && !recipe && !result}
+						{#if !recipe && !result}
 							<span class="brief-link"><PixelIcon name="Crosshair" size={18} />Goal details</span>
 						{:else}<PixelIcon name="Crosshair" size={18} />{/if}
 						{#if recipe}
@@ -435,12 +423,7 @@
 							</span>
 						{:else}
 							<span id="target-reading" class="promises">
-								{#if !journey || dispatchFocus}
-									<span>{dispatchFocus ? goalText(check) : card.promise ?? goalText(receipt.checks[0])}</span>
-								{/if}
-								{#if !journey && card.controls && receipt.checks[1]}
-									<span>{goalText(receipt.checks[1])}</span>
-								{/if}
+								{#if dispatchFocus}<span>{goalText(check)}</span>{/if}
 							</span>
 						{/if}
 						{#if !recipe && receipt.checks.length > 1 && (result || details)}
@@ -575,26 +558,14 @@
 					<small>{carry}</small>
 				{/if}
 				{#if hint && !lesson}<small>{hint}</small>
-				{:else if newRoute}<small>{newRoute.size} crews · {newRoute.label}</small>
-				{:else if sharedRack && !time && !running && !details}<small>{card.brief}</small>
-				{:else if carry && !tutorial && !time && !running && !journey}<small>{carry}</small>
-				{:else if details && !running && !journey}<small>{card.brief}</small>{/if}
+				{:else if sharedRack && !time && !running && !details}<small>{card.brief}</small>{/if}
 			{:else}
-				{#if !campaign}
-					<button class="bench-target" onclick={targets} title="Open brief and targets">
-						<PixelIcon name="Crosshair" size={18} />
-						<span>Brief</span>
-						{#if !end}
-							{#if card.promise}<PromiseStrip promise={card.promise} />{:else}{goalText(check)}{/if}
-						{/if}
-					</button>
-				{/if}
+
 				{#if end}
-					{#if !campaign}{@render verdict()}{/if}
 					{#if receipt.review?.note && receipt.review.note !== description && (!receipt.review.onlyHere || receipt.review.box === delivery)}<small
 							>{receipt.review.note}</small
 						>{/if}
-				{:else if campaign}<p>{card.brief}</p>{/if}
+				{:else}<p>{card.brief}</p>{/if}
 				{#if carry && !running && !time}<small>{carry}</small>{/if}
 				{#if description}
 					<strong class:stepNote={editing || !!joint}>{description}</strong>
@@ -774,8 +745,7 @@
 			}}>Results</button
 		>
 	{:else}<p>{card.brief}</p>{/if}
-	{#if shift.bonus && !campaign}<button onclick={() => open(base)}>Original load</button>{/if}
-	{#if (campaign && magnify) || (!campaign && !card.cargo)}
+	{#if magnify}
 		<button class="bench-target" onclick={targets} aria-label="Targets" title="Open brief and targets">
 			<PixelIcon name="Crosshair" size={18} />
 		</button>
@@ -873,7 +843,7 @@
 		border: 1px solid;
 		border-color: var(--desktop-bevel);
 	}
-	:global(.flight .console) button:not(.lesson-list):hover { background-color: var(--lunar-inset); }
+	:global(.flight .console) button:hover { background-color: var(--lunar-inset); }
 	:global(.flight .compact) .order { padding: 3px 6px 5px; box-sizing: border-box; }
 	:global(.flight .compact) .brief.watch { background: transparent; }
 	:global(.flight .compact) .checks { padding: 0; border: 0; }
@@ -1100,10 +1070,6 @@
 		gap: var(--ui-gap);
 	}
 	:global(.workbench) .bench-target { justify-self: start; text-align: left; }
-	:global(.workbench) .bench-target > span:first-of-type:not(:last-child) {
-		padding-inline-end: var(--ui-gap);
-		border-inline-end: 1px solid var(--lunar-edge);
-	}
 	:global(.workbench) .comparison { flex-wrap: wrap; gap: var(--ui-seam); }
 	:global(.workbench .game-keys) button:is(.chosen, [aria-pressed=true]) {
 		background: var(--desktop-title);

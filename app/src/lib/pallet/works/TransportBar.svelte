@@ -12,7 +12,7 @@
 	import type { OwnerWindow } from './migration-trace';
 	import type { ReadWindow } from './read-trace';
 	import type { RowWindow } from './roof-program';
-	import type { Lesson } from './tutorial';
+	import type { Lesson } from './campaign-lessons';
 	import type { PaceClock } from '$lib/game/pace';
 	import type { Shift } from '$lib/pallet/works/catalog';
 	import type { ForecastTrace } from '$lib/pallet/works/fleet-trace';
@@ -26,7 +26,6 @@
 		action,
 		art,
 		at,
-		campaign,
 		card,
 		clock,
 		description,
@@ -45,7 +44,6 @@
 		readerFocus,
 		receipt,
 		reset,
-		reusable,
 		roofRepair,
 		rowFocus,
 		running,
@@ -77,7 +75,6 @@
 		action: "Replay" | "Pause" | "Resume" | "Run";
 		art: Awaited<ReturnType<typeof worksArt>> | undefined;
 		at: number;
-		campaign: readonly Shift[] | undefined;
 		card: OrderCard;
 		clock: PaceClock;
 		description: string | undefined;
@@ -96,7 +93,6 @@
 		readerFocus: ReadWindow | undefined;
 		receipt: Receipt;
 		reset: "Starter" | "Reset";
-		reusable: readonly number[] | undefined;
 		roofRepair: boolean;
 		rowFocus: RowWindow | undefined;
 		running: boolean;
@@ -127,7 +123,7 @@
 </script>
 
 <div class="row">
-	{#if campaign}{@render chapterPicker()}{/if}
+	{@render chapterPicker()}
 	<button class="play" class:resume={!!lesson && !!time && !end && !running} disabled={!art || missingDock || roofRepair} onclick={toggle} aria-label={action}
 		title={roofRepair ? 'Refit the saved roof first' : missingDock ? 'Place the launch dock first' : action}>
 		<PixelIcon
@@ -144,33 +140,30 @@
 	<button data-reset onclick={() => restart()} title={reset} aria-label={reset}>
 		<PixelIcon name="RotateCcw" size={18} />
 	</button>
-	{#if !campaign || !card.site}
-		<button onclick={receipts} aria-label="Receipts" title="Receipts" disabled={!!campaign && at < 0}>
+	{#if !card.site}
+		<button onclick={receipts} aria-label="Receipts" title="Receipts" disabled={at < 0}>
 			<PixelIcon name="Receipt" size={18} />
 		</button>
 	{/if}
-	{#if campaign && !card.site && receipt.clients?.length}
+	{#if !card.site && receipt.clients?.length}
 		<button onclick={customers} aria-label="Customers" title="Customers">
 			<PixelIcon name="Users" size={18} />
 		</button>
 	{/if}
-	{#if campaign && !card.site && end}
+	{#if !card.site && end}
 		<button onclick={() => { if (running) seekFloor(clock.playhead); panel = 'result'; }}
 			aria-label="Result" title="Result" class:missed={!play.passed}>
 			<PixelIcon name={play.passed ? 'Check' : 'X'} size={18} />
 		</button>
 	{/if}
-	{#if !campaign && reusable}<button onclick={() => restart(reusable)}>Try prior build</button>{/if}
-	{#if campaign}
-		<button
-			data-settings
-			aria-label="Show settings"
-			aria-pressed={details}
-			class:chosen={details}
-			title="Show settings (Alt)"
-			onclick={() => (details = !details)}><PixelIcon name="Layers3" size={18} /></button
-		>
-	{/if}
+	<button
+		data-settings
+		aria-label="Show settings"
+		aria-pressed={details}
+		class:chosen={details}
+		title="Show settings (Alt)"
+		onclick={() => (details = !details)}><PixelIcon name="Layers3" size={18} /></button
+	>
 </div>
 <div class="row measure">
 	{#if roofRepair}<button onclick={refitSavedRoof} title="Make room for the separate modules, then refit the saved roof.">Refit saved modules</button>{/if}
@@ -179,7 +172,7 @@
 			<PixelIcon name="Boxes" size={18} /><span>Orders</span><span>↓</span>
 		</button>
 	{/if}
-	{#if campaign && card.cargo && !watched}
+	{#if card.cargo && !watched}
 		<span hidden id="packet-description">{logEntry || items || description || 'Requested parts'}</span
 		>
 		<button
@@ -215,7 +208,7 @@
 			clearTool();
 			finish();
 		}}
-		><PixelIcon name="StepForward" size={18} />{#if campaign && !iconControls.current}<span>Finish</span>{/if}</button
+		><PixelIcon name="StepForward" size={18} />{#if !iconControls.current}<span>Finish</span>{/if}</button
 	>
 </div>
 

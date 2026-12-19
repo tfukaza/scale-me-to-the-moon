@@ -9,7 +9,7 @@
 	import type { DispatchWindow } from './dispatch-trace';
 	import type { LocalBay } from './local-bay';
 	import type { readerFloor } from './reader-floor';
-	import type { Cue } from './tutorial';
+	import type { Cue } from './campaign-lessons';
 	import type { StockItem } from '$lib/game/packet-mark';
 	import type { Shift } from '$lib/pallet/works/catalog';
 	import type { DispatchStop } from '$lib/pallet/works/dispatch-board';
@@ -23,7 +23,6 @@
 		at,
 		bay,
 		building,
-		campaign,
 		card,
 		contacts,
 		control,
@@ -70,7 +69,6 @@
 		at: number;
 		bay: LocalBay | undefined;
 		building: boolean;
-		campaign: readonly Shift[] | undefined;
 		card: OrderCard;
 		contacts: ({ slot: number; x: number; y: number; width: number; height: number; }[] | undefined)[] | undefined;
 		control: FloorControl | undefined;
@@ -298,7 +296,7 @@
 					{/each}
 				{:else}
 					{#each socket.options as label, i}
-						{#if !campaign || socket.jack === undefined || i > 0}
+						{#if socket.jack === undefined || i > 0}
 						<button
 							data-part={i}
 							draggable="true"
@@ -311,7 +309,7 @@
 							onclick={() => fit(i)}
 						>
 							{#if socket.faces}<i class="piece" style={choiceStyle(socket.faces[i], true)}></i>
-							{:else if !campaign}<i style={choiceStyle(i)}></i>{/if}{label}
+							{/if}{label}
 						</button>
 						{/if}
 					{/each}{/if}

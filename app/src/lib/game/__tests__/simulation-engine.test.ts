@@ -34,12 +34,11 @@ import { ClientAgent, clientsAt } from '../resources/client';
 import { inspectOrder, inspectPage, piece } from '../resources/order';
 import { packPage } from '../resources/packing-slip';
 import { FeedProjection, PublicationHistory } from '../resources/feed-projection';
-import { bindBoard, extras, playable } from '../../pallet/works/catalog';
+import { bindBoard } from '../../pallet/works/catalog';
 import { campaign } from '../../pallet/works/course';
 import { path, type PathCard } from '../../pallet/works/path';
 import { programFor, programPins, programSockets, restoreRoof } from '../../pallet/works/roof-program';
 import { record, resume } from '../../pallet/works/progress';
-import { lessons } from '../../pallet/works/tutorial';
 import { workshopBoards } from '../../pallet/works/workshop-boards';
 import { line } from '../../pallet/works/line';
 import { withServerPool } from '../../pallet/works/line-cards';
@@ -2574,7 +2573,7 @@ describe('Applications on the shared engine', () => {
 	it('advances the shared clock and keeps payloads off dedicated controllers on every registered floor', () => {
 		const advance = vi.spyOn(Engine.prototype, 'advanceTo');
 		try {
-			for (const group of [campaign, lessons, workshopBoards, playable, [...extras.values()]]) {
+			for (const group of [campaign, workshopBoards]) {
 				for (const shift of group) {
 					advance.mockClear();
 					const result = shift.measure(shift.card.start, 37);

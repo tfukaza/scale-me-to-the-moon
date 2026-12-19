@@ -60,31 +60,3 @@ export function combine(ids: readonly number[], key: Keying, slots: ReadonlyMap<
 		.slice(0, limit)
 		.map(([, id]) => id);
 }
-
-/** An equijoin can have several matches for one key. The order of the inputs is immaterial to membership. */
-export function pairBy<L, R, K>(
-	left: readonly L[],
-	right: readonly R[],
-	leftKey: (row: L) => K,
-	rightKey: (row: R) => K,
-) {
-	const bins = new Map<K, R[]>();
-	for (const row of right) {
-		const key = rightKey(row);
-		const bin = bins.get(key);
-		if (bin) bin.push(row);
-		else bins.set(key, [row]);
-	}
-	const pairs: { left: L; right: R }[] = [];
-	for (const a of left) {
-		const bin = bins.get(leftKey(a));
-		if (bin) for (const b of bin) pairs.push({ left: a, right: b });
-	}
-	return pairs;
-}
-
-/** Fixed numeric or text columns form a typed equality key. An empty key is
- * the same constant for every input. Include the column kind in unrelated domains. */
-export function keyOf<T>(columns: readonly (keyof T)[]) {
-	return (row: T) => JSON.stringify(columns.map((field) => row[field]));
-}
