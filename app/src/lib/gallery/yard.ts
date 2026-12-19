@@ -16,7 +16,7 @@ import {
 import { cablePulse } from '../factory/cable-pulse';
 import { cableUnderpassArt, paintUnderpass } from '../factory/cable-underpass';
 import { cablePieces, cableSheet } from '../factory/ethernet-jack';
-import { ages } from '../shipyard/layout';
+import { ages, hostType } from '../shipyard/layout';
 import { memoryArt, drawMemory } from '../shipyard/memory';
 import { stampDeckTile, deckTileSheet } from '../factory/deck-sprites';
 import type { Entry } from './types';
@@ -68,7 +68,7 @@ const windows: { name: string; pose: MemoryPose; phase: ScaleHostPhase; reserved
 	{ name: 'Read clip · busy', pose: 'sharing', phase: 'busy', reserved: true },
 ];
 const hosts: Entry[] = (['api', 'render'] as const).map((role) => ({
-	id: role === 'api' ? 'api-host' : 'renderer-host',
+	id: hostType[role],
 	group: role === 'api' ? 'Compute' : 'Workers',
 	name: role === 'api' ? 'Application Pod host' : 'Render host',
 	family: 'Pod socket · 1 × 1',

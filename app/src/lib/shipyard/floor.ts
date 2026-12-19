@@ -50,6 +50,7 @@ import {
 	fits,
 	role,
 	rental,
+	vaultTiles,
 	type Wiring,
 } from './layout';
 
@@ -71,7 +72,7 @@ const hardware = tiles.slice();
 export const centres = feet.slice();
 for (const id of foundations) {
 	const at = atOffset(tiles[id].at, -0.5, -0.5, 0);
-	hardware[id] = { id, at, footprint: { width: 3, depth: 3, height: vaultRoofHeight } };
+	hardware[id] = { id, at, footprint: { width: vaultTiles, depth: vaultTiles, height: vaultRoofHeight } };
 	centres[id] = camera.pixel(at);
 }
 const order = camera.sprites(hardware).map(({ part }) => part.id);

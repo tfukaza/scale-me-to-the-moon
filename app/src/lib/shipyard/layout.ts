@@ -1,6 +1,7 @@
 import { fabricBranches } from '../pallet/works/cable-key';
 import type { LineHost, LineProgram, ReadRoute } from '../game/infrastructure/service-line';
 import type { Cell } from '../game/infrastructure/plan';
+import { buildingDef, type BuildingType } from '../game/placeables/catalog';
 
 export const berth = 4;
 export const width = 34,
@@ -116,6 +117,12 @@ export const feedPanel = (id: number, n: number) =>
 
 export const role = (n: number) =>
 	n === replicaCode ? 'replica' : n % word >= archive ? 'db' : n % 2 === 0 ? 'api' : 'render';
+/** The catalog building each shipyard role is. */
+export const hostType = {
+	api: 'api-host', render: 'renderer-host', db: 'postgresql', replica: 'postgresql-replica',
+} as const satisfies Record<ReturnType<typeof role>, BuildingType>;
+/** Width of a database foundation, in deck tiles, from the catalog. */
+export const vaultTiles = buildingDef(hostType.db).footprint.tiles;
 export const rental = (n: number) => (n % word >= archive ? 'warm' : leases[Math.floor((n % word - 2) / 2)]);
 const machine = (name: LineHost['role'], lease: Lease) =>
 	2 + 2 * leases.indexOf(lease) + Number(name === 'render');
