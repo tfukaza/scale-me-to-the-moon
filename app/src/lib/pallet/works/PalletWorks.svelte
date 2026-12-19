@@ -41,7 +41,7 @@
 	import { driveHeadroom } from './owner-floor';
 	import { groundOffset } from '$lib/render/workshop-camera';
 	import { taskArt, instrumentPlate, timerCase, timerReader } from './task-machine';
-	import { instrument, buildingTiles, modemPad, taskFootprint } from './workshop-deck';
+	import { buildingTiles, modemPad, taskFootprint } from './workshop-deck';
 	import type { Highlight } from './registration';
 	import type { Point } from '../../game/polyline';
 	import ProgramRoof from './ProgramRoof.svelte';
@@ -121,7 +121,8 @@
 		goalText,
 	} from '$lib/pallet/works/playback';
 	import { frames as pieces } from '$lib/pallet/works/parts.json';
-	import { examine, geometry, hasModelHead, hasPress, worksArt, printFloor } from '$lib/pallet/works/floor';
+	import { examine, geometry, worksArt, printFloor } from '$lib/pallet/works/floor';
+	import { filmFor, hitShape, modulePlatform, padLooks } from '$lib/pallet/works/look';
 	import type { Check, Mark, Receipt } from '$lib/pallet/works/types';
 	import { poolEntry, poolReplay } from './pool-replay';
 	import { names } from '$lib/pallet/works/packages';
@@ -323,6 +324,7 @@
 		lifted = { slot, x: Math.round((x - r.left) / floor.unit), y: Math.round((y - r.top) / floor.unit) };
 	}
 	const panels = $derived(floor.bases.map((base) => podPanel(floor.camera, base, card.sockets)));
+	const looks = $derived(padLooks(play, floor.bases.map(base => base.tiles)));
 	const hasPodPanels = $derived(panels.some(Boolean));
 	const sharedControls = $derived.by(() => {
 		const host = card.pads.find(p => p.controlHost !== undefined)?.controlHost;
@@ -1090,7 +1092,7 @@
 		// A Pod template records placement and readiness here. Treating
 		// those events as application calls puts the scheduler on the data path.
 		const station = receipt.fitted?.[i];
-		return card.pads[i]?.equipment === 'nodejs' && !station?.offline && !station?.controller &&
+		return !!card.pads[i] && modulePlatform(card.pads[i]) && !station?.offline && !station?.controller &&
 			!(projector !== undefined && station?.host) &&
 			!receipt.program?.hosts.some(host => host.pad === i) && !play.fleet && !platformPads.has(i);
 	}
@@ -2665,21 +2667,15 @@
 					{@const streamDock = play.streams?.client === i}
 					{@const ticketDock = play.jobs?.tracks[0]?.log.client === i}
 					{@const labelTop = Math.round(labelY - (play.addresses?.log.client === i || ticketDock || streamDock ? 9 : 0))}
-					{@const broker = play.stations[i]?.broker}
 					{@const screen = projector === i && !details && !tool}
 					{@const pick = cartons?.pad === i && !details && !tool && play.assembly}
 					{@const waiting = pick && time ? play.stations[i].line.depth : 0}
 					{@const meter = receipt.fitted?.[i]?.batches?.at(time)}
 					{@const canResume = !running && !!watched && following === i}
-					{@const press = hasPress(play, i)}
-					{@const smallInstrument = floor.tiles?.[i] === taskFootprint.tiles && instrument(pad)}
-					{@const blender = floor.tiles?.[i] === taskFootprint.tiles && hasModelHead(pad)}
 					{@const scheduled = track?.schedules[i]?.kind}
-					{@const bank = scheduled === 'rentals' || scheduled === 'depot'}
 					{@const paired = play.fleet?.press === i}
-					{@const podPress = pad.equipment === 'pod-press'}
-					{@const warehouse = postgres[i] && (pad.kind === 'store' || pad.kind === 'replica') &&
-						card.cargo !== 'models' && card.cargo !== 'assemblies' && !play.bays[i]}
+					<!-- The painter and the hit layer share one look per building. -->
+					{@const shape = hitShape(play, i, looks[i], scheduled)}
 					{@const disk = receipt.disks?.at(time)}
 					{@const power = receipt.fitted?.[i]?.host?.power}
 					{@const clockPin = disk ? pins.find(j => card.sockets[j].leaseClock) : undefined}
@@ -2712,7 +2708,7 @@
 						class:podInstrument={!!panelSeats && floor.b.compact || !!(base && pods)}
 						style:--instrument-width={base && pods
 							? 2 * Math.min(labelLeft, field.clientWidth - labelLeft) - 8 + 'px' : undefined}
-						class:shaped={crane || !!broker || warehouse || blender || smallInstrument || press || bank || podPress || installed !== undefined}
+						class:shaped={!!shape && shape !== 'dns' && shape !== 'seal' && shape !== 'entrance'}
 						class:taskPair={!!taskPeer}
 						class:fleetLabel={!!track}
 						class:localHost={!!play.bays[i]}
@@ -2775,34 +2771,34 @@
 								style:left={'calc(50% + ' + (gauge.motor.x * floor.unit - labelLeft) + 'px)'}
 								style:top={gauge.motor.y * floor.unit - labelTop + 'px'}></span>
 						{/if}
-						{#if crane}
+						{#if shape === 'crane'}
 							<CraneTarget camera={floor.camera} base={floor.bases[i]} left={labelLeft} top={labelTop}
 								images={art.all} {play} now={time} {reduced} {tracingAddress} {onReceiver} />
 							{#if screen && proof}
 								<SpriteTarget camera={floor.camera} at={boothMount(floor.camera, floor.bases[i]).anchor}
 									left={labelLeft} top={labelTop} art={art.all[boothArt]} frame={boothFrames[0]} />
 							{/if}
-						{:else if play.addresses?.log.server === i}
+						{:else if shape === 'dns' && play.addresses}
 							<SpriteTarget camera={floor.camera} at={floor.camera.anchor(floor.bases[i])}
 								left={labelLeft} top={labelTop} art={art.all[dnsArt]}
 								frame={dnsFrame(play.addresses.resolver(time, reduced, tracingAddress))} />
-						{:else if counter}
+						{:else if shape === 'seal' && counter}
 							<SpriteTarget camera={floor.camera} at={floor.camera.anchor(floor.bases[i])}
 								left={labelLeft} top={labelTop} art={art.all[sealArt]}
 								frame={tryCounter ? sealFrame(-1, tryCounter.installed, false, false, false, tryCounter.ready)
 									: sealFrame(counter.stroke(time, reduced, tracingAddress), counter.installed,
 									counter.waiting, counter.refused, counter.selected(tracingAddress), counter.ready)} />
-						{:else if play.addresses?.entrances.has(i)}
+						{:else if shape === 'entrance' && play.addresses}
 							{@const phase = reservationAt(i)?.phase}
 							<SpriteTarget camera={floor.camera} at={floor.camera.anchor(floor.bases[i])}
 								left={labelLeft} top={labelTop} art={art.all[entranceArt]}
 								frame={entranceFrame(play.addresses.closure(i, play.flights, time, reduced, tracingAddress),
 									phase !== 'starting' && phase !== 'offline' && phase !== 'unavailable', tracingAddress && play.addresses.lit(i, time))} />
-						{:else if bank || podPress}
+						{:else if shape === 'host-bank' || shape === 'pod-press'}
 							{@const pivot = floor.camera.anchor(floor.bases[i])}
 							<SpriteTarget camera={floor.camera} at={pivot} left={labelLeft} top={labelTop}
 								art={art.all.foundation} frame={foundationPlate} />
-							{#if bank}
+							{#if shape === 'host-bank'}
 								<SpriteTarget camera={floor.camera} at={pivot} left={labelLeft} top={labelTop}
 									art={art.all[hostBankArt]} frame={hostBankFrame(scheduled === 'depot')} />
 							{:else}
@@ -2811,32 +2807,32 @@
 								<SpriteTarget camera={floor.camera} at={pivot} left={labelLeft} top={labelTop}
 									art={art.all[podPressArt]} frame={pressHead(paired ? fleetHour : pressHour(play, i, time), play.fleet?.pressTime(time) ?? play.pace.screenAt(time), reduced)} />
 							{/if}
-						{:else if warehouse}
+						{:else if shape === 'vault'}
 							<VaultTarget camera={floor.camera} base={floor.bases[i]} left={labelLeft} top={labelTop}
 								paired={play.pair}
 								images={art.all} station={play.stations[i]} pace={play.pace} now={time} {reduced} />
-						{:else if installed !== undefined}
+						{:else if shape === 'gpu' && installed !== undefined}
 							<GpuTarget camera={floor.camera} base={floor.bases[i]} left={labelLeft} top={labelTop}
 								images={art.all} {play} now={time} {reduced} {installed}
 								tracedSlot={busySlot(followed, i, time)} />
-						{:else if smallInstrument}
+						{:else if shape === 'instrument'}
 							{@const at = floor.camera.anchor(floor.bases[i])}
 							<SpriteTarget camera={floor.camera} {at} left={labelLeft} top={labelTop} art={art.all[taskArt]} frame={instrumentPlate} />
-							{#if pad.kind === 'cron'}
+							{#if looks[i].family === 'timer'}
 								<SpriteTarget camera={floor.camera} {at} left={labelLeft} top={labelTop} art={art.all[taskArt]} frame={timerCase} />
 								<SpriteTarget camera={floor.camera} {at} left={labelLeft} top={labelTop} art={art.all[taskArt]}
 									frame={timerReader(play.stations[i].schedule, time, reduced)} />
 							{:else}
 								<SpriteTarget camera={floor.camera} {at} left={labelLeft} top={labelTop}
-									art={art.all[pad.equipment === 'otel' ? 'otel' : 'terminal']} frame={[0, 0, 136, 132, -68, -116]} />
+									art={art.all[filmFor(pad) === 'otel' ? 'otel' : 'terminal']} frame={[0, 0, 136, 132, -68, -116]} />
 							{/if}
-						{:else if blender}
+						{:else if shape === 'blender'}
 							<BlenderTarget camera={floor.camera} base={floor.bases[i]} left={labelLeft} top={labelTop}
 								images={art.all} {play} now={time} {reduced} />
-						{:else if press}
+						{:else if shape === 'celery'}
 							<CeleryTarget camera={floor.camera} base={floor.bases[i]} left={labelLeft} top={labelTop}
 								images={art.all} {play} now={time} {reduced} />
-						{:else if broker}
+						{:else if shape === 'broker'}
 							<BrokerTarget camera={floor.camera} base={floor.bases[i]} left={labelLeft} top={labelTop}
 								images={art.all} {play} now={time} {reduced} />
 						{/if}
@@ -3112,7 +3108,7 @@
 					{:else if track && pins.length && !details}
 						<FleetFittings sockets={card.sockets} slots={pins} pins={play.pins} {place}
 							outage={scheduled === 'depot' ? outageAt : undefined} watch={watchWindow}
-							left={labelLeft} top={labelTop + (bank ? 41 : 24)} />
+							left={labelLeft} top={labelTop + (scheduled === 'rentals' || scheduled === 'depot' ? 41 : 24)} />
 					{:else if direct && pins.length && tool !== 'remove'}
 						<div
 							class="mounts desktop-panel"

@@ -72,6 +72,8 @@ Every ploppable thing on a floor is a placeable: a building, a module on a platf
 
 [`WorkshopCamera`](../../app/src/lib/render/workshop-camera.ts) projects a `WorldPoint` to the 2D orthographic floor and back, and orders sprites back to front. Other tables are views of the catalog: [campaign equipment](../../app/src/lib/campaign/equipment.ts), [product names](../../app/src/lib/technologies.ts), [roof module timing](../../app/src/lib/game/resources/module-grid.ts) and campaign pad footprints and films through [`padType`](../../app/src/lib/pallet/works/pad-type.ts).
 
+On the campaign floor, [`padLooks`](../../app/src/lib/pallet/works/look.ts) decides each building's look (its artwork family) once per replay. The canvas painter and the DOM hit layer both read it, so a building's art and its pointer target never disagree. A look is art selection only and never changes an outcome.
+
 ## Execution
 
 | Responsibility | Implementation | Contract |

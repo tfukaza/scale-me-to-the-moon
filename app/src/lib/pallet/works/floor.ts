@@ -36,7 +36,7 @@ import { dockPipe } from './uplink';
 import { busySlot } from './stream-trace';
 import { drawPrinter, drawStreamSign, teletypeArt } from './stream-printer';
 import { gpuFloor, gpuArt, gpuFeederPort, gpuOutputPort } from './gpu-floor';
-import { paintSearch, searchArt } from './search-reader';
+import { paintSearch } from './search-reader';
 import { gateArt, gateFloor } from './gate-floor';
 import { releasedFiber } from './gate-trace';
 import { WanCircuit, wanArt, wanFloor } from './wan-floor';
@@ -44,7 +44,6 @@ import { encoderArt, encoderFloor } from './encoder-floor';
 import { bucketArt, bucketFloor } from './bucket';
 import { mysqlArt, mysqlFloor } from './mysql';
 import { celeryFloor, celeryProgress, pressPlate, registerCelery, instrumentPlate, taskArt, taskFloor, drawTimer } from './task-machine';
-import { printerArt } from './printer-floor';
 import { assemble, assemblerArt } from './assembler';
 import { modelCase, modelDeck, modelArt, prepareModels } from './model-art';
 import { assets, board, deck, type Board, type YardArt } from '../scene';
@@ -91,40 +90,17 @@ import { tray, box, stamp } from '../cargo';
 import type { Point } from '../../game/polyline';
 import type { cartonContacts } from './carton-contacts';
 import type { Playback } from './playback';
-import type { Mark, Pad, SiteMap } from './types';
+import type { Mark, SiteMap } from './types';
 import parts from './switchbank.json';
 import { alignedSpan, fittedSpan } from '../../factory/pixel-density';
 import { deckTileSheet } from '../../factory/deck-sprites';
 import { padDef } from './pad-type';
-import { buildingTiles, instrument, modemPad, groundOffset, nodeFootprint, registerPads, workshopDeck, paintDeck } from './workshop-deck';
+import { filmFor, filmsByArt, hasController, hasModelHead, hasPress, hasRack, modulePlatform, padLooks } from './look';
+import { buildingTiles, modemPad, groundOffset, nodeFootprint, registerPads, workshopDeck, paintDeck } from './workshop-deck';
 
 const bank = '/machines/pallet-switchbank.png';
 // The drawer travels out along +X. Keep its back inside the eight-pixel guide.
-// Art families drawn as a filmstrip, keyed by the catalog's art field.
-const filmsByArt = new Map<string, string>([
-	['mysql', 'mysql'], ['ffmpeg', 'ffmpeg'], ['printer', printerArt], ['bucket', bucketArt],
-	['kafka', 'kafka'], ['search', searchArt],
-	['kube-service', 'kube-service'], ['node-server', 'node-server'], ['node-cloud', 'node-cloud'],
-	['nginx', 'nginx'], ['wan', wanArt], ['gpu', gpuArt], ['terminal', 'terminal'],
-	['otel', 'otel'], ['nftables', 'nftables'], ['envoy', 'envoy'],
-]);
 const groundTypes = new Set(['node-cloud', 'node-server', 'terminal', 'kube-service']);
-function filmFor(pad: Pad) {
-	return filmsByArt.get(padDef(pad).art);
-}
-export function hasModelHead(pad: Pad) {
-	return filmFor(pad) === printerArt;
-}
-// A named host, renderer or GPU may also be a worker. Only the exposed
-// dispatch press uses the Celery silhouette, including generic order work.
-export function hasPress(play: Playback, i: number) {
-	if (play.receipt.scale) return false;
-	const { card } = play.shift;
-	const pad = card.pads[i];
-	return pad.kind === 'worker' && !pad.volumeBay && !play.receipt.fitted?.[i]?.vacant && !filmFor(pad) && !play.bays[i] && !play.stations[i].schedule &&
-		!play.stations[i].encoder && !play.receipt.fitted?.[i]?.host && !play.receipt.fitted?.[i]?.controller && (!pad.equipment || pad.equipment === 'celery');
-}
-
 export async function worksArt() {
 	const art = await assets('steel');
 	const films = [...new Set(filmsByArt.values())];
@@ -642,8 +618,9 @@ export function printFloor(
 	const panels = foundations.map((base) => podPanel(camera, base, shift.card.sockets));
 	// A service pad can carry the controller and its row of request dies.
 	// Those fittings need the bare plate normally supplied by the program.
-	const controllers = stations.map((s, i) => !!receipt.fitted?.[i]?.controller &&
-		!!(gauges[i] || displays[i] || panels[i] || s.kind === 'worker'));
+	const controllers = stations.map((_, i) => hasController(play, i));
+	// One look per pad, shared with the hit targets in PalletWorks.
+	const looks = padLooks(play, foundations.map(base => base.tiles));
 	const faces = shift.card.pads.map(filmFor);
 	const wan = faces.map((face, pad) => face === wanArt
 		? new WanCircuit(pad, !!play.pins[play.pinsByPad[pad][0]], play.flights) : undefined);
@@ -659,12 +636,12 @@ export function printFloor(
 	const modelHeads = shift.card.pads.map(hasModelHead);
 	const racks = stations.map((station, i) => {
 		const host = receipt.fitted?.[i]?.host;
-		if (host && host.placements.length && host.capacity > 0 && host.capacity <= 10)
+		if (host && hasRack(play, i))
 			return podRack(host, station.worker, play.pace, all[gridCargo], play.addresses?.counters,
 				receipt.disks && { log: receipt.disks, pad: i, sheet: all[diskArt] });
 	});
 	// Only the casing varies. Both caches use the same registered moving parts.
-	const casings = shift.card.pads.map((pad) => (pad.equipment === 'redis' ? 'redis' : 'edge'));
+	const casings = shift.card.pads.map((pad) => (padDef(pad).art === 'redis' ? 'redis' : 'edge'));
 	const postgres = postgresPads(shift.card.pads);
 	const vaults = stations.map(({ kind }, i) => kind === 'store' || kind === 'replica'
 		? registerVault(camera, foundations[i]) : undefined);
@@ -760,12 +737,9 @@ export function printFloor(
 			decks.delete(i);
 			continue;
 		}
-		const size = foundations[i].tiles;
-		if (size >= 4) decks.add(i);
-		if (size === 2) {
-			tasks.add(i);
-			if (instrument(shift.card.pads[i])) instruments.add(i);
-		}
+		if (foundations[i].tiles >= 4) decks.add(i);
+		if (looks[i].task) tasks.add(i);
+		if (looks[i].instrument) instruments.add(i);
 	}
 	const presses = foundations.map((base, i) => hasPress(play, i) ? registerCelery(camera, base) : undefined);
 	const routed = branchWires(coords, wires, switches);
@@ -785,8 +759,8 @@ export function printFloor(
 			return;
 		}
 		if (fixedJacks.has(worker) || !decks.has(worker) ||
-			shift.card.pads[worker].equipment !== 'nodejs' || programs.has(worker) || play.bays[worker] ||
-			shift.card.pads[feed]?.equipment !== 'nginx') return;
+			!modulePlatform(shift.card.pads[worker]) || programs.has(worker) || play.bays[worker] ||
+			faces[feed] !== 'nginx') return;
 		fixedJacks.set(worker, [{ peer: feed, port: serviceInlet }]);
 	}
 	for (const [i, j] of routed.pairs) {
@@ -923,7 +897,7 @@ export function printFloor(
 		const { x, y } = coords[i];
 		pad(feet[i].x, feet[i].y, !decks.has(i) && unplugged(i), decks.has(i), i === port?.pad, tasks.has(i), foundations[i]);
 		if (instruments.has(i)) stamp(a, all[taskArt], x, y, instrumentPlate);
-		if (decks.has(i) && !programs.has(i) && !play.bays[i] && (controllers[i] || shift.card.pads[i].equipment !== 'nodejs'))
+		if (decks.has(i) && !programs.has(i) && !play.bays[i] && (controllers[i] || !modulePlatform(shift.card.pads[i])))
 			stamp(a, all[platformArt], x, y, pressPlate);
 		const first = brokers[i]?.rows[0];
 		if (first && !first.raised) stamp(a, all.foundation, first.pivot.x, first.pivot.y, fixedTrack);
@@ -959,7 +933,7 @@ export function printFloor(
 		};
 	}
 	function fixedServiceReceiver(i: number, path: readonly Point[], key: number, end: boolean) {
-		if (i === receiver || shift.card.pads[i]?.equipment !== 'nodejs' || !decks.has(i) ||
+		if (i === receiver || !shift.card.pads[i] || !modulePlatform(shift.card.pads[i]) || !decks.has(i) ||
 			programs.has(i) || racks[i] || play.bays[i] || controllers[i]) return;
 		const anchor = path[end ? path.length - 1 : 0];
 		const side = cableJackFacing(path, end);
@@ -1071,7 +1045,7 @@ export function printFloor(
 		// The cache release chamber, encoder drawer and sorter gate
 		// already occupy the front service wall.
 		if (
-			programs.has(i) || shift.card.pads[i].equipment === 'nodejs' || play.bays[i] || play.addresses?.counters.has(i) ||
+			programs.has(i) || modulePlatform(shift.card.pads[i]) || play.bays[i] || play.addresses?.counters.has(i) ||
 			racks[i] || panels[i] || receipt.fitted?.[i]?.controller || faces[i] === 'nginx' || faces[i] === gpuArt || faces[i] === wanArt ||
 			// The service hatches replace the generic strip of fitted parts.
 			(postgres[i] && receipt.fitted?.[i]?.diskLanes) ||
@@ -1278,18 +1252,19 @@ export function printFloor(
 			const fitted = programs.get(i);
 			const file = files.get(i);
 			const mark = sample === i ? 'available' : marks?.[i];
-			if (i === bay && receipt.disks) {
+			const look = looks[i];
+			if (look.family === 'volume' && receipt.disks) {
 				paintVolume(c, all[diskArt], x, y, receipt.disks, now, reduced);
 				for (const draw of aprons[i]) draw(c);
 				continue;
 			}
-			if (yard && fleetFrame && i === 2) {
+			if (look.family === 'fleet-yard' && yard && fleetFrame) {
 				yard.draw(c, all[hostArt.api], fleetFrame, now, reduced, yardAim);
 				for (const draw of aprons[i]) draw(c);
 				continue;
 			}
 			if (mark && i !== seat) registration(c, feet[i].x, feet[i].y, (foundations[i].tiles + (foundations[i].depth ?? foundations[i].tiles)) * halfTile.x + 6, mark);
-			if (fitted && !unplugged(i) && drawRoof(c, x, y - groundOffset, now, reduced, fitted, undefined,
+			if (look.family === 'program' && fitted && !unplugged(i) && drawRoof(c, x, y - groundOffset, now, reduced, fitted, undefined,
 				receipt.fitted?.[i]?.offline ? -1 : belt)) {
 				if (file) drawStationFile(c, all[sqliteMountArt], file, s, reduced);
 				for (const draw of aprons[i]) draw(c);
@@ -1305,272 +1280,302 @@ export function printFloor(
 			const outage = rackPhase ? rackPhase === 'offline' || rackPhase === 'unavailable' : !!s.loss;
 			const phase = active ? (reduced ? 2 : Math.floor(ratio * 6)) : 0;
 			if (!unplugged(i)) {
-				if (outage && shift.card.pads[i].equipment !== 'nodejs' && !play.bays[i] && inUse?.installedSlots === undefined) c.globalAlpha = 0.4;
+				if (outage && !modulePlatform(shift.card.pads[i]) && !play.bays[i] && inUse?.installedSlots === undefined) c.globalAlpha = 0.4;
 				const skin = faces[i];
 				const relay = wan[i];
 				const bay = play.bays[i];
-				if (fleetFrame && i === 1) {
-					const working = !!fleetFrame.warming;
-					film('kube-service', x, y - 14, machineColumn(t, working), working, !!fleetFrame.waiting);
-				} else if (controllers[i]) {
-					// The controller issues placements. It never consumes the queue's cargo.
-					const issuing = !!(projection?.templates[i] ?? s.pods)?.starting;
-					const motor = (gauge ?? displays[i])?.motor;
-					film('kube-service', motor?.x ?? x, motor ? motor.y + motorMargin : y - 14, machineColumn(t, issuing), issuing, false);
-				} else if (bay && shift.card.pads[i].equipment === 'nodejs' &&
-					drawRoof(c, x, y - groundOffset, now, reduced, standardProgram(receipt, i), undefined, outage || inUse?.offline ? -1 : belt)) {
-					if (bay.installed) paintLocalTool(c, all[localArt], x, y, bay.machine, s, outage || !!inUse?.offline, reduced);
-				} else if (bay) {
-					localDecks[i]!(bay.installed ? bay.machine : undefined, reduced,
-						active && !m.localWorkKind ? ratio : -1, play.jobFocus?.log.key);
-					if (i === seat) registration(c, roofs[i].x, roofs[i].y, roofs[i].radius, bay.installed ? 'remove' : 'available');
-				} else if (s.log) logFloor(c, all, x, y, s.log, now, screen, play.pace, reduced);
-				else if (s.kind === 'cron')
-					drawTimer(c, all[taskArt], x, y, schedule, now, reduced, !!transmitting[i]);
-				else if (s.kind !== 'client' && tasks.has(i) && !instruments.has(i))
-					taskFloor(c, all[taskArt], all[localArt], x, y, modelHeads[i] ? 'blender' : 'ffmpeg',
-						inUse?.tier ?? 1, s.worker, reduced, active ? ratio : -1, s.encoder, screen, play.pace, m,
-						s.last?.product === 'rendered' ? partSheet : undefined, all[gridCargo]);
-				else if (standaloneGpu(i))
-					gpuFloor(c, all[gpuArt], x, y, inUse?.tier ?? 0, s.worker, now, screen, reduced,
-						inUse?.installedSlots, busySlot(play.streams?.tracked, i, now), pace);
-				else if (skin === 'nginx')
-					gateFloor(c, all[gateArt], all[fittingArt], x, y, s.gate, now, reduced);
-				else if (counter) {
-					const fitting = projection?.counters.get(i);
-					if (fitting) drawSeal(c, all[sealArt], x, y, -1, fitting.installed, false, false, false, fitting.ready);
-					else {
-						drawSeal(c, all[sealArt], x, y, counter.stroke(now, reduced, tracingAddress), counter.installed,
-							counter.waiting, counter.refused, counter.selected(tracingAddress), counter.ready);
-						if (counter.waiting) sealQueue(c, x + sealIntake.x, y + sealIntake.y, s.waiting);
+				switch (look.family) {
+					case 'fleet-controller': {
+						const working = !!fleetFrame?.warming;
+						film('kube-service', x, y - 14, machineColumn(t, working), working, !!fleetFrame?.waiting);
+						break;
 					}
-				}
-				else if (relay)
-					wanFloor(c, all[wanArt], x, y, relay, traffic, now, pace, reduced);
-				else if (s.mysql) mysqlFloor(c, all[mysqlArt], x, y, s.mysql, reduced);
-				else if (s.bucket) bucketFloor(c, all[bucketArt], x, y, s.bucket, reduced, all[gridCargo]);
-				else if (s.encoder) encoderFloor(c, all[encoderArt], x, y, s.encoder, screen, play.pace, reduced,
-					all[gridCargo], play.dispatch?.buildId);
-				else if (shift.card.pads[i].equipment === 'pod-press')
-					drawPodPress(c, all[podPressArt], x, y, pressHour(play, i, now), play.fleet?.pressTime(now) ?? screen, reduced);
-				else if (schedule)
-					scheduleFloor(c, all[hostBankArt], all[receiptArt], x, y, schedule, reduced, now >= receipt.duration, film);
-				else if (skin === 'otel' && recorder && play.reads) {
-					// The scope monitors host-local writes. Its chart stops
-					// on a missed reply even if the serving Pod stays busy.
-					const installed = !!s.pods?.desired || hasRecorder();
-					const stopped = !!s.pods?.desired && !s.pods.ready;
-					drawCollector(c, all[taskArt], all[skin], x, y, installed, play.reads.missingPrint,
-						stopped ? 0 : recorder.pose(now, reduced));
-				}
-				else if (s.search) paintSearch(c, all, x, y, s.search, now, reduced);
-				else if (skin === 'otel' && active)
-					// One lens sweep per observed lookup or log entry, including when rewound.
-					film(skin, x, y, phase, true, failed);
-				else if (racks[i]) {
-					film('node-server', x, y, machineColumn(t, active), active, outage || !!s.reject || !!s.alarm);
-					const addresses = play.addresses;
-					const sign = addresses?.entrances.get(i);
-					if (addresses && sign) {
+					case 'controller': {
+						// The controller issues placements. It never consumes the queue's cargo.
+						const issuing = !!(projection?.templates[i] ?? s.pods)?.starting;
+						const motor = (gauge ?? displays[i])?.motor;
+						film('kube-service', motor?.x ?? x, motor ? motor.y + motorMargin : y - 14, machineColumn(t, issuing), issuing, false);
+						break;
+					}
+					case 'local-roof':
+						if (bay && drawRoof(c, x, y - groundOffset, now, reduced, standardProgram(receipt, i), undefined, outage || inUse?.offline ? -1 : belt)) {
+							if (bay.installed) paintLocalTool(c, all[localArt], x, y, bay.machine, s, outage || !!inUse?.offline, reduced);
+							break;
+						}
+					// falls through: without the module atlas the host shows its local stack
+					case 'local-deck':
+						if (!bay) break;
+						localDecks[i]!(bay.installed ? bay.machine : undefined, reduced,
+							active && !m.localWorkKind ? ratio : -1, play.jobFocus?.log.key);
+						if (i === seat) registration(c, roofs[i].x, roofs[i].y, roofs[i].radius, bay.installed ? 'remove' : 'available');
+						break;
+					case 'log':
+						if (s.log) logFloor(c, all, x, y, s.log, now, screen, play.pace, reduced);
+						break;
+					case 'timer':
+						drawTimer(c, all[taskArt], x, y, schedule, now, reduced, !!transmitting[i]);
+						break;
+					case 'task':
+						taskFloor(c, all[taskArt], all[localArt], x, y, modelHeads[i] ? 'blender' : 'ffmpeg',
+							inUse?.tier ?? 1, s.worker, reduced, active ? ratio : -1, s.encoder, screen, play.pace, m,
+							s.last?.product === 'rendered' ? partSheet : undefined, all[gridCargo]);
+						break;
+					case 'gpu':
+						gpuFloor(c, all[gpuArt], x, y, inUse?.tier ?? 0, s.worker, now, screen, reduced,
+							inUse?.installedSlots, busySlot(play.streams?.tracked, i, now), pace);
+						break;
+					case 'gate':
+						gateFloor(c, all[gateArt], all[fittingArt], x, y, s.gate, now, reduced);
+						break;
+					case 'seal': {
+						if (!counter) break;
+						const fitting = projection?.counters.get(i);
+						if (fitting) drawSeal(c, all[sealArt], x, y, -1, fitting.installed, false, false, false, fitting.ready);
+						else {
+							drawSeal(c, all[sealArt], x, y, counter.stroke(now, reduced, tracingAddress), counter.installed,
+								counter.waiting, counter.refused, counter.selected(tracingAddress), counter.ready);
+							if (counter.waiting) sealQueue(c, x + sealIntake.x, y + sealIntake.y, s.waiting);
+						}
+						break;
+					}
+					case 'wan':
+						if (relay) wanFloor(c, all[wanArt], x, y, relay, traffic, now, pace, reduced);
+						break;
+					case 'mysql':
+						if (s.mysql) mysqlFloor(c, all[mysqlArt], x, y, s.mysql, reduced);
+						break;
+					case 'bucket':
+						if (s.bucket) bucketFloor(c, all[bucketArt], x, y, s.bucket, reduced, all[gridCargo]);
+						break;
+					case 'encoder':
+						if (s.encoder) encoderFloor(c, all[encoderArt], x, y, s.encoder, screen, play.pace, reduced,
+							all[gridCargo], play.dispatch?.buildId);
+						break;
+					case 'pod-press':
+						drawPodPress(c, all[podPressArt], x, y, pressHour(play, i, now), play.fleet?.pressTime(now) ?? screen, reduced);
+						break;
+					case 'schedule':
+						if (schedule) scheduleFloor(c, all[hostBankArt], all[receiptArt], x, y, schedule, reduced, now >= receipt.duration, film);
+						break;
+					case 'collector': {
+						if (!recorder || !play.reads || !skin) break;
+						// The scope monitors host-local writes. Its chart stops
+						// on a missed reply even if the serving Pod stays busy.
+						const installed = !!s.pods?.desired || hasRecorder();
+						const stopped = !!s.pods?.desired && !s.pods.ready;
+						drawCollector(c, all[taskArt], all[skin], x, y, installed, play.reads.missingPrint,
+							stopped ? 0 : recorder.pose(now, reduced));
+						break;
+					}
+					case 'search':
+						if (s.search) paintSearch(c, all, x, y, s.search, now, reduced);
+						break;
+					case 'rack': {
+						film('node-server', x, y, machineColumn(t, active), active, outage || !!s.reject || !!s.alarm);
+						const addresses = play.addresses;
+						const sign = addresses?.entrances.get(i);
+						if (addresses && sign) {
+							c.globalAlpha = 1;
+							const closed = addresses.closure(i, play.flights, now, reduced, tracingAddress);
+							drawEntrance(c, all[entranceArt], x, y, sign, closed, !outage && rackPhase !== 'starting',
+								!!focus?.lit(i, now));
+						}
+						if (!outage) {
+							if (previewRack && projection) {
+								previewRack.paint(c, all[podArt], x, y, projection.at, true);
+								previewRack.demand?.(c, projection.at);
+							} else {
+								const stop = focus?.contact(i, now);
+								racks[i]?.(c, all[podArt], x, y, now, reduced, s.waiting,
+									play.assembly?.slot(i, now) ?? play.reads?.slot(i, now) ?? (stop?.refused ? undefined : stop?.slot),
+									play.reads?.pinned?.pad === i ? play.reads.stroke : undefined,
+									stop?.refused ? stop.slot : play.reads?.refused(i, now));
+								shortages[i]?.(c, now);
+							}
+						}
 						c.globalAlpha = 1;
-						const closed = addresses.closure(i, play.flights, now, reduced, tracingAddress);
-						drawEntrance(c, all[entranceArt], x, y, sign, closed, !outage && rackPhase !== 'starting',
-							!!focus?.lit(i, now));
+						if (taps[i]) paintPowerTap(c, taps[i]!, outage);
+						break;
 					}
-					if (!outage) {
-						if (previewRack && projection) {
-							previewRack.paint(c, all[podArt], x, y, projection.at, true);
-							previewRack.demand?.(c, projection.at);
-						} else {
-							const stop = focus?.contact(i, now);
-							racks[i]!(c, all[podArt], x, y, now, reduced, s.waiting,
-								play.assembly?.slot(i, now) ?? play.reads?.slot(i, now) ?? (stop?.refused ? undefined : stop?.slot),
-								play.reads?.pinned?.pad === i ? play.reads.stroke : undefined,
-								stop?.refused ? stop.slot : play.reads?.refused(i, now));
-							shortages[i]?.(c, now);
-						}
+					case 'service': {
+						if (!drawRoof(c, x, y - groundOffset, now, reduced, standardProgram(receipt, i), undefined, outage || inUse?.offline ? -1 : belt))
+							paintService(c, { atlas: all[moduleArt], shutters: all[intakeShutterArt] }, x, y, active ? ratio : -1,
+							outage || !!inUse?.offline, failed, m, all[receiptArt], all[gridCargo], s.worker, reduced, inUse?.tier, belt, s.waiting.length);
+						if (s.kind === 'app') storage[i](s.intake, now, reduced);
+						const bank = play.jobs?.provider(i, now);
+						if (bank) drawProvider(c, all[providerArt], x, y, bank.active, bank.quota, bank.retry);
+						break;
 					}
-					c.globalAlpha = 1;
-					if (taps[i]) paintPowerTap(c, taps[i]!, outage);
-				}
-				else if (shift.card.pads[i].equipment === 'nodejs') {
-					if (!drawRoof(c, x, y - groundOffset, now, reduced, standardProgram(receipt, i), undefined, outage || inUse?.offline ? -1 : belt))
-						paintService(c, { atlas: all[moduleArt], shutters: all[intakeShutterArt] }, x, y, active ? ratio : -1,
-						outage || !!inUse?.offline, failed, m, all[receiptArt], all[gridCargo], s.worker, reduced, inUse?.tier, belt, s.waiting.length);
-					if (s.kind === 'app') storage[i](s.intake, now, reduced);
-					const bank = play.jobs?.provider(i, now);
-					if (bank) drawProvider(c, all[providerArt], x, y, bank.active, bank.quota, bank.retry);
-				}
-				else if (skin) film(skin, x, y, machineColumn(t, active), active, failed);
-				else
-					switch (s.kind) {
-						case 'client': {
-							// The public link ends at the adapter. Only measured light
-							// crosses the beam. The neighbouring instruments own their output.
-							const stream = play.streams?.client === i ? play.streams : undefined;
-							if (stream) drawStreamSign(c, all[signArt], x, y, stream, now);
-							if (play.jobOnDock?.log.client === i)
-								drawCallSign(c, all[signArt], x, y, play.jobOnDock, now, play.jobRoute?.scale ?? play.pace, reduced);
-							if (play.addresses?.log.client === i)
-								drawAddressClock(c, all[clockArt], x, y, play.addresses, now >= receipt.duration ? -Infinity : now);
-							if (i === port?.pad) {
-								projector?.paint(c, art, play, now, reduced);
-								port.paint(c, screen, reduced || now === 0, Infinity, Infinity);
-								dockPipe(c, all[gridCargo], port.bed, play.liftReply);
-							}
-							if (stream) drawPrinter(c, all[teletypeArt], x, y, stream.current, now, play.pace, reduced);
-							break;
+					case 'film':
+						if (!skin) break;
+						// One lens sweep per observed lookup or log entry, including when rewound.
+						if (skin === 'otel' && active) film(skin, x, y, phase, true, failed);
+						else film(skin, x, y, machineColumn(t, active), active, failed);
+						break;
+					case 'client': {
+						// The public link ends at the adapter. Only measured light
+						// crosses the beam. The neighbouring instruments own their output.
+						const stream = play.streams?.client === i ? play.streams : undefined;
+						if (stream) drawStreamSign(c, all[signArt], x, y, stream, now);
+						if (play.jobOnDock?.log.client === i)
+							drawCallSign(c, all[signArt], x, y, play.jobOnDock, now, play.jobRoute?.scale ?? play.pace, reduced);
+						if (play.addresses?.log.client === i)
+							drawAddressClock(c, all[clockArt], x, y, play.addresses, now >= receipt.duration ? -Infinity : now);
+						if (i === port?.pad) {
+							projector?.paint(c, art, play, now, reduced);
+							port.paint(c, screen, reduced || now === 0, Infinity, Infinity);
+							dockPipe(c, all[gridCargo], port.bed, play.liftReply);
 						}
-						case 'app': {
-							if (cargo === 'models') {
-								assemble(
-									c,
-									all[assemblerArt],
-									all[modelArt],
-									x,
-									y,
-									m?.component ?? 0,
-									m?.component !== undefined ? (reduced ? 0.4 : ratio) : -1,
-									partSheet,
-									m?.assembly,
-									m?.holdAssembly,
-								);
-							} else if (cargo === 'parts')
-								replicate(c, all[replicatorArt], partSheet, x, y, m, phase);
-							else if (cargo === 'assemblies')
-								press(
-									c,
-									all[pressArt],
-									partSheet,
-									jointSheet,
-									x,
-									y,
-									m?.pair ?? m?.comparison ?? s.last?.pair,
-									m?.comparison ? 0 : play.chosen?.pair ? 1 : m?.pair ? (reduced ? 0.5 : ratio) : s.last?.pair ? 1 : -1,
-								);
-							else processor(c, all[processorArt], x, y, inUse?.tier ?? 1, t, active ? ratio : undefined,
-								failed, reduced, m, all[receiptArt], all[gridCargo]);
-							storage[i](s.intake, now, reduced);
-							break;
-						}
-						case 'queue':
-							paintBroker(c, art, brokers[i]!, play, i, now, reduced, cartons?.pad === i ? cartons.mount : undefined);
-							break;
-						case 'store':
-						case 'replica': {
-							if (ingredients[i].length || (cargo === 'models' && i === 3)) {
-								// Mount the master parts rack on the braced section of the store.
-								c.drawImage(all['pallet-frames'], 0, 127, 160, 64, x - 80, y - 69, 160, 64);
-								frame(c, 1, x, y - 16);
-								if (cargo === 'models')
-									modelDeck(
-										c,
-										all[returnArt],
-										all[modelArt],
-										x,
-										y - 58,
-										play.edit?.models ?? s.last?.models ?? play.preview?.models,
-										true,
-										phase,
-									);
-								else
-									ingredientRack(
-										c,
-										all[returnArt],
-										partSheet,
-										jointSheet,
-										x,
-										y,
-										ingredients[i],
-										m,
-										phase,
-										play.currentPair?.pair ?? play.currentPair?.comparison,
-										i === 2,
-									);
-								break;
-							}
-							if (s.reader) {
-								drawTableReader(c, all[vaultArt], all[readerArt], all[gridCargo], x, y, s.reader, s.waiting, reduced, failed);
-								break;
-							}
-							const pair = play.pair;
-							const peer = pair && (i === pair.writer ? stations[pair.replica] : i === pair.replica ? stations[pair.writer] : undefined);
-							const body = peer && outage ? unlitVault() : c;
-							const mount = body === c ? vaults[i]! : localVault;
-							vault(
-								body,
-								all[vaultArt],
-								mount.pivot.x,
-								mount.pivot.y,
-								s.kind === 'replica',
-								s.exposedShelf,
-								s.work?.tray,
-								now,
-								reduced,
-								m?.op === 'copy' ? Math.min(4, phase) : -1,
-								false,
-								failed,
-								noop,
-								m?.op === 'copy',
-								!postgres[i]
-									? undefined
-									: m?.withdrawal ? 'delete'
-									: m?.op === 'read' || m?.op === 'write' || m?.op === 'copy'
-										? m.op
-										: 'idle',
-								magazines[i],
-								true,
-								s.batchPhase,
-								all[gridCargo],
-							);
-							drawQueueRegister(body, all[vaultArt], mount.pivot.x, mount.pivot.y, queueShutter(s.waiting, pace, screen, reduced));
-							if (s.hasOutbox) dispatchCopy(body, all[vaultArt], mount, s.outgoing, screen, play.pace, reduced);
-							if (s.drives.length > 1 && postgres[i]) drawDrives(body, all[vaultArt], mount, s.drives, now, reduced);
-							if (body !== c) shadeVault(c, body, vaults[i]!);
-							diskTrays[i]?.(c, all[driveArt], reduced);
-							readers[i]?.(now, reduced);
-							// A refused command can light the alarm while the old row is still readable.
-							if (peer && pair) vaultRegister(c, all[registerArt], vaults[i]!, pair, s, peer);
-							else if (recordKey !== undefined && !s.reject && !s.loss && (postgres[i] || s.diskBank))
-								editionPlate(c, vaults[i]!, s, recordKey);
-							break;
-						}
-						case 'cache':
-							if (play.addresses?.log.server === i) {
-								drawDns(c, all[dnsArt], x, y, play.addresses.resolver(now, reduced, tracingAddress));
-								break;
-							}
-							drawEdge(
+						if (stream) drawPrinter(c, all[teletypeArt], x, y, stream.current, now, play.pace, reduced);
+						break;
+					}
+					case 'app': {
+						if (cargo === 'models') {
+							assemble(
 								c,
-								all[edgeArt],
+								all[assemblerArt],
+								all[modelArt],
 								x,
 								y,
-								s.shelf,
-								m?.purge || m?.stage === 'Refused' ? undefined : s.cachePose?.tray,
-								now,
-								reduced,
-								m?.op === 'copy' || m?.purge ? Math.min(4, phase) : 0,
-								!!m?.purge,
-								failed,
-								noop,
-								m?.op === 'copy' && !m.purge && m.cacheSlot !== -1,
-								s.cacheProgress,
-								s.work?.removed,
-								s.cachePose?.mark.cacheSlot,
-								casings[i],
-								s.pockets,
+								m?.component ?? 0,
+								m?.component !== undefined ? (reduced ? 0.4 : ratio) : -1,
+								partSheet,
+								m?.assembly,
+								m?.holdAssembly,
 							);
-							drawQueueRegister(c, all[vaultArt], x, y, queueShutter(s.waiting, pace, screen, reduced));
-							break;
-						case 'worker': {
-							if (presses[i]) celeryFloor(c, all[dispatch], presses[i], m, celeryProgress(s, now, play.pace), reduced,
-								all[jobArt], jobLoad(play.jobs, m, play.payloads), play.jobFocus?.owns(m), inlet);
-							else machine('celery', x, y - 16, active, t, failed);
-							const bank = play.jobs?.provider(i, now);
-							if (bank) drawProvider(c, all[providerArt], x, y, bank.active, bank.quota, bank.retry);
-							break;
-						}
+						} else if (cargo === 'parts')
+							replicate(c, all[replicatorArt], partSheet, x, y, m, phase);
+						else if (cargo === 'assemblies')
+							press(
+								c,
+								all[pressArt],
+								partSheet,
+								jointSheet,
+								x,
+								y,
+								m?.pair ?? m?.comparison ?? s.last?.pair,
+								m?.comparison ? 0 : play.chosen?.pair ? 1 : m?.pair ? (reduced ? 0.5 : ratio) : s.last?.pair ? 1 : -1,
+							);
+						else processor(c, all[processorArt], x, y, inUse?.tier ?? 1, t, active ? ratio : undefined,
+							failed, reduced, m, all[receiptArt], all[gridCargo]);
+						storage[i](s.intake, now, reduced);
+						break;
 					}
+					case 'broker':
+						if (brokers[i]) paintBroker(c, art, brokers[i], play, i, now, reduced, cartons?.pad === i ? cartons.mount : undefined);
+						break;
+					case 'parts-rack':
+						// Mount the master parts rack on the braced section of the store.
+						c.drawImage(all['pallet-frames'], 0, 127, 160, 64, x - 80, y - 69, 160, 64);
+						frame(c, 1, x, y - 16);
+						if (cargo === 'models')
+							modelDeck(
+								c,
+								all[returnArt],
+								all[modelArt],
+								x,
+								y - 58,
+								play.edit?.models ?? s.last?.models ?? play.preview?.models,
+								true,
+								phase,
+							);
+						else
+							ingredientRack(
+								c,
+								all[returnArt],
+								partSheet,
+								jointSheet,
+								x,
+								y,
+								ingredients[i],
+								m,
+								phase,
+								play.currentPair?.pair ?? play.currentPair?.comparison,
+								i === 2,
+							);
+						break;
+					case 'table-reader':
+						if (s.reader) drawTableReader(c, all[vaultArt], all[readerArt], all[gridCargo], x, y, s.reader, s.waiting, reduced, failed);
+						break;
+					case 'vault': {
+						const pair = play.pair;
+						const peer = pair && (i === pair.writer ? stations[pair.replica] : i === pair.replica ? stations[pair.writer] : undefined);
+						const body = peer && outage ? unlitVault() : c;
+						const mount = body === c ? vaults[i]! : localVault;
+						vault(
+							body,
+							all[vaultArt],
+							mount.pivot.x,
+							mount.pivot.y,
+							s.kind === 'replica',
+							s.exposedShelf,
+							s.work?.tray,
+							now,
+							reduced,
+							m?.op === 'copy' ? Math.min(4, phase) : -1,
+							false,
+							failed,
+							noop,
+							m?.op === 'copy',
+							!postgres[i]
+								? undefined
+								: m?.withdrawal ? 'delete'
+								: m?.op === 'read' || m?.op === 'write' || m?.op === 'copy'
+									? m.op
+									: 'idle',
+							magazines[i],
+							true,
+							s.batchPhase,
+							all[gridCargo],
+						);
+						drawQueueRegister(body, all[vaultArt], mount.pivot.x, mount.pivot.y, queueShutter(s.waiting, pace, screen, reduced));
+						if (s.hasOutbox) dispatchCopy(body, all[vaultArt], mount, s.outgoing, screen, play.pace, reduced);
+						if (s.drives.length > 1 && postgres[i]) drawDrives(body, all[vaultArt], mount, s.drives, now, reduced);
+						if (body !== c) shadeVault(c, body, vaults[i]!);
+						diskTrays[i]?.(c, all[driveArt], reduced);
+						readers[i]?.(now, reduced);
+						// A refused command can light the alarm while the old row is still readable.
+						if (peer && pair) vaultRegister(c, all[registerArt], vaults[i]!, pair, s, peer);
+						else if (recordKey !== undefined && !s.reject && !s.loss && (postgres[i] || s.diskBank))
+							editionPlate(c, vaults[i]!, s, recordKey);
+						break;
+					}
+					case 'dns':
+						if (play.addresses) drawDns(c, all[dnsArt], x, y, play.addresses.resolver(now, reduced, tracingAddress));
+						break;
+					case 'edge':
+						drawEdge(
+							c,
+							all[edgeArt],
+							x,
+							y,
+							s.shelf,
+							m?.purge || m?.stage === 'Refused' ? undefined : s.cachePose?.tray,
+							now,
+							reduced,
+							m?.op === 'copy' || m?.purge ? Math.min(4, phase) : 0,
+							!!m?.purge,
+							failed,
+							noop,
+							m?.op === 'copy' && !m.purge && m.cacheSlot !== -1,
+							s.cacheProgress,
+							s.work?.removed,
+							s.cachePose?.mark.cacheSlot,
+							casings[i],
+							s.pockets,
+						);
+						drawQueueRegister(c, all[vaultArt], x, y, queueShutter(s.waiting, pace, screen, reduced));
+						break;
+					case 'celery':
+					case 'machine': {
+						if (presses[i]) celeryFloor(c, all[dispatch], presses[i], m, celeryProgress(s, now, play.pace), reduced,
+							all[jobArt], jobLoad(play.jobs, m, play.payloads), play.jobFocus?.owns(m), inlet);
+						else machine('celery', x, y - 16, active, t, failed);
+						const bank = play.jobs?.provider(i, now);
+						if (bank) drawProvider(c, all[providerArt], x, y, bank.active, bank.quota, bank.retry);
+						break;
+					}
+				}
 				for (const h of handoffs) {
 					drawGauge(c, all[gaugeArt], h, i, aim, h.bay.slot === lifted?.slot);
 					if (h.bay.host === i && aim === 'local' && i !== seat)

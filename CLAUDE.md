@@ -17,7 +17,7 @@ Buildings, roof modules and cables are placeables (`app/src/lib/game/placeables/
 1. **Facts about a type** (name, roles, footprint, ports, art family, badge, shop price and tier, roof grid, module service time): edit its entry in `catalog.ts`. Nothing else stores these. Campaign equipment, product names, roof timings and pad footprints read them from there.
 2. **A new type**: add a catalog entry. Campaign pads reach it through `pallet/works/pad-type.ts` (`pad.equipment` names the type; generic pads use the standard type for their job).
 3. **Placing, moving, removing, mounting or cabling**: go through `Floor` in `floor.ts`. It checks footprints and port protocols; don't edit entity lists by hand.
-4. **How it looks**: the catalog's `art` key picks the artwork family. The campaign floor still selects art in `printFloor` (`pallet/works/floor.ts`) and the hit targets in `PalletWorks.svelte`; keep both in step until they share one renderer registry.
+4. **How it looks**: the catalog's `art` key picks the artwork family. On the campaign floor, `padLooks` in `pallet/works/look.ts` decides each building's look once; the painter (`printFloor` in `pallet/works/floor.ts`) switches on that family and the hit layer in `PalletWorks.svelte` takes its shape from `hitShape`. For new art, add a family in `look.ts`, a `case` in `printFloor` and, if it needs a shaped pointer area, a `hitShape` entry.
 5. **How it behaves**: machine behavior belongs in the shared engine (`game/stations/`, `game/resources/`), never in a scenario or the renderer.
 
 ## Architecture principles
