@@ -1,6 +1,6 @@
 # World coordinates and depth in the workshop
 
-The workshop uses one [camera](../../app/src/lib/pallet/works/workshop-camera.ts) to register foundations, project the physical floor and convert pointer positions. Stacked Node.js tools, adjoining chambers, their moving loads and the outboard crane now use positions relative to their parent. The same projection now places PostgreSQL drawers, RabbitMQ racks and the Celery press.
+The workshop uses one [camera](../../app/src/lib/render/workshop-camera.ts) to register foundations, project the physical floor and convert pointer positions. Stacked Node.js tools, adjoining chambers, their moving loads and the outboard crane now use positions relative to their parent. The same projection now places PostgreSQL drawers, RabbitMQ racks and the Celery press.
 
 ## One set of sprites
 
@@ -12,7 +12,7 @@ Check both orientations and fractional device pixel ratios. Pause on the same cr
 
 Compose a world point with `atOffset(parent, u, v, z)`. The two deck axes use tiles. Height and the optional atlas pivot use native pixels. Pass the point, a stable numeric ID and the footprint to `camera.sprites(parts)`. It returns the projected foot and sprite anchor in paint order. For buildings, `camera.register(foundations)` also indexes positions by pad for artwork and controls. Rebuild these registrations when the layout changes. Use `camera.pick` with the field bounds and the mount height to interpret a pointer.
 
-The [depth resolver](../../app/src/lib/pallet/works/sprite-depth.ts) checks overlap along the camera ray before snapping. It orders the resulting dependencies back to front. A flat surface has zero height. Omit the height for a building of unknown extent. Exact ties and cycles use a stable fallback. Divide interlocking artwork into separate surfaces for correct occlusion inside openings.
+The [depth resolver](../../app/src/lib/render/sprite-depth.ts) checks overlap along the camera ray before snapping. It orders the resulting dependencies back to front. A flat surface has zero height. Omit the height for a building of unknown extent. Exact ties and cycles use a stable fallback. Divide interlocking artwork into separate surfaces for correct occlusion inside openings.
 
 ## A missed roof in Preview rush
 

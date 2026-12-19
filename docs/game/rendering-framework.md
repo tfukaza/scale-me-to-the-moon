@@ -1,6 +1,6 @@
 # Classic rendering framework proposal
 
-This design describes the archived Classic simulator. For active development, see [Workshop world coordinates and depth](workshop-world-space.md), [WorkshopCamera](../../app/src/lib/pallet/works/workshop-camera.ts) and the [renderer tests](../../app/src/lib/pallet/works/__tests__/render-engine.test.ts).
+This design describes the archived Classic simulator. For active development, see [Workshop world coordinates and depth](workshop-world-space.md), [WorkshopCamera](../../app/src/lib/render/workshop-camera.ts) and the [renderer tests](../../app/src/lib/pallet/works/__tests__/render-engine.test.ts).
 
 Unified node + connection rendering framework. Combines:
 1. **Design** — *what* and *why* (root-causes, target model, visual rules, deletion list).

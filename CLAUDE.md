@@ -6,9 +6,19 @@ Follow [the shared-engine rule in AGENTS.md](AGENTS.md#every-puzzle-uses-the-sam
 
 ## Release project structure
 
-The active SvelteKit game lives in `app/`. Every level, drill, sandbox and the tutorial runs on one engine in `src/lib/game/`: `engine/` holds the clock, the event queue, ids and seeded draws, `stations/` says what each kind of machine does with a packet, `resources/` holds the shared queues, worker slots, stores, locks and logs, and `traffic.ts` is the packet record the floor plays back. Models and their profile data live in `src/lib/factory/`, `src/lib/campaign/` and `src/lib/redundancy/`. One loop in `src/lib/ui/GameShell.svelte` plays every floor and every measurement; a page hands it a model and never runs a timer of its own. The floor renderer lives alongside the factory UI. Workshop applications receive their operational profile through `bindBoard`, which removes curriculum metadata before measurement. See [the simulation architecture](docs/game/simulation-engine.md) for the current component inventory.
+The active SvelteKit game lives in `app/`. Every level, drill, sandbox and the tutorial runs on one engine in `src/lib/game/`: `engine/` holds the clock, the event queue, ids and seeded draws, `stations/` says what each kind of machine does with a packet, `resources/` holds the shared queues, worker slots, stores, locks and logs, `traffic.ts` is the packet record the floor plays back, and `placeables/` holds every ploppable thing (see below). Models and their profile data live in `src/lib/factory/`, `src/lib/campaign/` and `src/lib/redundancy/`. One loop in `src/lib/ui/GameShell.svelte` plays every floor and every measurement; a page hands it a model and never runs a timer of its own. `WorkshopCamera` in `src/lib/render/` projects world positions onto the 2D orthographic floor. The visible game is the main menu, `/campaign` and `/gallery/crafting`; the campaign floor is `src/lib/pallet/works/PalletWorks.svelte`. Workshop applications receive their operational profile through `bindBoard`, which removes curriculum metadata before measurement. See [the simulation architecture](docs/game/simulation-engine.md) for the current component inventory.
 
 The Classic simulator is a source archive outside the app. Keep its runtime, UI and tests out of active imports and release builds. Historical class names in the examples below refer to that archived implementation.
+
+## Add or change a placeable
+
+Buildings, roof modules and cables are placeables (`app/src/lib/game/placeables/`). Each type is one entry in `catalog.ts`; every instance is an entity with an id, that definition and one `WorldPoint`. See [Placeables](docs/game/simulation-engine.md#placeables).
+
+1. **Facts about a type** (name, roles, footprint, ports, art family, badge, shop price and tier, roof grid, module service time): edit its entry in `catalog.ts`. Nothing else stores these. Campaign equipment, product names, roof timings and pad footprints read them from there.
+2. **A new type**: add a catalog entry. Campaign pads reach it through `pallet/works/pad-type.ts` (`pad.equipment` names the type; generic pads use the standard type for their job).
+3. **Placing, moving, removing, mounting or cabling**: go through `Floor` in `floor.ts`. It checks footprints and port protocols; don't edit entity lists by hand.
+4. **How it looks**: the catalog's `art` key picks the artwork family. The campaign floor still selects art in `printFloor` (`pallet/works/floor.ts`) and the hit targets in `PalletWorks.svelte`; keep both in step until they share one renderer registry.
+5. **How it behaves**: machine behavior belongs in the shared engine (`game/stations/`, `game/resources/`), never in a scenario or the renderer.
 
 ## Architecture principles
 

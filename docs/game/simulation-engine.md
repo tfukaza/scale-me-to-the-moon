@@ -59,6 +59,19 @@ For [replication](node-platforms.md#when-can-the-crew-leave), `PacketLine` recor
 
 For [multi-row calls](node-platforms.md#one-package-per-row), [runQueries](../../app/src/lib/game/resources/query-line.ts) uses the same grid and clock. The assembly catalog validates the incoming drawing before exposing slots. [QueryTable](../../app/src/lib/game/resources/query-table.ts) serializes committed reads and writes on one disk. RowStore orders and limits the candidates. The shared return cable reserves time per row. The first reply resumes the intake trace. Later rows have their own return traces and inherit only the route into Call. Identity follows the trace even if every crate looks alike. A streamed row carries its Call ID and ordinal. The grid reserves intermediate contacts on that exit, releases the lift after half a tile of clearance and records the start and end of each move. A blocked receiver holds the leading row and pressure travels back through the occupied contacts. The renderer uses these measured moves to couple neighbours and sample the belt when seeking. A coupler has no effect on service cost. The page closes after all branches settle. One delivered list or one failure reaches the independent [customer inspection](../../app/src/lib/pallet/works/table-program.ts). Goal targets and expected records never enter the host.
 
+## Placeables
+
+Every ploppable thing on a floor is a placeable: a building, a module on a platform's roof, or a cable. The code lives in [`game/placeables/`](../../app/src/lib/game/placeables/index.ts) and has no DOM or rendering dependencies.
+
+| Part | File | Role |
+|---|---|---|
+| Definitions | [`defs.ts`](../../app/src/lib/game/placeables/defs.ts) | `WorldPoint`, `BuildingDef`, `ModuleDef`, `CableDef` and the `FloorRecord` save format. Positions are deck tiles plus height in art pixels. |
+| Catalog | [`catalog.ts`](../../app/src/lib/game/placeables/catalog.ts) | The one table of types. A building's name, roles, footprint, ports, art family, badge and shop price live here only. Module names and service times live here too. |
+| Entities | [`entities.ts`](../../app/src/lib/game/placeables/entities.ts) | `Building`, `Platform` (a building with a roof grid), `Module` and `Cable`. Each has an id, its definition and one world position. A module's position is its host's position plus its roof cell. |
+| Floor | [`floor.ts`](../../app/src/lib/game/placeables/floor.ts) | The only mutation API: `place`, `move`, `remove`, `mount`, `connect`, `disconnect`, `toRecord` and `fromRecord`. Footprints collide; cables need an output that matches an input. |
+
+[`WorkshopCamera`](../../app/src/lib/render/workshop-camera.ts) projects a `WorldPoint` to the 2D orthographic floor and back, and orders sprites back to front. Other tables are views of the catalog: [campaign equipment](../../app/src/lib/campaign/equipment.ts), [product names](../../app/src/lib/technologies.ts), [roof module timing](../../app/src/lib/game/resources/module-grid.ts) and campaign pad footprints and films through [`padType`](../../app/src/lib/pallet/works/pad-type.ts).
+
 ## Execution
 
 | Responsibility | Implementation | Contract |
