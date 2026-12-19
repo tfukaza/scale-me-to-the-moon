@@ -1066,14 +1066,10 @@ export function printFloor(
 			return [];
 		const modules: { piece: number }[] = [];
 		for (const socket of sockets) {
-			const { toggles: keys, jack } = shift.card.sockets[socket];
-			const pin = play.pins[socket];
+			const { jack, local } = shift.card.sockets[socket];
 			// A fiber already has a physical jack. It doesn't rent a module bay.
-			if (jack !== undefined || shift.card.sockets[socket].local) continue;
-			if (keys) {
-				for (let key = 0; key < keys.length; key++)
-					if (pin & (1 << key)) modules.push({ piece: (key + 1) % parts.length });
-			} else modules.push({ piece: pin % parts.length });
+			if (jack !== undefined || local) continue;
+			modules.push({ piece: play.pins[socket] % parts.length });
 		}
 		// The 3-tile fascia has room for five half-tile drawers between
 		// its bevels. Project the ledge once, with extra bays resting on it.

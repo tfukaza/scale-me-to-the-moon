@@ -2,8 +2,7 @@ import { restoreRoof, roofInstallation, programFor } from './roof-program';
 import { validRoof, type RoofSize } from '../../game/resources/node-program';
 import { tileOwners } from '../../game/resources/module-grid';
 import { passes } from './playback';
-import { foundations, validLayout, type Layout } from './construction';
-import { modulePins } from './modules';
+import { validLayout, type Layout } from './construction';
 import type { Shift } from './catalog';
 import { loadable as loadableYard, valid as validYard } from '../../shipyard/layout';
 import { read, saveKey, type SaveSlot } from './save-slot';
@@ -48,8 +47,7 @@ export function resume(
 	for (const board of boards) {
 		if (board.key === data?.last) last = board.key;
 		const { roof, start } = board.card;
-		const extended = board.card.previousPadCount && board.card.sockets.some(s => s.legacyPin !== undefined);
-		if (!roof && !extended && cleared.has(board.key)) completed.push(board.key);
+		if (!roof && cleared.has(board.key)) completed.push(board.key);
 		const saved = data?.builds[board.key];
 		if (!Array.isArray(saved)) continue;
 		if (board.card.shipyard) {
@@ -66,7 +64,7 @@ export function resume(
 		const { sockets } = installation;
 		// Explicit dimensions distinguish a resized installation from an
 		// older save that used rectangular pins without saving its width.
-		const pins = size ? saved : roof ? restoreRoof(roof, saved, start) : modulePins(sockets, saved);
+		const pins = size ? saved : roof ? restoreRoof(roof, saved, start) : saved;
 		if (!pins) continue;
 		if (
 			pins.length === sockets.length &&
@@ -78,14 +76,11 @@ export function resume(
 				roofs.set(board.key, size);
 			}
 			builds.set(board.key, pins);
-			if ((roof || extended) && cleared.has(board.key) &&
+			if (roof && cleared.has(board.key) &&
 				(size || saved.length === start.length || board.measure(pins).checks.every(passes)))
 				completed.push(board.key);
 			const layout = data?.layouts?.[board.key];
 			if (validLayout(layout, board.card.pads.length)) layouts.set(board.key, layout);
-			else if (board.card.previousPadCount && validLayout(layout, board.card.previousPadCount)) {
-				layouts.set(board.key, foundations(board.card, pins, layout));
-			}
 		}
 	}
 	if (slot === 'scenarios' && data?.last && data.last !== last && builds.size)

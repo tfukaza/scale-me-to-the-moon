@@ -25,10 +25,7 @@ function sorter(field: 'writeToB' | 'readToB', title: string): Port<Route> {
 						: selected.join('+');
 		return [label, i];
 	});
-	return {
-		...pin(1, field, title, 'The Call sends the selected stamps to B. A receives the rest.', ...choices),
-		symbols: families.map((name, part) => ({ name, part, reach: 2 })),
-	};
+	return pin(1, field, title, 'The Call sends the selected stamps to B. A receives the rest.', ...choices);
 }
 
 // The first shape is the permanent family stamp. A new edition replaces a
@@ -449,7 +446,6 @@ const withReceipt = pin(
 	['Primary', false],
 	['Follow public', undefined],
 );
-withReceipt.receiptRoute = true;
 // Leave one service slot free on either shelf for the check. The last
 // visitor reaches the replica after the delayed copy has caught up.
 const samples: Demand[] = [
@@ -493,7 +489,7 @@ extra.set(edition, packPath({
 			['1 floor', 1], ['2 floors', 2]), coreSizes: [1, 2], dial: true },
 		buffer,
 		{ ...mount(1, 'cpuSpeed', 'CPU speed', 'Faster processing per request. Disk and fiber time stay the same.',
-			['1× CPU', 1], ['2× CPU', 2]), cpuSpeed: true, dial: true },
+			['1× CPU', 1], ['2× CPU', 2]), dial: true },
 	],
 	start: [1, 1, 1, 0, 0, 0],
 	load: { ...edition.load, requests: [

@@ -4,7 +4,6 @@ import type { Grid, Trace } from '../../game/resources/module-grid';
 import type { Mark } from '../../game/packet-mark';
 import type { Schedule } from './schedule-trace';
 import type { DispatchPolicy } from '../../game/work-queue';
-import type { Glyph } from '../../factory/pixel-glyphs';
 import type { BuildingType } from '../../game/placeables/catalog';
 import type { Role } from '../../game/placeables/defs';
 export type { Mark };
@@ -47,52 +46,21 @@ export interface Socket {
 		/** A removable gauge routes just this family of orders. */
 		handoff?: { remote: number; part: number; name: string };
 	};
-	/** Fitted by default only when opening a build from before these sockets existed. */
-	legacyPin?: number;
-	/** Repeat the editable roof and its local connections on the same host. */
-	floorScale?: boolean;
 	/** CPU capacity on each pin, for direct module placement. */
 	coreSizes?: readonly number[];
-	/** Clock rate changes operation durations independently of floor count. */
-	cpuSpeed?: boolean;
 	/** A waiting rack is fitted directly at the ground-level intake. */
 	waitingRack?: boolean;
-	/** Routes reads accompanied by a previous save receipt. */
-	receiptRoute?: boolean;
-	/** The mask mounted on the direct reader's selector. */
-	readSelection?: boolean;
-	/** Membership rule carried by the access Filter when it is installed. */
-	accessPolicy?: boolean;
 	/** Optional second endpoint. A cable fits position 1, position 0 unplugs. A dial can then select higher levels. */
 	jack?: number;
-	/** Extra hourly rent for this subscription, independent of cable length. */
-	subscriptionRent?: number;
 	/** Hardware the player can place independently of this cable. A socket
 	 * without a jack builds its own pad: pin 1 while the building stands. */
 	construction?: 'both' | 'source' | 'target' | 'pad';
-	/** A physical part or payload at each setting. Also mounts directly on the machine. */
-	faces?: readonly number[];
 	/** Increasing equipment settings can be changed on the foundation. */
 	dial?: boolean;
 	/** Replica dial also operated directly from the service's mounted blades. */
 	podDial?: boolean;
 	/** The setting alone does not identify this control. */
 	dialLabel?: boolean;
-	/** Endpoints for a programmable two-output router. */
-	destinations?: readonly number[];
-	/** Tool options for the independent lookup stages at the service inlet. */
-	accessLink?: boolean;
-	accessTools?: readonly ('clone' | 'filter' | 'empty')[];
-	toggles?: readonly string[];
-	ruleEditor?: {
-		readonly input: { label: string; icon: Glyph };
-		readonly action: string;
-		readonly output: { label: string; icon: Glyph };
-		readonly choices: readonly { label: string; detail: string; icon: Glyph }[];
-	};
-	/** Show the number of subscriber boxes for each part. */
-	reach?: boolean;
-	symbols?: readonly { name: string; part: number; reach?: number }[];
 	pad: number;
 	title: string;
 	options: readonly string[];
@@ -138,8 +106,6 @@ export interface OrderCard {
 	promise?: string;
 	lesson: string;
 	pads: readonly Pad[]; // indexed from 0
-	/** Layouts with this many foundations predate the appended pads. */
-	previousPadCount?: number;
 	/** Installed fibers remain visible even when this run sends no packets. */
 	links?: readonly (readonly [number, number])[];
 	sockets: readonly Socket[];

@@ -8,9 +8,7 @@ import { piece } from '../../game/resources/order';
 import { deck, fit, socket, wired, type Port } from './fitting';
 import { runChecks } from './staff-ai-agents';
 import { runOrders } from './staff-ai-requests';
-import { accessLayout, type AccessCosts } from './access-layout';
-import { modulePins } from './modules';
-import { installedLanes } from './service-lanes';
+import type { AccessCosts } from './access-layout';
 import type { FloorControl, Line, OrderCard } from './types';
 
 type Intake = 'All jobs' | 'Routine' | 'Urgent' | 'Closed';
@@ -193,100 +191,6 @@ const checks = [
 		'source',
 	),
 ];
-const retrieval = deck(
-	['client', 'Crews'],
-	['app', 'Node.js', 'nodejs'],
-	['store', 'PostgreSQL', 'postgresql'],
-	['cache', 'Redis', 'redis'],
-	['queue', 'Kafka', 'kafka'],
-	['store', 'Elasticsearch', 'elasticsearch'],
-);
-function accessBay(left: boolean): Port<StationSettings> {
-	const tools = left ? (['clone', 'filter', 'empty'] as const) : (['empty', 'clone', 'filter'] as const);
-	const names = { clone: 'Clone', filter: 'Filter', empty: 'Empty' };
-	const parts = tools.map((tool) => names[tool]);
-	return {
-		pad: 1,
-		title: left ? 'CPU 1' : 'CPU 2',
-		help: 'Filter and Clone each take 20 ms here. A saved hit can skip a later Filter.',
-		parts: tools.map(() => ({})),
-		options: parts,
-		accessTools: tools,
-	};
-}
-const search: Port<StationSettings>[] = [
-	{
-		accessPolicy: true,
-		...pin(
-			1,
-			'access',
-			'Draft access',
-			'Policy for a private draft. Deny all also blocks requests for public blueprints.',
-			['Open', 'open'],
-			['Members', 'member'],
-			['Deny all', 'deny'],
-		),
-	},
-	accessBay(true),
-	pin(
-		3,
-		'ttl',
-		'Answer lifetime',
-		'Four lookups repeat every 3 seconds. Generating an answer costs 400 tokens. Redis returns a saved answer for free.',
-		['2 s', 2000],
-		['4 s', 4000],
-		['8 s', 8000],
-	),
-	pin(
-		3,
-		'invalidate',
-		'On edit',
-		'An edit can remove its saved answer before expiry. It does not update the search index.',
-		['Keep', false],
-		['Evict', true],
-	),
-	wired(
-		1,
-		pin(
-			5,
-			'index',
-			'Search path',
-			'A scan takes 900 ms. A $6/hr index takes 320 ms and needs an update stream to stay current.',
-			['Scan', false],
-			['Index', true],
-		),
-		'source',
-	),
-	wired(
-		5,
-		pin(
-			4,
-			'log',
-			'Edit stream',
-			'Retain changes in Kafka for $7/hr. Connect the index to consume them after a disconnect.',
-			['Off', false],
-			['Connect', true],
-		),
-		'source',
-	),
-	pin(
-		5,
-		'resume',
-		'Resume edits',
-		'After reconnecting, start at the end or read the changes after the saved position.',
-		['End', false],
-		['Bookmark', true],
-	),
-	accessBay(false),
-	{
-		pad: 1,
-		title: 'Application path',
-		help: 'Link two processors to run them in order. A saved answer can return immediately at Clone.',
-		options: ['Independent', '1 → 2', '2 → 1'],
-		parts: [{}, {}, {}],
-		accessLink: true,
-	},
-];
 const gpu = deck(
 	['client', 'Crews'],
 	['app', 'Node.js', 'nodejs'],
@@ -448,16 +352,13 @@ function orders(kind: Orders['kind'], stress: boolean): Orders {
 		}),
 	};
 }
-const cards: Card[] = aiGoals.map((g, i) => {
+// The campaign plays the agent platform and LLM serving goals.
+const cards: Card[] = aiGoals.flatMap((g, i) => {
+	if ('design' in g && g.design.kind === 'search') return [];
 	const load = 'load' in g ? jobs(g.load) : orders(g.design.kind, g.stress);
 	const [brief, lesson] = briefs[i];
-	const [pads, sockets] =
-		load.kind === 'platform'
-			? [platform, checks]
-			: load.kind === 'search'
-				? [retrieval, search]
-				: [gpu, inference];
-	return {
+	const [pads, sockets] = load.kind === 'platform' ? [platform, checks] : [gpu, inference];
+	return [{
 		cargo: 'order',
 		id: g.chapter,
 		goal: 'stage' in g ? g.stage + 1 : 1 + Number(g.stress),
@@ -472,18 +373,14 @@ const cards: Card[] = aiGoals.map((g, i) => {
 		start: starts[i],
 		goals: g.targets,
 		load,
-	};
+	}];
 });
 export const staffAI: Line<Card> = {
 	cards,
 	run(card, pins, seed) {
-		const mounted = modulePins(card.sockets, pins);
-		const settings = fit(defaults, card.sockets, mounted);
-		const access = card.load.kind === 'search' ? accessLayout(card.sockets, mounted) : undefined;
-		const receipt = card.load.kind === 'platform'
+		const settings = fit(defaults, card.sockets, pins);
+		return card.load.kind === 'platform'
 			? runChecks(card.load, settings, card.goals, seed)
-			: runOrders(card.load, settings, card.goals, seed, access);
-		if (access) receipt.installedPrograms = [installedLanes(receipt, 1, access.roof)];
-		return receipt;
+			: runOrders(card.load, settings, card.goals, seed);
 	},
 };

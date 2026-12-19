@@ -10,7 +10,6 @@ import {
 import { fit, wired, type Port } from './fitting';
 import { programFor, programReplay, type Roof, type TicketHolder } from './roof-program';
 import { explainExitHold } from './roof-hold';
-import { modulePins } from './modules';
 import type { Application, Line, Mark, OrderCard, Pad, Check, Receipt } from './types';
 
 export type PathSettings = Route;
@@ -58,7 +57,7 @@ export function measurePath(
 	seed: number,
 	inspect?: (run: PacketLine) => ReadonlySet<Demand>,
 ) {
-	const p = fit<PathSettings>({ ...stockRoute, ...c.fixed }, c.sockets, modulePins(c.sockets, pins));
+	const p = fit<PathSettings>({ ...stockRoute, ...c.fixed }, c.sockets, pins);
 	if (c.roof) p.program = programFor(c.roof, pins);
 	const hosts = c.load.hostPads;
 	if (hosts) {

@@ -47,7 +47,6 @@ const truck: LineCard = {
 			['Tank', false],
 			['Nozzle', true],
 		),
-		faces: [4, 2],
 	})),
 	load: assemble(dispatch, [2], [4], ['Nozzle', 'Tank']),
 	goals: [
@@ -130,7 +129,6 @@ const clearance: LineCard = {
 				['Payment', ['payment']],
 				['Both', ['stock', 'payment']],
 			),
-			toggles: ['Stock', 'Payment'],
 		},
 		{
 			...confirm.sockets[1],

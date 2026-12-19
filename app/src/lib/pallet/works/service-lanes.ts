@@ -3,7 +3,7 @@ import type { Receipt } from './types';
 
 type Tool = 'filter' | 'assemble' | 'clone' | 'empty';
 type Output = 'reply' | 'peer' | 'open';
-export interface ServiceLane {
+interface ServiceLane {
 	tool: Tool;
 	output: Output;
 }

@@ -20,7 +20,7 @@ export interface CampaignWorld {
 }
 
 /** Stable building ids: the catalog type, numbered from the second of a type. */
-export function padIds(pads: readonly Pad[]) {
+function padIds(pads: readonly Pad[]) {
 	const seen = new Map<string, number>();
 	return pads.map((pad) => {
 		const type = padType(pad);

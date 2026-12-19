@@ -22,11 +22,10 @@ export function withServerPool(card: LineCard): LineCard {
 		['Round robin', 'round-robin'], ['Node.js 2 first', 'first'], ['Node.js 3 first', 'last']);
 	return {
 		...card,
-		previousPadCount: gate,
 		aisles: [[0, 1], gate === 4 ? [gate] : [4, gate], [2, 3]],
 		pads: [...card.pads, { kind: 'app', name: 'Load balancer', type: 'nginx' }],
 		fixed: { ...card.fixed, balancer: gate },
-		sockets: [...card.sockets, ...cables.map(c => ({ ...c, legacyPin: 1 })), { ...route, legacyPin: 0 }],
+		sockets: [...card.sockets, ...cables, route],
 		start: [...card.start, 1, 1, 1, 0],
 	};
 }

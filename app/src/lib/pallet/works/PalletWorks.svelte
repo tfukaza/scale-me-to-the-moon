@@ -733,13 +733,11 @@
 		operable.map((indices) => {
 			// A stamp row already owns the controller. Hiding a dormant
 			// scale limit mustn't create a second Base Pods dial on top.
-			const primary = indices.filter((j) => card.sockets[j].faces);
-			if (primary.length) return primary;
 			const dials = indices.filter((j) => {
 				const s = card.sockets[j];
 				return s.dial && !(readers && (s.podGauge || readers.controls.some(c => c.index === j)));
 			});
-			return dials.length === 1 || dials.some(j => card.sockets[j].cpuSpeed) ? dials : [];
+			return dials.length === 1 ? dials : [];
 		}),
 	);
 
@@ -1081,7 +1079,7 @@
 	const control = $derived(campaign ? card.controls?.[slot] : undefined);
 	function mounted(j: number) {
 		const port = card.controls?.[j];
-		if (campaign && port?.kind === 'filter' && !card.sockets[j].symbols) {
+		if (campaign && port?.kind === 'filter') {
 			const mask = port.masks[play.pins[j]];
 			const enabled = port.keys.filter((k) => mask & k.bit);
 			if (enabled.some(k => k.size === undefined)) return enabled.map(k => k.name).join(' + ') || 'None';
@@ -1366,7 +1364,6 @@
 		: track ? hourly : displayed === undefined ? undefined : receipt.marks[displayed]);
 	// The grade refers to an earlier reply. The shelves at the finish may
 	// have caught up already. Rewind before showing their live revisions.
-	const receiptRoute = $derived(card.sockets.find(s => s.receiptRoute));
 	const postgres = $derived(postgresPads(card.pads));
 	const replicated = $derived(play.stations.some(s => s.hasOutbox));
 	const trackedKey = $derived(receipt.ownership?.live && receipt.ownership.probe?.stockKey);
@@ -1382,11 +1379,9 @@
 		? replicated ? (pending ?? delivery)?.key : trackedKey
 		: undefined);
 	const readback = $derived(fault ?? (!running && !end ? delivery : undefined));
-	const staleRoute = $derived(receiptRoute && readback?.request?.operation === 'Read' &&
-		readback.input && !readback.slip?.complete && readback.diagnosis ? receiptRoute : undefined);
 	// Scrubbing to a failed handoff shows the same evidence as stepping
 	// to its receipt. Keep the verdict hidden until the event occurs.
-	const deliveryMiss = $derived(!end && delivery && delivery.at <= time && (!!staleRoute || missed(delivery)));
+	const deliveryMiss = $derived(!end && delivery && delivery.at <= time && missed(delivery));
 	const showingOrder = $derived(!delivery || saved);
 	const input = $derived(inside ? delivery?.input : undefined);
 	const request = $derived(showingOrder
@@ -1834,7 +1829,7 @@
 		// every machine accessible there even with all fibers unplugged.
 		layout = campaign ? foundations(p.card, p.pins, sites) : p.shift.card.pads.map(() => ({ x: 0, y: 0 }));
 		const roofChanged = play.roofSize?.width !== p.roofSize?.width || play.roofSize?.height !== p.roofSize?.height;
-		const heightsChanged = p.shift.card.sockets.some((s, i) => (s.floorScale || s.coreSizes) && p.pins[i] !== play.pins[i]);
+		const heightsChanged = p.shift.card.sockets.some((s, i) => s.coreSizes && p.pins[i] !== play.pins[i]);
 		stepped = false;
 		play = p;
 		pinTrip(oldTrip && {
@@ -2475,7 +2470,7 @@
 		{readerFocus} {readNote} {readTrip} {receipt} {recipe} {recipeStep} {replies} {replyLabel}
 		{request} {requestLabel} {restored} {result} {returnToMiss} {running} {savedRecipe} {sharedRack}
 		{shift} {showingOrder} {showingResult} {showTrace} {site} {soloReads} {spare} {stableVisit}
-		{stage} {staleRoute} {stamp} {stepped} {streamVisit} {time} {tracingAddress} {track} {trip}
+		{stage} {stamp} {stepped} {streamVisit} {time} {tracingAddress} {track} {trip}
 		{tripNote} {unit} {viewingRows} {watched} {watchUntil} {width} {browseBox} {focus}
 		{jump} {open} {openFleet} {receipts} {seek} {selectForecast} {targets} {toggle} {trackAddress}
 		{trackJob} {trackStream} {visit} {visitStream} {watchAddress} {watchJob} {watchPeak}
@@ -2739,7 +2734,6 @@
 							(removing ? ' · Remove' : tool === 'fabric' ? ' · Attach fabric' : tool === 'switch' ? ' · Bundle fibers' : !tool && fixedApplication(i) ? ' · Application' : wiring || (card.site && !details) ? ' · Fiber' : fixed
 									? ' · Inspect'
 									: ' · Fit parts')}
-						aria-describedby={staleRoute?.pad === i && !tool && !details ? 'receipt-route-hint' : undefined}
 						title={pick ? (waiting ? 'Tap a carton or select the next waiting order' : 'Find next arrival') : leads?.[i] || pods?.reason || undefined}
 						aria-pressed={selected === i || linkSlot === i}
 						onmouseenter={() => { hover = i; }}
@@ -2949,14 +2943,10 @@
 								<span>{card.pads[pad.controlHost].name}</span>
 								<span>{card.sockets[pins[0]].options[play.pins[pins[0]]]}</span>
 							</small>
-						{:else if staleRoute?.pad === i && !tool && !details}
-							<small class="receipt-route" id="receipt-route-hint"><PixelIcon name="Receipt" size={14} />{staleRoute.title}</small>
 						{:else if card.site && wiring && endpoint && linkSlot >= 0}
 							{@const lead = fiberSlot(linkSlot, i)}
-							{@const price = card.sockets[lead].subscriptionRent}
 							<small class="loads" class:missed={!!play.pins[lead]}>
-								{play.pins[lead] ? (narrowSite ? 'Cut' : 'Cut fiber') : price
-									? (narrowSite ? '+ $' : 'Connect · $') + price + '/hr' : 'Connect'}
+								{play.pins[lead] ? (narrowSite ? 'Cut' : 'Cut fiber') : 'Connect'}
 							</small>
 						{:else if receipt.fitted?.[i]?.missingPort}
 							<small class="loads missed">No {receipt.fitted[i].missingPort}</small>
@@ -2976,7 +2966,7 @@
 						{:else if receipt.fitted?.[i]?.offline && (details || (!ports[i].length && !direct))}
 							<small>{movable.has(i) && !attached.has(i) ? 'Unwired' : 'Offline'}</small>
 						{/if}
-						{#if !panelSeats && !gauge && !fixed && (!campaign || details) && !pins.some((j) => card.sockets[j].accessPolicy)}<small
+						{#if !panelSeats && !gauge && !fixed && (!campaign || details)}<small
 								>{pins.map(mounted).join(' · ')}</small
 							>{/if}
 					</button>
@@ -3196,20 +3186,7 @@
 							{#each ports[i] as index}
 								{@const port = card.sockets[index]}
 								{@const value = (projection?.pins ?? play.pins)[index]}
-								{#if port.toggles}
-									{@const count = port.toggles.filter((_, bit) => value & (1 << bit)).length}
-									<button class="reading stamp-select" aria-label={port.title + ' · ' + count + ' of ' + port.toggles.length}
-										title={port.title} onclick={event => {
-											if (running) seekFloor(clock.playhead);
-											selected = i;
-											slot = index;
-											info = false;
-											if (!event.detail) focusParts(i);
-										}}>
-										<PixelIcon name="Tag" size={14} />
-										<span>{port.title}</span>{count}/{port.toggles.length}
-									</button>
-								{:else if port.dial}
+								{#if port.dial}
 									<button
 										class="nudge"
 										data-decrease={index}
@@ -3236,16 +3213,6 @@
 										disabled={value + 1 === port.options.length}
 										onclick={() => place(index, value + 1)}>+</button
 									>
-								{:else if port.faces}
-									{@const label = port.title + ' · ' + port.options[value]}
-									<button
-										aria-label={label}
-										title={label}
-										data-turn={index}
-										onclick={() => place(index, (value + 1) % port.options.length)}
-									>
-										<i class="piece" style={choiceStyle(port.faces[value], true)}></i>
-									</button>
 								{/if}
 							{/each}
 						</div>
@@ -3702,14 +3669,6 @@
 		white-space: nowrap;
 		font-size: 11px;
 	}
-	.mounts button.stamp-select {
-		flex-direction: row;
-		max-width: none;
-		gap: var(--ui-gap);
-		border: 1px solid;
-		border-color: var(--desktop-bevel);
-		padding-inline: var(--ui-gap);
-	}
 	.mounts button.nudge {
 		min-width: 30px;
 	}
@@ -3767,12 +3726,6 @@
 		.flight .mounts button {
 			min-height: 38px;
 		}
-	}
-
-	i.piece {
-		background-image: url(/machines/pallet-parts.png);
-		background-size: calc(128 * var(--art-unit)) auto;
-		flex-shrink: 0;
 	}
 	main.above {
 		display: flex;
@@ -4021,13 +3974,6 @@
 	.hardware span + span:before {
 		content: ' · ';
 	}
-	.machine small.receipt-route {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: 3px;
-		color: var(--lunar-light);
-	}
 	.machine.fixed {
 		background: var(--lunar-glass);
 		color: var(--lunar-muted);
@@ -4123,12 +4069,6 @@
 	.row {
 		flex-wrap: wrap;
 		gap: 6px;
-	}
-	i {
-		display: block;
-		background: url(/machines/pallet-switchbank.png) no-repeat;
-		image-rendering: pixelated;
-		background-size: calc(192 * var(--art-unit)) auto;
 	}
 	.controls {
 		margin: 10px 0;

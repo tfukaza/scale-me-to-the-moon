@@ -7,7 +7,6 @@ import type { Port } from './fitting';
 import { celebrity, growth, runFeed } from './line-feed';
 import { uploads } from './line-upload';
 import { workerLabs } from './local-labs';
-import { modulePins } from './modules';
 import type { Line } from './types';
 
 const renderSockets = [
@@ -142,24 +141,18 @@ function reader(side: 'leftReader' | 'rightReader'): Port<StationPlan> {
 		'Filter reads workshops. Clone reads the crew box. Each CPU takes 0.5 ms to start and 0.5 ms to pack. It can start another order while storage works.',
 		...tools.map((tool): [string, ReadTool] => [names[tool], tool]),
 	);
-	return {
-		...socket,
-		legacyPin: side === 'rightReader' ? 0 : undefined,
-	};
+	return socket;
 }
 function outlet(from: number): Port<StationPlan> {
-	return {
-		...fit(
-			1,
-			from === left ? 'leftReply' : 'rightReply',
-			from === left ? 'CPU 1 out' : 'CPU 2 out',
-			'With two Reply paths both readers work in parallel. Route to the next CPU to fill only the space left in the tray.',
-			['Reply', 'reply'],
-			['Disconnected', 'open'],
-			[from === left ? 'CPU 2' : 'CPU 1', 'peer'],
-		),
-		legacyPin: 0,
-	};
+	return fit(
+		1,
+		from === left ? 'leftReply' : 'rightReply',
+		from === left ? 'CPU 1 out' : 'CPU 2 out',
+		'With two Reply paths both readers work in parallel. Route to the next CPU to fill only the space left in the tray.',
+		['Reply', 'reply'],
+		['Disconnected', 'open'],
+		[from === left ? 'CPU 2' : 'CPU 1', 'peer'],
+	);
 }
 
 function connectedReaders(plan: StationPlan, roof: ReturnType<typeof lookupRoof>) {
@@ -199,7 +192,6 @@ const launchSockets = [
 	reader('leftReader'),
 	{
 		...pull.socket,
-		readSelection: true,
 		title: 'Read workshops',
 		help: 'Pick workshop sizes. At pickup, read those workshops directly. Each workshop costs one 10 ms lookup.',
 	},
@@ -309,7 +301,7 @@ export const juniorLine: Line<LineCard> = {
 	]),
 	run(card, pins, seed) {
 		if (card.load.mode !== 'projection') return line.run(card, pins, seed);
-		const plan = configure(card, modulePins(card.sockets, pins));
+		const plan = configure(card, pins);
 		const roof = lookupRoof([
 			{ tool: plan.leftReader ?? 'empty', output: plan.leftReply ?? 'reply' },
 			{ tool: plan.rightReader ?? 'empty', output: plan.rightReply ?? 'reply' },

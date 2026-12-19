@@ -20,7 +20,6 @@ import { CachePockets } from './cache-pockets';
 import { cacheReplay, cacheTrace } from './cache-visit';
 import { recordTrace, roofInstallation } from './roof-program';
 import { localBays } from './local-bay';
-import { modulePins } from './modules';
 import type { Joint } from '../../game/packet-mark';
 import type { Shift } from './catalog';
 import { ReplayPace } from './replay-pace';
@@ -143,13 +142,7 @@ function connections(
 		connect(source, pad);
 	}
 	// A connected but idle Router still has a physical fiber.
-	for (const [index, { jack, pad, destinations }] of shift.card.sockets.entries()) {
-		if (destinations) {
-			for (const [host, target] of destinations.entries()) {
-				if (pins[index] !== 2 && pins[index] !== host) continue;
-				connect(pad, target);
-			}
-		}
+	for (const [index, { jack }] of shift.card.sockets.entries()) {
 		// Switching off a host or unplugging a different input cannot
 		// remove this cable. Only measured traffic animates the strand.
 		if (jack === undefined || !pins[index]) continue;
@@ -784,7 +777,7 @@ export class Playback {
 		readonly roofSize?: RoofSize,
 	) {
 		this.card = roofInstallation(shift.card, roofSize);
-		const pins = (this.pins = modulePins(this.card.sockets, saved));
+		const pins = (this.pins = saved);
 		const r = (this.receipt = orderCaptions(shift.measure(pins, undefined, roofSize)));
 		this.span = Math.max(12, r.duration / 32);
 		this.pace = new ReplayPace(r);

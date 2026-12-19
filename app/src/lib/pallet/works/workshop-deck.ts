@@ -36,9 +36,6 @@ export function modemPad(pads: readonly Pad[]) {
 }
 
 // A single instrument fits the same two-tile plinth as a task head.
-export function instrument(pad: Pad) {
-	return !!padDef(pad).instrument;
-}
 
 /** This is art selection only. Work and throughput always come from the
  * fitted machine, never the name, pose, or length of its fiber. */

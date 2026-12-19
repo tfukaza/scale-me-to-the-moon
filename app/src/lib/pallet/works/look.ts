@@ -70,14 +70,14 @@ export function hasController(play: Playback, i: number) {
 }
 
 /** The artwork family a building draws with, in the order the floor picks it. */
-export type Family =
+type Family =
 	| 'volume' | 'fleet-yard' | 'program' | 'fleet-controller' | 'controller'
 	| 'local-roof' | 'local-deck' | 'log' | 'timer' | 'task' | 'gpu' | 'gate' | 'seal' | 'wan'
 	| 'mysql' | 'bucket' | 'encoder' | 'pod-press' | 'schedule' | 'collector' | 'search'
 	| 'rack' | 'service' | 'film'
 	| 'client' | 'app' | 'broker' | 'parts-rack' | 'table-reader' | 'vault' | 'dns' | 'edge' | 'celery' | 'machine';
 
-export interface Look {
+interface Look {
 	readonly family: Family;
 	/** The building stands on the two-tile instrument plinth. */
 	readonly instrument: boolean;
@@ -139,7 +139,7 @@ export function padLooks(play: Playback, buildings: readonly Building[]): Look[]
 }
 
 /** The shaped pointer target drawn over a building's art, if any. */
-export type HitShape =
+type HitShape =
 	| 'crane' | 'dns' | 'seal' | 'entrance' | 'host-bank' | 'pod-press' | 'vault'
 	| 'gpu' | 'instrument' | 'blender' | 'celery' | 'broker';
 

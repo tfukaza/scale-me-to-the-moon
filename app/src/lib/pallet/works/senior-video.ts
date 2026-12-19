@@ -214,7 +214,6 @@ export const seniorVideo: Line<ArchiveCard> = {
 		goal: i + 1,
 		id: 'video-site',
 		pads,
-		previousPadCount: 6,
 		sockets,
 		// The gateway stands between Crews and both platforms whenever
 		// Node.js 2 is rented without a CDN; offline ends hide their links.

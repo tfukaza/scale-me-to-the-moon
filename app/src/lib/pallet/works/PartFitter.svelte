@@ -113,9 +113,9 @@
 </script>
 
 <section class="window fitter desktop-panel desktop-window game-keys" class:inline={integrated}
-	class:rule-fitter={!!socket?.ruleEditor} class:stamps={!!socket?.podGauge || !!readers || projector !== undefined} bind:this={bench}>
+	class:stamps={!!socket?.podGauge || !!readers || projector !== undefined} bind:this={bench}>
 	{#if cue}<WorkshopCue {cue} ready={!!art && opened} />{/if}
-	<div class="row" class:title-bar={!!socket?.ruleEditor} class:game-titlebar={!!socket?.ruleEditor}>
+	<div class="row">
 		<strong>{card.pads[selected].name}{receipt.fitted?.[selected]?.offline ? ' · Offline' : ''}</strong>
 		{#if receipt.program}
 			{@const roof = receipt.program.hosts.findIndex(host => host.pad === selected)}
@@ -132,10 +132,7 @@
 				>{card.sockets[j].title}</button
 			>
 		{/each}
-		{#if socket?.ruleEditor}
-			<HelpTip label="?" triggerLabel="How it works"
-				text={socket.toggles ? 'All enabled checks must pass. ' + socket.help : socket.help} />
-		{:else if socket || bay}<button class:chosen={info} aria-pressed={info} aria-label="How it works"
+		{#if socket || bay}<button class:chosen={info} aria-pressed={info} aria-label="How it works"
 				title="How it works" onclick={() => (info = !info)}>?</button
 			>{/if}
 		<button class="close" aria-label="Close parts" title="Close parts" onclick={closeParts}><PixelIcon name="X" size={16} /></button>
@@ -202,35 +199,6 @@
 			bay.cable !== undefined ? linkedTool ? 'Fit on both hosts and disconnect RabbitMQ.' :
 				'Place here to disconnect the queue and build locally.' : 'Place on the marked socket.'}</p>{/if}
 		{#if info}<p>{card.sockets[bay.slot].help}</p>{/if}
-	{:else if socket?.ruleEditor}
-		{@const { input, action, output, choices } = socket.ruleEditor}
-		<div class="rule-flow">
-			<span><PixelIcon name={input.icon} size={18} />{input.label}</span>
-			<PixelIcon name="ArrowRight" size={14} />
-			<strong><PixelIcon name="Database" size={18} />{action}</strong>
-			<PixelIcon name="ArrowRight" size={14} />
-			<span><PixelIcon name={output.icon} size={18} />{output.label}</span>
-		</div>
-		<div class="choices rule-choices" data-tool-group role="group" aria-label={action}>
-			{#each choices as choice, i}
-				{@const value = play.pins[slot]}
-				{@const active = socket.toggles ? !!(value & (1 << i)) : value === i}
-				<HelpTip hold text={choice.detail}>
-					{#snippet target(id)}
-						<button class:chosen={active} aria-pressed={active} aria-describedby={id}
-							onclick={() => fit(socket.toggles ? value ^ (1 << i) : i)}>
-							<PixelIcon name={choice.icon} size={18} />
-							<span>{choice.label}</span>
-							<span class="rule-light" class:exclusive={!socket.toggles} aria-hidden="true">
-								{#if active}
-									{#if socket.toggles}<PixelIcon name="Check" size={13} />{:else}<i></i>{/if}
-								{/if}
-							</span>
-						</button>
-					{/snippet}
-				</HelpTip>
-			{/each}
-		</div>
 	{:else if socket}
 		<div class="rack">
 			{#if info}
@@ -240,50 +208,8 @@
 						{' '}Drag between here and {card.pads[socket.jack].name} to toggle fiber, or tap a part.{/if}
 				</p>
 			{/if}
-			<div class="choices" class:sieve={!!socket.symbols}>
-				{#if socket.toggles}
-					{#each socket.toggles as label, i}
-						{@const attached = (play.pins[slot] & (1 << i)) !== 0}
-						<button
-							aria-label={label}
-							data-bit={i}
-							class:chosen={attached}
-							aria-pressed={attached}
-							onclick={() => fit(play.pins[slot] ^ (1 << i))}
-						>
-							<i style={choiceStyle(i + 1)}></i>{attached ? '✓ ' : ''}{label}
-						</button>
-					{/each}
-				{:else if socket.symbols}
-					{@const masks = 1 << socket.symbols.length}
-					{@const mask = play.pins[slot] < masks ? play.pins[slot] : 0}
-					{#each socket.symbols as symbol, i}
-						{@const included = (mask & (1 << i)) !== 0}
-						<button
-							aria-label={symbol.name}
-							data-bit={i}
-							aria-pressed={included}
-							class:chosen={included}
-							onclick={() => fit(mask ^ (1 << i))}
-						>
-							<i class="piece" style={choiceStyle(symbol.part, true)}></i>
-							<span
-								>{included ? '✓ ' : ''}{symbol.name}{#if socket.reach}<small>{symbol.reach} boxes</small
-									>{/if}</span
-							>
-						</button>
-					{/each}
-					<button onclick={() => fit(0)}>None</button>
-					<button onclick={() => fit(masks - 1)}>All</button>
-					{#each socket.options.slice(masks) as label, i}
-						<button
-							data-part={masks + i}
-							aria-pressed={play.pins[slot] === masks + i}
-							class:chosen={play.pins[slot] === masks + i}
-							onclick={() => fit(masks + i)}>{label}</button
-						>
-					{/each}
-				{:else if control?.kind === 'filter'}
+			<div class="choices">
+				{#if control?.kind === 'filter'}
 					{@const mask = control.masks[play.pins[slot]]}
 					{#each control.keys as key}
 						{@const enabled = !!(mask & key.bit)}
@@ -308,8 +234,7 @@
 							class:chosen={play.pins[slot] === i}
 							onclick={() => fit(i)}
 						>
-							{#if socket.faces}<i class="piece" style={choiceStyle(socket.faces[i], true)}></i>
-							{/if}{label}
+							{label}
 						</button>
 						{/if}
 					{/each}{/if}
@@ -365,29 +290,6 @@
 		min-width: 44px;
 		min-height: 44px;
 	}
-	.choices.sieve {
-		display: grid;
-		grid-template-columns: repeat(4, minmax(0, 1fr));
-	}
-	.sieve button {
-		font-size: 13px;
-		min-height: 44px;
-		justify-content: center;
-		text-wrap: balance;
-	}
-	.sieve small {
-		display: block;
-		color: var(--lunar-muted);
-		margin-top: 4px;
-	}
-	i.piece {
-		background-image: url(/machines/pallet-parts.png);
-		background-size: calc(128 * var(--art-unit)) auto;
-		flex-shrink: 0;
-	}
-	.rack:has(.sieve) p {
-		max-width: 29%;
-	}
 	:global(.above) .fitter {
 		order: -1;
 	}
@@ -423,10 +325,6 @@
 		opacity: 0.48;
 		cursor: default;
 	}
-	small {
-		font: var(--game-label);
-		color: var(--lunar-muted);
-	}
 	.choices {
 		display: flex;
 		gap: 4px;
@@ -437,67 +335,6 @@
 	.keyed-table caption { padding-block: 4px; text-align: left; color: var(--lunar-sand); }
 	.keyed-table th,
 	.keyed-table td { padding: 4px 6px; border-bottom: 1px solid var(--lunar-edge); }
-	.fitter.rule-fitter {
-		width: min(100%, 386px);
-		padding: var(--ui-seam);
-		margin-inline: auto 0;
-		font: var(--game-label);
-	}
-	.rule-fitter .game-titlebar { gap: var(--ui-seam); }
-	.rule-fitter .game-titlebar strong { color: white; margin-inline-end: var(--ui-gap); }
-	.rule-fitter .game-titlebar button { min-height: var(--ui-key-height); padding: var(--ui-key-padding); }
-	.rule-fitter button.chosen { background: var(--desktop-title); color: white; }
-	.rule-flow {
-		display: grid;
-		grid-template-columns: 1fr auto 1.45fr auto 1fr;
-		gap: var(--ui-seam);
-		align-items: center;
-		padding: var(--ui-gap);
-		background: var(--desktop-paper);
-		text-align: center;
-		font-size: 11px;
-	}
-	.rule-flow :is(span, strong) { display: grid; justify-items: center; gap: var(--ui-seam); }
-	.rule-fitter .game-titlebar :global(.help-trigger) {
-		background: var(--lunar-raised);
-		color: var(--desktop-title);
-		min-width: var(--ui-key-height);
-		min-height: var(--ui-key-height);
-		text-align: center;
-		border: 1px solid;
-		border-color: var(--desktop-bevel);
-	}
-	.rule-fitter .rule-choices { display: grid; gap: var(--ui-seam); }
-	.rule-fitter .rule-choices button {
-		display: grid;
-		grid-template-columns: auto minmax(0, 1fr) auto;
-		gap: var(--ui-gap);
-		text-align: left;
-		width: 100%;
-		min-height: 40px;
-		padding: var(--ui-seam) var(--ui-gap);
-	}
-	.rule-light {
-		box-sizing: border-box;
-		width: 15px;
-		height: 15px;
-		border: 1px solid currentColor;
-		display: grid;
-		place-items: center;
-	}
-	.rule-light.exclusive { border-radius: 50%; }
-	.rule-light.exclusive i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
-	@media (min-width: 960px) and (pointer: fine) {
-		:global(.flight) .fitter.rule-fitter .game-titlebar button { min-height: var(--ui-key-height); }
-		.rule-fitter .rule-choices button { min-height: var(--ui-key-height); }
-		:global(.flight) .fitter.rule-fitter {
-			position: fixed;
-			z-index: 4;
-			inset: auto var(--desktop-gap) calc(var(--dock) + var(--ui-gap)) auto;
-			margin: 0;
-			width: 386px;
-		}
-	}
 	.row,
 	.choices {
 		flex-wrap: wrap;
@@ -515,12 +352,6 @@
 		gap: 6px;
 		padding: 5px 9px;
 	}
-	i {
-		display: block;
-		background: url(/machines/pallet-switchbank.png) no-repeat;
-		image-rendering: pixelated;
-		background-size: calc(192 * var(--art-unit)) auto;
-	}
 	.close {
 		margin-left: auto;
 	}
@@ -533,12 +364,6 @@
 		color: white;
 	}
 	@media (max-width: 740px) {
-		.choices.sieve {
-			grid-template-columns: repeat(2, minmax(0, 1fr));
-		}
-		.rack:has(.sieve) p {
-			max-width: none;
-		}
 		button {
 			font-size: 12px;
 			padding: 7px 6px;
@@ -576,7 +401,6 @@
 		margin: 0;
 		z-index: 5;
 	}
-	:global(.flight.overlay) .fitter.rule-fitter { width: min(calc(100% - 2 * var(--desktop-gap)), 386px); }
 	@media (max-width: 665px) {
 		:global(.flight.overlay) *:is(.fitter:not(.inline), :global(.assembly-controls)) {
 			inset: auto var(--desktop-gap) calc(var(--dock) + var(--ui-gap));

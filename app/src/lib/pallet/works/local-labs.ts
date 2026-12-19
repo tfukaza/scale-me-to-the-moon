@@ -56,7 +56,7 @@ function workerLab(
 			wired(1, fit(2, 'subscribed', 'Worker fiber', 'Connect the worker to RabbitMQ to pick up jobs.',
 				['Unplugged', false], ['Connected', true]), 'source'),
 			{ ...fit(0, 'cpuSpeed', 'CPU speed', 'Speed up each floor, including lookups. Rent scales with speed. Workers stay at 1×.',
-				['1× CPU', 1], ['2× CPU', 2], ['3× CPU', 3]), cpuSpeed: true },
+				['1× CPU', 1], ['2× CPU', 2], ['3× CPU', 3]) },
 		],
 		links: [[0, 1]],
 		start: rush ? [1, 0, 0, 0, 0] : [0, 0, 1, 1, 0],

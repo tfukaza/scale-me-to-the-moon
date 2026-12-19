@@ -128,7 +128,6 @@
 		spare,
 		stableVisit,
 		stage,
-		staleRoute,
 		stamp,
 		stepped,
 		streamVisit,
@@ -258,7 +257,6 @@
 		spare: boolean;
 		stableVisit: boolean;
 		stage: string | undefined;
-		staleRoute: Socket | undefined;
 		stamp: Mark;
 		stepped: boolean;
 		streamVisit: StreamTicket | undefined;
@@ -534,11 +532,6 @@
 						<button aria-label="Next box" disabled={later === undefined} onclick={() => readerFocus ? browseBox(later!) : jump(later!)}
 							>›</button
 						>
-						{#if staleRoute && showingResult}
-							<button class="shelf-time" aria-label={'Compare shelves at ' + timestamp(incident.at)}
-								title={'Compare shelves at ' + timestamp(incident.at)} onclick={() => jump(play.problem)}
-								><PixelIcon name="Clock3" size={18} />{timestamp(incident.at)}</button>
-						{/if}
 						{#if details && (end || returnToMiss) && !play.passed && play.problem >= 0 && (!stepped || at !== play.problem)}
 							<button data-trace onclick={() => {
 								jump(play.problem);
@@ -652,9 +645,7 @@
 					<small
 						>{delivery
 							? 'One light per attempted pair. A red cross means the two parts do not fit.'
-							: card.sockets[0].toggles
-								? 'Check the shape and the mint stripes. Each bank of three uses one tank.'
-								: 'Each bank uses one tank. The nozzle changes from left to right.'}</small
+							: 'Each bank uses one tank. The nozzle changes from left to right.'}</small
 					>
 				{:else if editing}
 					<div class="row comparison">
@@ -850,9 +841,6 @@
 	:global(.flight .compact) .checks .short { background: white; outline: 1px solid #222; outline-offset: -1px; }
 	:global(.flight .compact) .checks .met { background: #222; }
 	@media (min-width: 900px) {
-		:global(.flight .compact) .ticket.stamp:has(.shelf-time) {
-			width: 456px;
-		}
 		:global(.flight .compact) .ticket.stamp {
 			position: absolute;
 			left: calc(100% + var(--desktop-gap));
