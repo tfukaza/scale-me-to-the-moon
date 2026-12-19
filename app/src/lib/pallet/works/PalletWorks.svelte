@@ -39,7 +39,7 @@
 	import ConstructionTools from './ConstructionTools.svelte';
 	import { foundations, inventory, dismantle, erect, expandFloor, sitePlan, roofClearance, fitPads, withHeadroom, hasJack, sharedFiber, wireSlot, type CutHandle, type Floor, type Layout, type Tool } from './construction';
 	import { driveHeadroom } from './owner-floor';
-	import { groundOffset } from './workshop-camera';
+	import { groundOffset } from '$lib/render/workshop-camera';
 	import { taskArt, instrumentPlate, timerCase, timerReader } from './task-machine';
 	import { instrument, buildingTiles, modemPad, taskFootprint } from './workshop-deck';
 	import type { Highlight } from './registration';

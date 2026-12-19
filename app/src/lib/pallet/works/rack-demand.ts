@@ -1,6 +1,6 @@
 import { rackEdge, rackSurface } from './pod-rack';
 import type { Fitted } from './types';
-import { halfTile, type Foundation, type WorkshopCamera } from './workshop-camera';
+import { halfTile, type Foundation, type WorkshopCamera } from '$lib/render/workshop-camera';
 
 type Host = NonNullable<Fitted['host']>;
 type Placement = Host['placements'][number];

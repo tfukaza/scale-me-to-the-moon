@@ -1,0 +1,108 @@
+// Every ploppable thing on a floor is a Placeable: a type definition from
+// the catalog, an identity, and one world position. The camera projects
+// that position; a renderer chosen by the definition's art draws it.
+import { atOffset, type BuildingDef, type BuildingRecord, type CableDef, type CableRecord, type Footprint,
+	type ModuleDef, type ModuleRecord, type Role, type WorldPoint } from './defs';
+import { buildingDef, cables, modules, type CableType, type ModuleType } from './catalog';
+
+export abstract class Placeable<D> {
+	constructor(readonly id: string, readonly type: string, readonly def: D) {}
+	abstract worldPosition(): WorldPoint;
+}
+
+export class Building extends Placeable<BuildingDef> {
+	readonly settings = new Map<string, number>();
+	readonly role: Role;
+	constructor(id: string, type: string, public at: WorldPoint, role?: Role) {
+		const def = buildingDef(type);
+		super(id, type, def);
+		if (role && !def.roles.includes(role)) throw new RangeError(type + ' cannot serve as ' + role);
+		this.role = role ?? def.roles[0];
+	}
+	worldPosition() {
+		return this.at;
+	}
+	footprint(): Required<Footprint> {
+		const { tiles, depth = tiles } = this.def.footprint;
+		return { tiles, depth };
+	}
+	setting(key: string, fallback = 0) {
+		return this.settings.get(key) ?? fallback;
+	}
+	/** True when the two footprints share any tile. */
+	overlaps(at: WorldPoint, footprint: Required<Footprint>) {
+		const own = this.footprint();
+		return Math.abs(this.at.u - at.u) < (own.tiles + footprint.tiles) / 2 &&
+			Math.abs(this.at.v - at.v) < (own.depth + footprint.depth) / 2;
+	}
+	toRecord(): BuildingRecord {
+		const settings = this.settings.size ? Object.fromEntries(this.settings) : undefined;
+		return {
+			id: this.id, type: this.type, at: { u: this.at.u, v: this.at.v },
+			...(this.role !== this.def.roles[0] ? { role: this.role } : {}),
+			...(settings ? { settings } : {}),
+		};
+	}
+}
+
+/** A building with a roof grid that carries modules. */
+export class Platform extends Building {
+	readonly roof: Module[] = [];
+	constructor(id: string, type: string, at: WorldPoint, role?: Role) {
+		super(id, type, at, role);
+		if (!this.def.roof) throw new RangeError(type + ' has no roof');
+	}
+	/** Places a module on a free roof cell. Returns undefined when the
+	 * cell is outside the roof or already taken. */
+	mount(id: string, type: ModuleType, cell: Module['cell'], direction: Module['direction'] = 'right') {
+		const { cols, rows } = this.def.roof!;
+		if (cell.col < 0 || cell.row < 0 || cell.col >= cols || cell.row >= rows) return;
+		const storey = cell.storey ?? 0;
+		if (this.roof.some((m) => m.cell.col === cell.col && m.cell.row === cell.row && (m.cell.storey ?? 0) === storey)) return;
+		const module = new Module(id, type, this, cell, direction);
+		this.roof.push(module);
+		return module;
+	}
+	unmount(id: string) {
+		const i = this.roof.findIndex((m) => m.id === id);
+		if (i >= 0) this.roof.splice(i, 1);
+		return i >= 0;
+	}
+	toRecord(): BuildingRecord {
+		const roof = this.roof.map((m) => m.toRecord());
+		return { ...super.toRecord(), ...(roof.length ? { roof } : {}) };
+	}
+}
+
+export class Module extends Placeable<ModuleDef> {
+	constructor(id: string, type: ModuleType, readonly host: Platform,
+		readonly cell: { readonly col: number; readonly row: number; readonly storey?: number },
+		public direction: ModuleRecord['direction']) {
+		super(id, type, modules[type]);
+	}
+	/** Roof cells divide the host's footprint evenly, centered on the host. */
+	worldPosition() {
+		const { cols, rows, rise, storey } = this.host.def.roof!;
+		const { tiles, depth } = this.host.footprint();
+		const du = (this.cell.col + 0.5) * tiles / cols - tiles / 2;
+		const dv = (this.cell.row + 0.5) * depth / rows - depth / 2;
+		return atOffset(this.host.at, du, dv, rise + (this.cell.storey ?? 0) * storey);
+	}
+	toRecord(): ModuleRecord {
+		return { id: this.id, type: this.type, cell: this.cell, direction: this.direction };
+	}
+}
+
+export class Cable extends Placeable<CableDef> {
+	constructor(id: string, type: CableType, readonly from: Building, readonly to: Building, public reply?: 'block') {
+		super(id, type, cables[type]);
+	}
+	/** A cable sits at the midpoint of its two ends on the deck. */
+	worldPosition() {
+		const a = this.from.at, b = this.to.at;
+		return { u: (a.u + b.u) / 2, v: (a.v + b.v) / 2, z: 0 };
+	}
+	toRecord(): CableRecord {
+		return { id: this.id, type: this.type, from: this.from.id, to: this.to.id, ...(this.reply ? { reply: this.reply } : {}) };
+	}
+}

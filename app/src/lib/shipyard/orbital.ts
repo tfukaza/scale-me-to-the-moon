@@ -1,5 +1,5 @@
 import { turntable } from '../pallet/works/modem';
-import { WorkshopCamera, atOffset } from '../pallet/works/workshop-camera';
+import { WorkshopCamera, atOffset } from '$lib/render/workshop-camera';
 import { cell, source } from './layout';
 import { modemLead } from '../pallet/works/modem-lead';
 import type { LightSample } from '../factory/cable-pulse';

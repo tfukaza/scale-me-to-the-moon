@@ -8,7 +8,7 @@ import { checkArt, checkBase, checkPinFrame, checkPins, drawCallSign, signArt } 
 import { clockArt, drawAddressClock } from './address-clock';
 import { entranceArt, drawEntrance } from './entrance';
 import { sealArt, sealIntake, drawSeal } from './seal-press';
-import { atOffset, halfTile, machinePivot, WorkshopCamera } from './workshop-camera';
+import { atOffset, halfTile, machinePivot, WorkshopCamera } from '$lib/render/workshop-camera';
 import { localArt, localStack, localRise, localSeat, paintLocalTool } from './local-machine';
 import { handoffSeats, gaugeArt, drawGauge, type WorkSide } from './worker-handoff';
 import { gridCargo } from './grid-cargo';
@@ -95,20 +95,22 @@ import type { Mark, Pad, SiteMap } from './types';
 import parts from './switchbank.json';
 import { alignedSpan, fittedSpan } from '../../factory/pixel-density';
 import { deckTileSheet } from '../../factory/deck-sprites';
+import { padDef } from './pad-type';
 import { buildingTiles, instrument, modemPad, groundOffset, nodeFootprint, registerPads, workshopDeck, paintDeck } from './workshop-deck';
 
 const bank = '/machines/pallet-switchbank.png';
 // The drawer travels out along +X. Keep its back inside the eight-pixel guide.
-const filmsByEquipment = new Map<NonNullable<Pad['equipment']>, string>([
-	['mysql', 'mysql'], ['ffmpeg', 'ffmpeg'], ['blender', printerArt], ['s3', bucketArt],
-	['kafka', 'kafka'], ['elasticsearch', searchArt], ['encoding-station', 'ffmpeg'],
+// Art families drawn as a filmstrip, keyed by the catalog's art field.
+const filmsByArt = new Map<string, string>([
+	['mysql', 'mysql'], ['ffmpeg', 'ffmpeg'], ['printer', printerArt], ['bucket', bucketArt],
+	['kafka', 'kafka'], ['search', searchArt],
 	['kube-service', 'kube-service'], ['node-server', 'node-server'], ['node-cloud', 'node-cloud'],
 	['nginx', 'nginx'], ['wan', wanArt], ['gpu', gpuArt], ['terminal', 'terminal'],
 	['otel', 'otel'], ['nftables', 'nftables'], ['envoy', 'envoy'],
 ]);
 const groundTypes = new Set(['node-cloud', 'node-server', 'terminal', 'kube-service']);
 function filmFor(pad: Pad) {
-	return pad.equipment && filmsByEquipment.get(pad.equipment);
+	return filmsByArt.get(padDef(pad).art);
 }
 export function hasModelHead(pad: Pad) {
 	return filmFor(pad) === printerArt;
@@ -125,7 +127,7 @@ export function hasPress(play: Playback, i: number) {
 
 export async function worksArt() {
 	const art = await assets('steel');
-	const films = [...new Set(filmsByEquipment.values())];
+	const films = [...new Set(filmsByArt.values())];
 	await Promise.all(
 		[
 			bank,

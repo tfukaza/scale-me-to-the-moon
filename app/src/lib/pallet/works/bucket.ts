@@ -1,5 +1,5 @@
 import { box, boxSeat, stamp } from '../cargo';
-import { groundOffset } from './workshop-camera';
+import { groundOffset } from '$lib/render/workshop-camera';
 import type { BucketTrace } from './bucket-trace';
 import { gridLoad, renditionFrame } from './grid-cargo';
 import type { Mark } from './types';

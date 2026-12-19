@@ -3,7 +3,7 @@
 	import PixelIcon from '../../factory/PixelIcon.svelte';
 	import type { Point } from '../../game/polyline';
 	import type { YardArt } from '../scene';
-	import { groundOffset, halfTile, placedAt } from './workshop-camera';
+	import { groundOffset, halfTile, placedAt } from '$lib/render/workshop-camera';
 	import { buildingTiles } from './workshop-deck';
 	import { lots, nearest, type sitePlan, type CutHandle, type Floor, type Layout, type Tool } from './construction';
 	import { fabricBranches, type FiberSwitch } from './fiber-switches';

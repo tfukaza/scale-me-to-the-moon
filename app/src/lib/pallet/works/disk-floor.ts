@@ -1,6 +1,6 @@
 import { coresPerLevel } from '../../factory/connection-pool';
 import type { DiskFrame, MountedDisks } from './mounted-disks';
-import { groundOffset } from './workshop-camera';
+import { groundOffset } from '$lib/render/workshop-camera';
 
 export const diskArt = '/machines/mounted-disk.png';
 

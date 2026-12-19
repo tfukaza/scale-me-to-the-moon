@@ -1,4 +1,4 @@
-import { halfTile } from './workshop-camera';
+import { halfTile } from '$lib/render/workshop-camera';
 import { kitInsert, type RequestSlip } from '../../game/resources/order';
 import { labels } from './grid-cargo.json';
 import { pipeColors } from './blueprint-catalog';

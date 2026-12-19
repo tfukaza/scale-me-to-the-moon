@@ -9,7 +9,7 @@
 	import type { PairedTrace } from './paired-trace';
 	import type { StationView } from './playback';
 	import SpriteTarget from './SpriteTarget.svelte';
-	import type { Foundation, WorkshopCamera } from './workshop-camera';
+	import type { Foundation, WorkshopCamera } from '$lib/render/workshop-camera';
 
 	let { camera, base, left, top, images, station, pace, now, reduced, paired }: {
 		paired?: PairedTrace;

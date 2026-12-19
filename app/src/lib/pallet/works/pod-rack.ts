@@ -5,7 +5,7 @@ import { fullReel, gridLoad, renditionFrame } from './grid-cargo';
 import { clearance } from './grid-cargo.json';
 import type { ReplayScale } from '../../game/pace';
 import { elapsedFrames } from '../../ui/animation-frames';
-import { atOffset, groundOffset, halfTile, WorkshopCamera, type Foundation } from './workshop-camera';
+import { atOffset, groundOffset, halfTile, WorkshopCamera, type Foundation } from '$lib/render/workshop-camera';
 import type { Fitted, Mark } from './types';
 import type { WorkerTrace } from './worker-trace';
 import { paintWriter, type DiskMount } from './disk-floor';

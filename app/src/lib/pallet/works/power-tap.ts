@@ -1,4 +1,4 @@
-import { atOffset, halfTile, type Foundation, type WorkshopCamera } from './workshop-camera';
+import { atOffset, halfTile, type Foundation, type WorkshopCamera } from '$lib/render/workshop-camera';
 import type { Fitted, Socket } from './types';
 
 // Breaker spans one tile along the rack's right wall and protrudes half

@@ -8,7 +8,7 @@ import type { FlightTrace } from './flight-trace';
 import { lightFiberChannel, paintFiberChannel } from './roof-fibers';
 import { serviceLayout, serviceReplyStart, serviceRow } from './service-grid';
 import type { Mark } from './types';
-import { atOffset, type Foundation, type WorkshopCamera } from './workshop-camera';
+import { atOffset, type Foundation, type WorkshopCamera } from '$lib/render/workshop-camera';
 
 interface Dispatch {
 	readonly start: number;

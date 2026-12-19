@@ -5,7 +5,7 @@ import type { ReadRoute } from '../game/infrastructure/service-line';
 import { gridCastings, intakeShutterArt, paintBeltJoint, paintCasting, paintDeckEdge, paintDeckLoadWindow, paintDeckRim, rim } from '../pallet/works/grid-floor';
 import { serviceDeckRise } from '../factory/deck-grid';
 import { moduleArt, serviceLayout } from '../pallet/works/service-grid';
-import { groundOffset, WorkshopCamera } from '../pallet/works/workshop-camera';
+import { groundOffset, WorkshopCamera } from '$lib/render/workshop-camera';
 import { ages, type Age, type Installed, type Service } from './layout';
 import { memoryArt, drawMemory } from './memory';
 

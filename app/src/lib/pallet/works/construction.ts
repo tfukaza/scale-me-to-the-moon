@@ -1,7 +1,7 @@
 import type { RoofSize } from '../../game/resources/node-program';
 import type { Point } from '../../game/polyline';
 import type { OrderCard, Receipt } from './types';
-import { atOffset, halfTile, placedAt, WorkshopCamera, type Foundation } from './workshop-camera';
+import { atOffset, halfTile, placedAt, WorkshopCamera, type Foundation } from '$lib/render/workshop-camera';
 import type { geometry } from './floor';
 import { modemClearance } from './modem';
 

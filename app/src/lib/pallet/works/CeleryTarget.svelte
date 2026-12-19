@@ -4,7 +4,7 @@
 	import { dispatchArt } from './broker-floor';
 	import { platformArt } from './platform-art';
 	import { registerCelery, pressPlate, celeryPose, celeryProgress } from './task-machine';
-	import { groundOffset, type Foundation, type WorkshopCamera } from './workshop-camera';
+	import { groundOffset, type Foundation, type WorkshopCamera } from '$lib/render/workshop-camera';
 	import SpriteTarget from './SpriteTarget.svelte';
 	import type { Playback } from './playback';
 	import { jobArt, jobFrame } from './job-cargo';

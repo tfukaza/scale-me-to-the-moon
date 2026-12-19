@@ -1,6 +1,6 @@
 import { aperture, box, boxSeat, stamp } from './cargo';
 import { idle, read, write, rise } from './sqlite-mount.json';
-import { atOffset, groundOffset, type Foundation } from './works/workshop-camera';
+import { atOffset, groundOffset, type Foundation } from '$lib/render/workshop-camera';
 import type { Point } from '../game/polyline';
 import type { StationView } from './works/playback';
 

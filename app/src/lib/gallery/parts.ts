@@ -1,4 +1,5 @@
 import { cargoIndex, cargoSources, loadCargoIndex } from '../pallet/cargo-index';
+import { modules as moduleTypes } from '../game/placeables/catalog';
 import { stockCells, registerMachine, paintCasting, paintBeltJoint, intakeShutterArt, moduleArt, packHatchArt, paintPackHatch, conveyorPhase } from '../pallet/works/grid-floor';
 import { at, backlog, hopMs, shutterFrames, span, stroke, workMs } from './timing';
 import { clockwise, opposite, type Block } from '../game/resources/module-grid';
@@ -37,20 +38,20 @@ export async function cargoImages() {
 }
 
 const stock: [Block['kind'], string, string][] = [
-	['in', 'Intake', 'Receives tickets at the roller berth. Amber shutters show how many are waiting to start.'],
+	['in', moduleTypes.in.name, 'Receives tickets at the roller berth. Amber shutters show how many are waiting to start.'],
 	[
 		'read',
-		'Call / SQL',
+		moduleTypes.read.name,
 		'Sends via the left lift on the rim. The round well returns Found and the square well returns Miss.',
 	],
-	['query', 'Query Builder', 'Stamps the key and match fields onto the query ticket. The prepared ticket continues on the belt to Send.'],
-	['filter', 'Filter', 'Compares an arriving value with the fitted condition and diverts the pallet.'],
-	['splitter', 'Splitter', 'Sends a copy down each of its two belt outlets. The fixed fork keeps both paths visible.'],
-	['turn', 'Belt / Turn', 'Follow the moving ivory stencils between the orange guides. The belt carries the pallet toward the next fitting.'],
-	['merge', 'Merge', 'Parks both lanes of one request in separate seats, then releases them together to Pack.'],
-	['pack', 'Pack / Assembler', 'The die files partial orders below its nickel sill. The jaws assemble matched rows or the named inputs of a fitted recipe.'],
-	['reply', 'Reply', 'Sends the actual result back to the customer.'],
-	['empty', 'Empty reply', 'Returns an empty result when there is no value to send.'],
+	['query', moduleTypes.query.name, 'Stamps the key and match fields onto the query ticket. The prepared ticket continues on the belt to Send.'],
+	['filter', moduleTypes.filter.name, 'Compares an arriving value with the fitted condition and diverts the pallet.'],
+	['splitter', moduleTypes.splitter.name, 'Sends a copy down each of its two belt outlets. The fixed fork keeps both paths visible.'],
+	['turn', moduleTypes.turn.name, 'Follow the moving ivory stencils between the orange guides. The belt carries the pallet toward the next fitting.'],
+	['merge', moduleTypes.merge.name, 'Parks both lanes of one request in separate seats, then releases them together to Pack.'],
+	['pack', moduleTypes.pack.name, 'The die files partial orders below its nickel sill. The jaws assemble matched rows or the named inputs of a fitted recipe.'],
+	['reply', moduleTypes.reply.name, 'Sends the actual result back to the customer.'],
+	['empty', moduleTypes.empty.name, 'Returns an empty result when there is no value to send.'],
 ];
 // Spin the actual castings in deck coordinates. Belts run on the floor's
 // 3-frame conveyor hold; tools and hatches make one stroke at the detail

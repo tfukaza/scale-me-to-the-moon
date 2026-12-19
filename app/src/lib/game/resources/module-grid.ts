@@ -1,4 +1,5 @@
 import { FiniteRun } from '../engine/finite-run';
+import { modules } from '../placeables/catalog';
 import { Traffic, messageHopMs, type Packet } from '../traffic';
 import { LockTable } from './locks';
 import { Reservations } from './reservations';
@@ -182,10 +183,9 @@ const beltMs = 12;
 /** One half-tile pallet fits between adjacent tile centers. */
 export const beltPitch = 1 / 2;
 const palletSpan = 1 / 2;
-const serviceMs = { in: 7, turn: 4, reply: 7, empty: 7, read: 10, filter: 8, pack: 8, query: 4, splitter: 8, merge: 0 } as const;
 
 export function moduleDuration(kind: Block['kind'], speed = 1): number {
-	return serviceMs[kind] / speed;
+	return modules[kind].durationMs / speed;
 }
 
 export function returnDuration(speed = 1): number {

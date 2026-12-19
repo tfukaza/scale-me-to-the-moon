@@ -4,7 +4,7 @@
 		bedGrip, bedLift, modelBedSink, modelDrive, modelIntakeShare, modelScanPhase,
 		renderBeds, renderLevels, scanHead, taskArt,
 	} from './task-machine';
-	import { atOffset, type Foundation, type WorkshopCamera } from './workshop-camera';
+	import { atOffset, type Foundation, type WorkshopCamera } from '$lib/render/workshop-camera';
 	import SpriteTarget from './SpriteTarget.svelte';
 	import type { Playback } from './playback';
 	import bench from './task-machine.json';

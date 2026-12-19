@@ -1,4 +1,4 @@
-import { groundOffset } from '../pallet/works/workshop-camera';
+import { groundOffset } from '$lib/render/workshop-camera';
 import { crateStamp } from './lunar-crates';
 import { machineSprites } from './machine-sprites';
 import { moduleArt, paintService, serviceArt, serviceCell as cell } from '../pallet/works/service-grid';

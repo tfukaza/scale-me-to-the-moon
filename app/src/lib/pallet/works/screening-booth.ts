@@ -10,7 +10,7 @@ import { filmMasterLight, fullMaster, gridCargo, gridLoad, renditionFrame } from
 import { modem, modemArt, modemPose } from './modem';
 import type { Playback } from './playback';
 import { paintDeck } from './workshop-deck';
-import { atOffset, groundOffset, type Foundation, type WorkshopCamera, type WorldPoint } from './workshop-camera';
+import { atOffset, groundOffset, type Foundation, type WorkshopCamera, type WorldPoint } from '$lib/render/workshop-camera';
 import booth from './screening-booth.json';
 
 export const boothArt = '/machines/screening-booth.png';

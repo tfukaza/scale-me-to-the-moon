@@ -3,7 +3,7 @@ import { stamp } from '../cargo';
 import { vaultMounts, type VaultMounts } from '../vault-mounts';
 import type { PairedTrace } from './paired-trace';
 import type { StationView } from './playback';
-import { groundOffset } from './workshop-camera';
+import { groundOffset } from '$lib/render/workshop-camera';
 import atlas from './vault-register.json';
 
 export const registerArt = '/machines/vault-register.png';

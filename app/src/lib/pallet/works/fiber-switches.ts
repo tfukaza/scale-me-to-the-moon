@@ -2,7 +2,7 @@ import type { Point } from '../../game/polyline';
 import { cableKey, fabricBranches, fiberPitchLimit } from './cable-key';
 import type { Layout } from './construction';
 import type { Playback } from './playback';
-import { groundOffset, halfTile, type WorkshopCamera } from './workshop-camera';
+import { groundOffset, halfTile, type WorkshopCamera } from '$lib/render/workshop-camera';
 import { contactShadow } from './workshop-deck';
 
 export const fabricSheet = '/machines/fabric.png';

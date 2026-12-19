@@ -6,7 +6,7 @@ import { usesRim, type CrateMount, type CrateStamp } from '../../factory/lunar-t
 import { machineColumn } from '../../factory/machine-cycle';
 import type { BrokerTrace } from './broker-trace';
 import type { Playback } from './playback';
-import { atOffset, groundOffset, type WorkshopCamera, type WorldPoint } from './workshop-camera';
+import { atOffset, groundOffset, type WorkshopCamera, type WorldPoint } from '$lib/render/workshop-camera';
 
 export const dispatchArt = '/machines/pallet-dispatch.png';
 export const fixedTrack = [160, 0, 160, 160, -80, -110] as const;

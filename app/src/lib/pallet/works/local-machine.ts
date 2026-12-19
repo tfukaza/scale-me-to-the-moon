@@ -1,4 +1,4 @@
-import { atOffset, groundOffset, halfTile, type WorkshopCamera, type WorldPoint } from './workshop-camera';
+import { atOffset, groundOffset, halfTile, type WorkshopCamera, type WorldPoint } from '$lib/render/workshop-camera';
 import { aperture, boxSeat, packet, stamp, tray } from '../cargo';
 import type { LocalFlow } from './local-flow';
 import { gridLoad } from './grid-cargo';

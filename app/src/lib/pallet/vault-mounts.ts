@@ -1,7 +1,7 @@
 import type { Pad } from './works/types';
 import { boxSeat } from './cargo';
 import type { Point } from '../game/polyline';
-import { groundOffset, type WorldPoint, type WorkshopCamera } from './works/workshop-camera';
+import { groundOffset, type WorldPoint, type WorkshopCamera } from '$lib/render/workshop-camera';
 import atlas from './vault.json';
 
 // The atlas stores native offsets from the machine's feet. Contact points

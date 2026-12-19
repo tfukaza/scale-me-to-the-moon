@@ -1,5 +1,5 @@
 import { aperture, box, boxSeat, packet, stamp } from '../cargo';
-import { groundOffset } from './workshop-camera';
+import { groundOffset } from '$lib/render/workshop-camera';
 import { paintHoist } from './platform-art';
 import type { GateTrace } from './gate-trace';
 import frames from './gate.json';

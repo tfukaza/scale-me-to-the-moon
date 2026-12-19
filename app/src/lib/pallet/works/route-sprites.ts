@@ -1,7 +1,7 @@
 import { exitFor, opposite, type Block, type Direction } from '../../game/resources/module-grid';
 import { dispatchFrame, gridLoad } from './grid-cargo';
 import { paintCasting, registerMachine, type gridArt } from './grid-floor';
-import { halfTile } from './workshop-camera';
+import { halfTile } from '$lib/render/workshop-camera';
 
 const directions = [0, 1, 2, 3] as const;
 const offsets = directions.map(dir => ({

@@ -3,7 +3,7 @@ import { gridCargo } from './grid-cargo';
 import { stampPiece } from './loose-part';
 import { fittingArt, paintHoist } from './platform-art';
 import { partArt } from './returns';
-import { groundOffset } from './workshop-camera';
+import { groundOffset } from '$lib/render/workshop-camera';
 import type { LogTrace } from './log-trace';
 import type { ReplayPace } from './replay-pace';
 import frames from './log-paper.json';

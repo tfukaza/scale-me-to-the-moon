@@ -4,7 +4,7 @@ import type { Item, Tray } from './yard';
 import type { Mark } from '../game/packet-mark';
 import anchors from './vault.json';
 import { shelfSeats, type VaultMounts } from './vault-mounts';
-import { groundOffset } from './works/workshop-camera';
+import { groundOffset } from '$lib/render/workshop-camera';
 import { gridLoad, pipeFrame } from './works/grid-cargo';
 import type { ReplayScale } from '../game/pace';
 

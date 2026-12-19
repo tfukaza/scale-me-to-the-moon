@@ -1,6 +1,6 @@
 import { vaultRoofHeight } from '../vault-mounts';
 import type { DiskBankTrace } from './disk-bank';
-import { atOffset, groundOffset, halfTile, type WorkshopCamera, type WorldPoint } from './workshop-camera';
+import { atOffset, groundOffset, halfTile, type WorkshopCamera, type WorldPoint } from '$lib/render/workshop-camera';
 
 export const driveArt = '/machines/owner-drive.png';
 

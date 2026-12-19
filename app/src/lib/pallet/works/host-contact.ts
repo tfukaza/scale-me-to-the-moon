@@ -1,7 +1,7 @@
 import { describeSlot, ownerAt } from './cluster-racks';
 import { rackLayout, rackSurface } from './pod-rack';
 import type { ReadWindow } from './read-trace';
-import { halfTile, type Foundation, type WorkshopCamera } from './workshop-camera';
+import { halfTile, type Foundation, type WorkshopCamera } from '$lib/render/workshop-camera';
 import type { Playback } from './playback';
 import type { AssemblyWindow } from './assembly-trace';
 

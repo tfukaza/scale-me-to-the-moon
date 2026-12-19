@@ -1,5 +1,5 @@
 import { aperture, box, packet, stamp } from '../cargo';
-import { groundOffset } from './workshop-camera';
+import { groundOffset } from '$lib/render/workshop-camera';
 import frames from './mysql.json';
 import type { Claim, MySQLTrace } from './mysql-trace';
 

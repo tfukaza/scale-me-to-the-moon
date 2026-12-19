@@ -4,7 +4,7 @@ import type { ReplayScale } from '../../game/pace';
 import type { Fitted, Mark } from './types';
 import type { StationView } from './playback';
 import { stamp } from '../cargo';
-import { halfTile } from './workshop-camera';
+import { halfTile } from '$lib/render/workshop-camera';
 import { assemblyLoad, filmPod, housing, paintExportPod, paintFilmPod, podLift, paintTicket, ticketDepth, processorPose, readHeads, startupLight } from './pod-rack';
 import { agentBoot, assemblyBed, boot, counterfoil, crosshead, impeller, pilot, reader, readLamp, video } from './pod-rack.json';
 

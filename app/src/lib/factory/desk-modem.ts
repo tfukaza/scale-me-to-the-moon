@@ -1,5 +1,5 @@
 import { modem, modemPose } from '../pallet/works/modem';
-import { halfTile, WorkshopCamera } from '../pallet/works/workshop-camera';
+import { halfTile, WorkshopCamera } from '$lib/render/workshop-camera';
 import type { Direction } from '../game/resources/module-grid';
 
 export { modemArt } from '../pallet/works/modem';

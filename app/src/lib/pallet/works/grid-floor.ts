@@ -6,7 +6,7 @@ import { liftSignals } from './roof-fibers';
 import { fiber } from '../fiber';
 import { aperture } from '../cargo';
 import { settledQueueShutter } from '../vault';
-import { WorkshopCamera, halfTile } from './workshop-camera';
+import { WorkshopCamera, halfTile } from '$lib/render/workshop-camera';
 import { claimStaging, commitLamps, coupled, departureStaging, followStaging, gridDrives, inBelt, intakeInlet, liftDepth, mergeTrays, outBelt, packRack, packTrays, refusedPackMotion, replyGate, trainMotion, type Drive, type GridMotion } from './grid-motion';
 import { elapsedFrames } from '../../ui/animation-frames';
 import { gridCargo as cargo, gridLoad, kitFrame, pipeFrame, pipeLight, renditionFrame } from './grid-cargo';

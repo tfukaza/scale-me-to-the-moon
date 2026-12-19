@@ -4,7 +4,7 @@ import { readerHousing } from '../vault';
 import atlas from '../table-reader.json';
 import { gridLoad, kitFrame } from './grid-cargo';
 import type { Mark } from './types';
-import { groundOffset } from './workshop-camera';
+import { groundOffset } from '$lib/render/workshop-camera';
 
 export const readerArt = '/machines/table-reader.png';
 

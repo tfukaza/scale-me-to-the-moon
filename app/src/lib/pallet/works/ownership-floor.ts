@@ -1,7 +1,7 @@
 import { position } from '../../game/resources/ownership';
 import type { Point } from '../../game/polyline';
 import castings from './owner-map.json';
-import { WorkshopCamera, atOffset, type WorldPoint } from './workshop-camera';
+import { WorkshopCamera, atOffset, type WorldPoint } from '$lib/render/workshop-camera';
 import type { OwnershipReplay } from './ownership-board';
 import type { Playback } from './playback';
 import type { Socket } from './types';

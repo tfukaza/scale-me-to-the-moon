@@ -2,7 +2,7 @@ import { allocationRank, type ScalePolicy } from './scale-run';
 import { scaleHost, type ScaleHostPhase } from './scale-host';
 import { activityWindow, type ScaleFrame, type ScaleHost } from './scale-trace';
 import { registration } from './registration';
-import { atOffset, type Foundation, type WorkshopCamera } from './workshop-camera';
+import { atOffset, type Foundation, type WorkshopCamera } from '$lib/render/workshop-camera';
 
 export type YardAim = { host?: number; policy?: ScalePolicy; key?: keyof ScalePolicy };
 

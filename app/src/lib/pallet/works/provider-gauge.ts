@@ -1,4 +1,4 @@
-import { groundOffset } from './workshop-camera';
+import { groundOffset } from '$lib/render/workshop-camera';
 
 export const providerArt = '/machines/provider-gauge.png';
 const retrySteps = 12;

@@ -2,7 +2,7 @@ import { aperture, box, boxSeat, stamp } from '../cargo';
 import { elapsedFrames } from '../../ui/animation-frames';
 import type { ReplayScale } from '../../game/pace';
 import { tileSize, type RimPort } from '../../factory/topology';
-import { groundOffset, halfTile } from './workshop-camera';
+import { groundOffset, halfTile } from '$lib/render/workshop-camera';
 import type { Mark } from './types';
 import type { WorkerTrace } from './worker-trace';
 import frames from './gpu.json';

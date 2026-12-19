@@ -2,7 +2,7 @@ import type { Playback } from './playback';
 import { rackDemand } from './rack-demand';
 import { podRack, rackSurface, rackLayout } from './pod-rack';
 import type { Fitted, PodState, Socket } from './types';
-import { atOffset, groundOffset, halfTile, type Foundation, type WorkshopCamera } from './workshop-camera';
+import { atOffset, groundOffset, halfTile, type Foundation, type WorkshopCamera } from '$lib/render/workshop-camera';
 
 /** The two-slot rack has a two-tile service lid, 38 pixels above the
  * deck plus 20 for the blades. Its target leaves the power tap exposed. */

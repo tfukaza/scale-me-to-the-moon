@@ -1,7 +1,7 @@
 import type { Socket } from './types';
 import type { Playback } from './playback';
 import { drawPodSwitch } from './pod-switches';
-import { atOffset, type Foundation, type WorkshopCamera } from './workshop-camera';
+import { atOffset, type Foundation, type WorkshopCamera } from '$lib/render/workshop-camera';
 
 type Control = NonNullable<Socket['podControl']>;
 export interface SwitchSeat {

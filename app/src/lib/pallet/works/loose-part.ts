@@ -1,7 +1,7 @@
 import { stamp } from '../cargo';
 import type { Piece } from '../../game/resources/order';
 import { gridLoad, kitFrame } from './grid-cargo';
-import { groundOffset } from './workshop-camera';
+import { groundOffset } from '$lib/render/workshop-camera';
 import { frames, tankBands } from './parts.json';
 
 const tank = 4;

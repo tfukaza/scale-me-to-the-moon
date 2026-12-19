@@ -1,5 +1,5 @@
 import { deckTileSheet, stampDeckTile } from '../../factory/deck-sprites';
-import { WorkshopCamera, atOffset } from './workshop-camera';
+import { WorkshopCamera, atOffset } from '$lib/render/workshop-camera';
 import type { ForecastRun } from './calendar-replay';
 
 export const manifest = { w: 300, h: 164, trimX: 0, trimY: 22 };

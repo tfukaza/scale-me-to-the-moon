@@ -42,7 +42,7 @@ import { drawProvider, providerArt } from '../pallet/works/provider-gauge';
 import { gaugeArt } from '../pallet/works/worker-handoff';
 import { dispatchArt, dispatchHead, fixedTrack, registerBroker } from '../pallet/works/broker-floor';
 import { BrokerTrace } from '../pallet/works/broker-trace';
-import { atOffset, WorkshopCamera } from '../pallet/works/workshop-camera';
+import { atOffset, WorkshopCamera } from '$lib/render/workshop-camera';
 import { QueueLine, type Delivery } from '../game/resources/broker';
 import { queueCarton } from '../pallet/queue-carton';
 import { animationFrameMs, elapsedFrames } from '../ui/animation-frames';

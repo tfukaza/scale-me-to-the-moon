@@ -5,7 +5,7 @@ import { claim } from '../status-art';
 import { gridLoad, renditionFrame } from './grid-cargo';
 import { settledQueueShutter } from '../vault';
 import { gridCastings, gridLayout, intakeShutterArt, moduleArt, paintBeltJoint, paintCasting, paintDeckEdge, paintDeckLoadWindow, paintDeckRim, paintIntakeShutters, registerMachine, rim } from './grid-floor';
-import { groundOffset } from './workshop-camera';
+import { groundOffset } from '$lib/render/workshop-camera';
 import type { Mark } from './types';
 import type { WorkerTrace } from './worker-trace';
 

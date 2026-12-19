@@ -2,7 +2,7 @@ import { cableSheet } from '../factory/ethernet-jack';
 import { drawFiber, fiberColors } from '../pallet/fiber-material';
 import { fabricBody, fabricPose, fabricSheet } from '../pallet/works/fiber-switches';
 import { cabinetSheet, cabinet, cabinetRise, patchCords } from './fabric';
-import { atOffset } from '../pallet/works/workshop-camera';
+import { atOffset } from '$lib/render/workshop-camera';
 import { deckTileSheet, stampDeckTile } from '../factory/deck-sprites';
 import { modem, modemArt, modemPose } from '../pallet/works/modem';
 import { apron, base as craneBase, dock } from './orbital';
@@ -26,7 +26,7 @@ import { copyAt, saveTrip, tripAt, type LineStage, type LineTrip } from '../game
 import { vaultArt } from '../pallet/vault';
 import { registerVault, vaultRoofHeight } from '../pallet/vault-mounts';
 import { drawArchive } from './archive';
-import { halfTile, WorkshopCamera } from '../pallet/works/workshop-camera';
+import { halfTile, WorkshopCamera } from '$lib/render/workshop-camera';
 import { registration } from '../pallet/works/registration';
 import {
 	scaleHost,

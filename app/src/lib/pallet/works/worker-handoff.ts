@@ -1,6 +1,6 @@
 import type { Playback } from './playback';
 import { localRise, localSeat } from './local-machine';
-import { atOffset, type Foundation, type WorkshopCamera } from './workshop-camera';
+import { atOffset, type Foundation, type WorkshopCamera } from '$lib/render/workshop-camera';
 
 export type WorkSide = 'local' | 'remote';
 export const gaugeArt = '/machines/worker-collet.png';

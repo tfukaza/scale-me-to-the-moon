@@ -7,7 +7,7 @@ import { cableSamples } from '../fiber';
 import { flightTint } from './flight-light';
 import type { Flight, FlightTrace } from './flight-trace';
 import { halfTrip, returnLiftStart, returnRaised } from './grid-motion';
-import type { WorkshopCamera } from './workshop-camera';
+import type { WorkshopCamera } from '$lib/render/workshop-camera';
 
 // Run from a lift out to the nearest parallel service channel, along
 // the joint between sockets, then into the receiver at its actual jack.

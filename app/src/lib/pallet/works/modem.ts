@@ -4,7 +4,7 @@ import type { Point } from '../../game/polyline';
 import type { Direction } from '../../game/resources/module-grid';
 import { stamp } from '../cargo';
 import rig from './modem.json';
-import { atOffset, groundOffset, type WorldPoint, type WorkshopCamera } from './workshop-camera';
+import { atOffset, groundOffset, type WorldPoint, type WorkshopCamera } from '$lib/render/workshop-camera';
 
 export const modemArt = '/machines/pallet-modem.png';
 

@@ -1,16 +1,12 @@
-import { floorAspectRatio, project, unproject } from '../../factory/isometric';
-import { tileSize } from '../../factory/topology';
-import type { Point } from '../../game/polyline';
-import type { Board } from '../scene';
+import { floorAspectRatio, project, unproject } from '../factory/isometric';
+import { tileSize } from '../factory/topology';
+import type { Point } from '../game/polyline';
+import type { Board } from '../pallet/scene';
 import { backToFront, type WorldSprite } from './sprite-depth';
-import { groundOffset, halfTile } from '../../factory/deck-grid';
+import { groundOffset, halfTile } from '../factory/deck-grid';
 
-/** Deck axes are measured in tiles. Height is measured in native art pixels. */
-export interface WorldPoint {
-	readonly u: number;
-	readonly v: number;
-	readonly z: number;
-}
+import { atOffset, type WorldPoint } from '../game/placeables/defs';
+export { atOffset, type WorldPoint };
 
 export interface Foundation extends WorldPoint {
 	readonly pad: number;
@@ -37,10 +33,6 @@ function native(p: Point, pivot?: Point) {
 
 export function deckOrigin({ w, h }: Pick<Board, 'w' | 'h'>) {
 	return { cx: Math.round(w / 2), cy: Math.round(h / 2) };
-}
-
-export function atOffset(parent: WorldPoint, u: number, v: number, z: number): WorldPoint {
-	return { u: parent.u + u, v: parent.v + v, z: parent.z + z };
 }
 
 /** The save format counts projected half steps across and down. */

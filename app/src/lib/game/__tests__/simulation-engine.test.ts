@@ -7,6 +7,7 @@ import { InfrastructureRun } from '../infrastructure/runtime';
 import { runScale, type ScalePolicy } from '../../pallet/works/scale-run';
 import { copyAt, findRead, findTrip, lineTrip, saveTrip } from '../infrastructure/line-trip';
 import { Engine } from '../engine/engine';
+import { Floor, Platform, buildings } from '../placeables';
 import { PacketLine, stockRoute } from '../resources/packet-line';
 import { BatchJournal } from '../resources/batch-journal';
 import { ClassStats } from '../../factory/class-stats';
@@ -2595,3 +2596,39 @@ describe('Applications on the shared engine', () => {
 		}
 	});
 });
+
+describe('Placeable floor', () => {
+	it('places by footprint, cables by protocol, mounts modules on a roof and replays its record', () => {
+		const floor = new Floor();
+		const app = floor.place('nodejs', { u: 0, v: 0, z: 0 }, { id: 'app' });
+		const db = floor.place('postgresql', { u: 6, v: 0, z: 0 }, { id: 'db' });
+		expect(app).toBeInstanceOf(Platform);
+		// Node.js covers four tiles and PostgreSQL three: their centers must be 3.5 tiles apart.
+		expect(floor.place('redis', { u: 3, v: 0, z: 0 })).toBeUndefined();
+		expect(floor.move('db', { u: 3, v: 0, z: 0 })).toBe(false);
+		expect(floor.move('db', { u: 3.5, v: 0, z: 0 })).toBe(true);
+
+		// Cables join an output to a matching input, once, in one direction.
+		expect(floor.connect('app', 'db')?.id).toBeTruthy();
+		expect(floor.connect('app', 'db')).toBeUndefined();
+		expect(floor.connect('db', 'app')).toBeUndefined();
+
+		// A module sits on its host's roof and moves with it.
+		const intake = floor.mount('app', 'in', { col: 0, row: 0 }, 'right', 'intake');
+		const roof = buildings.nodejs.roof;
+		if (!roof) throw new Error('Node.js carries a roof');
+		// The corner cell's center is half a cell in from the roof's corner.
+		const corner = { u: -2 + 2 / roof.cols, v: -2 + 2 / roof.rows };
+		expect(intake?.worldPosition()).toEqual({ ...corner, z: roof.rise });
+		expect(floor.mount('app', 'turn', { col: 0, row: 0 })).toBeUndefined();
+		expect(floor.mount('db', 'turn', { col: 0, row: 0 })).toBeUndefined();
+		expect(floor.move('app', { u: -10, v: 2, z: 0 })).toBe(true);
+		expect(intake?.worldPosition().u).toBeCloseTo(-10 + corner.u);
+
+		const record = floor.toRecord();
+		expect(Floor.fromRecord(JSON.parse(JSON.stringify(record))).toRecord()).toEqual(record);
+		expect(floor.remove('db')).toBe(true);
+		expect(floor.cables()).toHaveLength(0);
+	});
+});
+

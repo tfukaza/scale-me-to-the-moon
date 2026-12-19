@@ -31,7 +31,7 @@ import { conveyorPhase, gridCastings, kitFrame } from '../grid-floor';
 import { serviceCoversJack, serviceInlet, serviceRow } from '../service-grid';
 import { claimStaging, coupled, departureStaging, followStaging, gridDrives, gridMotion, intakeInlet, liftDepth, mergeTrays, packRack, packTrays, trainMotion, type Drive, type GridMotion } from '../grid-motion';
 import type { ProgramTrace } from '../roof-program';
-import { atOffset, placedAt, WorkshopCamera } from '../workshop-camera';
+import { atOffset, placedAt, WorkshopCamera } from '$lib/render/workshop-camera';
 import { beam, illuminate } from '../../../shipyard/cable-run';
 import { RailLoads } from '../../../factory/lunar-transit';
 import { QueueLine, type Delivery } from '../../../game/resources/broker';

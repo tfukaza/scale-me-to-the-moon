@@ -3,7 +3,7 @@ import { exitFor, sharedLift, returnTile, tileOwners, type Grid } from '../game/
 import { conveyorPhase, gridLayout, gridPainter, intakeShutterArt, moduleArt, packHatchArt, paintDeckEdge, paintDeckLoadWindow } from '../pallet/works/grid-floor';
 import { serviceDeckRise } from './deck-grid';
 import { gridCargo } from '../pallet/works/grid-cargo';
-import { halfTile } from '../pallet/works/workshop-camera';
+import { halfTile } from '$lib/render/workshop-camera';
 import type { Machine } from './topology';
 import type { ProgramTrace } from '../pallet/works/roof-program';
 import { supportArt } from '../pallet/works/platform-art';

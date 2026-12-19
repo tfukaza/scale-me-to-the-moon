@@ -3,7 +3,7 @@ import { pointInside, routeAround, type Footprint, type Side } from '../../facto
 import { machineRadius, tileSize, type RimPort } from '../../factory/topology';
 import type { Point } from '../../game/polyline';
 import { fiberPitchLimit } from './cable-key';
-import { halfTile, WorkshopCamera, type Foundation } from './workshop-camera';
+import { halfTile, WorkshopCamera, type Foundation } from '$lib/render/workshop-camera';
 import { groundOffset, nodeFootprint, taskFootprint } from './workshop-deck';
 
 const pitch = tileSize / 2;

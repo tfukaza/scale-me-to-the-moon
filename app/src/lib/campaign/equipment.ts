@@ -1,76 +1,66 @@
 import { fiberLease } from '../factory/public-ingress';
-import { stackNames, type StackArt } from '../technologies';
-import type { ServiceArt } from '../factory/service-art';
+import { serviceArt, type ServiceArt } from '../factory/service-art';
+import { isStackArt } from '../factory/stack-art';
+import { buildings, portsMatch as defsMatch, type BuildingType } from '../game/placeables/catalog';
+import type { Protocol } from '../game/placeables/defs';
 import type { Board, CacheMode, Kind, Machine } from '../factory/topology';
 import type { Dial, Settings, Tier } from './runtime';
 
-type Port = 'http' | 'query' | 'job' | 'event' | 'record' | 'replication' | 'result';
 interface Equipment {
 	name: string;
 	kind: Kind;
 	art?: ServiceArt;
 	tier: Tier;
 	price: number;
-	inputs: readonly Port[];
-	outputs: readonly Port[];
+	inputs: readonly Protocol[];
+	outputs: readonly Protocol[];
 	/** For caches: whether misses are fetched by the cache itself or by the caller. */
 	cacheMode?: CacheMode;
 }
-function device(
-	art: StackArt,
-	kind: Kind,
-	price: number,
-	inputs: Port[],
-	outputs: Port[],
-	tier: Tier = 'New Grad',
-): Equipment {
-	return { name: stackNames[art], art, kind, tier, price, inputs, outputs };
+const serviceArts = new Set<string>(serviceArt);
+function isServiceArt(art: string | undefined): art is ServiceArt {
+	return isStackArt(art) || (art !== undefined && serviceArts.has(art));
+}
+/** A shop tool is a view of one catalog building that the builder sells. */
+function tool(type: BuildingType): Equipment {
+	const def = buildings[type];
+	if (!def.shop) throw new Error(type + ' is not sold in the installation builder');
+	const { kind, price, tier, cacheMode } = def.shop;
+	return {
+		name: def.name, kind, tier, price, inputs: def.inputs, outputs: def.outputs,
+		art: isServiceArt(def.badge) ? def.badge : undefined,
+		...(cacheMode ? { cacheMode } : {}),
+	};
 }
 export const equipment = {
-	fiber: {
-		name: 'Public fiber',
-		art: undefined,
-		kind: 'client',
-		tier: 'New Grad',
-		price: 0,
-		inputs: [],
-		outputs: ['http', 'job', 'event'],
-	},
-	router: device('frr', 'router', 5, ['http'], ['http']),
-	gateway: device('nginx', 'balance', 4, ['http'], ['http']),
-	app: device('nodejs', 'app', 8, ['http', 'job'], ['http', 'query', 'event', 'job', 'record']),
-	sqlite: device('sqlite', 'primary', 0, ['query'], []),
-	db: device('postgresql', 'primary', 12, ['query', 'record'], ['replication']),
-	replica: device('postgresql-replica', 'replica', 7, ['replication', 'query'], []),
+	fiber: tool('modem'),
+	router: tool('frr'),
+	gateway: tool('nginx'),
+	app: tool('nodejs'),
+	sqlite: tool('sqlite'),
+	db: tool('postgresql'),
+	replica: tool('postgresql-replica'),
 	// Redis is cache-aside: the app reads Redis, then queries the database itself on a miss.
-	cache: { ...device('redis', 'cache', 5, ['query'], ['query']), cacheMode: 'cache-aside' },
-	pool: device('pgbouncer', 'balance', 3, ['query'], ['query']),
-	queue: device('rabbitmq', 'balance', 0, ['job', 'event'], ['job']),
-	encode: device('ffmpeg', 'app', 8, ['job'], ['result']),
+	cache: tool('redis'),
+	pool: tool('pgbouncer'),
+	queue: tool('rabbitmq'),
+	encode: tool('ffmpeg'),
 	// A render node renders one job at a time per level: a final frame set or a quick preview.
-	render: device('blender', 'app', 6, ['job'], ['result'], 'Junior'),
-	worker: device('celery', 'app', 5, ['job', 'event'], ['record', 'query', 'result']),
-	object: device('s3', 'primary', 3, ['result', 'record'], []),
-	log: device('kafka', 'balance', 7, ['event', 'record'], ['event', 'job']),
-	index: device('elasticsearch', 'primary', 6, ['event', 'record', 'query'], []),
-	mysql: device('mysql', 'primary', 12, ['query', 'record'], ['replication']),
-	mongo: device('mongodb', 'primary', 12, ['query', 'record'], []),
-	cdn: device('cloudflare', 'cache', 5, ['http'], ['http']),
-	firewall: device('nftables', 'router', 4, ['http'], ['http']),
-	cassandra: device('cassandra', 'primary', 10, ['record', 'query'], ['replication'], 'Junior'),
-	dynamo: device('dynamodb', 'primary', 10, ['query', 'record'], []),
- neo: device('neo4j','primary',10,['query','record'],[],'Junior'),
-	report: device('clickhouse', 'report', 8, ['record', 'event', 'query'], [], 'Senior'),
-	collector: device('otel', 'counter', 4, ['event'], ['event'], 'Staff'),
-	cluster: {
-		name: 'Kubernetes',
-		art: 'kube-service',
-		kind: 'balance',
-		tier: 'Staff',
-		price: 12,
-		inputs: ['http', 'job'],
-		outputs: ['http', 'job'],
-	},
+	render: tool('blender'),
+	worker: tool('celery'),
+	object: tool('s3'),
+	log: tool('kafka'),
+	index: tool('elasticsearch'),
+	mysql: tool('mysql'),
+	mongo: tool('mongodb'),
+	cdn: tool('cloudflare'),
+	firewall: tool('nftables'),
+	cassandra: tool('cassandra'),
+	dynamo: tool('dynamodb'),
+	neo: tool('neo4j'),
+	report: tool('clickhouse'),
+	collector: tool('otel'),
+	cluster: tool('kube-service'),
 } satisfies Record<string, Equipment>;
 export type Tool = keyof typeof equipment;
 export const ranks: Tier[] = ['New Grad', 'Junior', 'Senior', 'Staff'];
@@ -110,8 +100,7 @@ export function install(board: Installation, tool: Tool, x: number, y: number, i
 }
 
 function portsMatch(from: Tool, to: Tool) {
-	const source: Equipment = equipment[from], target: Equipment = equipment[to];
-	return source.outputs.some((port) => target.inputs.includes(port));
+	return defsMatch(equipment[from], equipment[to]);
 }
 function nextWire(board: Installation) {
 	board.nextLink = (board.nextLink ?? 0) + 1;

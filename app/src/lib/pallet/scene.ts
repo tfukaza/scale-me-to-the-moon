@@ -16,7 +16,7 @@ import { queueCarton } from './queue-carton';
 import { paintSheet, paintCell } from '../factory/yard-paint';
 import { deckShadowSheet, deckVariant, stampCompactShadow, stampShadow } from '../factory/deck-sprites';
 import { ethernetArt } from '../factory/ethernet-jack';
-import type { Foundation } from './works/workshop-camera';
+import type { Foundation } from '$lib/render/workshop-camera';
 type Pen = CanvasRenderingContext2D;
 const round = Math.round;
 // The exposed plinth and its pointer surface share a contact at the feet.

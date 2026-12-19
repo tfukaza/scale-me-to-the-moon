@@ -2,7 +2,7 @@
 	import { foundationPlate } from '../scene';
 	import { brokerHead, brokerPlates, fixedTrack, registerBroker, support } from './broker-floor';
 	import SpriteTarget from './SpriteTarget.svelte';
-	import type { Foundation, WorkshopCamera } from './workshop-camera';
+	import type { Foundation, WorkshopCamera } from '$lib/render/workshop-camera';
 	import type { Playback } from './playback';
 
 	let { camera, base, left, top, images, play, now, reduced }: {

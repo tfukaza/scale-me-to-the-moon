@@ -1,5 +1,5 @@
 import type { Point } from '../../game/polyline';
-import { halfTile, type Foundation, type WorkshopCamera, type WorldPoint } from './workshop-camera';
+import { halfTile, type Foundation, type WorkshopCamera, type WorldPoint } from '$lib/render/workshop-camera';
 
 /** Union the mounting pads and cable aisles on the whole-tile lattice. A
  * row can contain several separate bays with open space between them. */

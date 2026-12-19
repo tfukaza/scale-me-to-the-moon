@@ -17,7 +17,7 @@ import { gridCargo } from './grid-cargo';
 import type { YardArt } from '../scene';
 import { openRack, rimLight } from './cluster-racks';
 import { paintPowerTap, powerTap } from './power-tap';
-import { atOffset, WorkshopCamera, type Foundation } from './workshop-camera';
+import { atOffset, WorkshopCamera, type Foundation } from '$lib/render/workshop-camera';
 import type { Playback } from './playback';
 import type { Socket } from './types';
 

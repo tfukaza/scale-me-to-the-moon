@@ -5,7 +5,7 @@
 	import { spriteHit } from './sprite-hit';
 	import type { Playback } from './playback';
 	import type { Fitted } from './types';
-	import type { Foundation, WorkshopCamera } from './workshop-camera';
+	import type { Foundation, WorkshopCamera } from '$lib/render/workshop-camera';
 
 	interface Grip {
 		pointer: number;

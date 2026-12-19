@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { spriteHit } from './sprite-hit';
-	import type { WorkshopCamera } from './workshop-camera';
+	import type { WorkshopCamera } from '$lib/render/workshop-camera';
 	import type { Point } from '../../game/polyline';
 
 	let { camera, left, top, art, frame, at }: {

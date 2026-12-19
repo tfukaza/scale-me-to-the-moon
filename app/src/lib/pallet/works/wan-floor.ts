@@ -3,7 +3,7 @@ import type { ReplayScale } from '../../game/pace';
 import { stamp } from '../cargo';
 import { flightTint } from './flight-light';
 import type { Flight, FlightTrace } from './flight-trace';
-import { groundOffset } from './workshop-camera';
+import { groundOffset } from '$lib/render/workshop-camera';
 import frames from './wan.json';
 
 export const wanArt = '/machines/pallet-wan.png';

@@ -1,5 +1,5 @@
 import { aperture, box, boxSeat, packet, stamp } from '../cargo';
-import { atOffset, groundOffset, type WorkshopCamera, type WorldPoint } from './workshop-camera';
+import { atOffset, groundOffset, type WorkshopCamera, type WorldPoint } from '$lib/render/workshop-camera';
 import type { StationView } from './playback';
 import type { WorkerTrace } from './worker-trace';
 import { paintPacketBurst } from './packet-burst';

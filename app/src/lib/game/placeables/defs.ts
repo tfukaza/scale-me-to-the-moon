@@ -1,0 +1,114 @@
+// Plain data that says what each ploppable thing is. Behavior lives in the
+// entity classes (entities.ts) and the floor (floor.ts); facts about a type
+// live once, in its catalog entry (catalog.ts).
+
+/** Deck axes are measured in tiles. Height is measured in native art pixels. */
+export interface WorldPoint {
+	readonly u: number;
+	readonly v: number;
+	readonly z: number;
+}
+
+export function atOffset(parent: WorldPoint, u: number, v: number, z: number): WorldPoint {
+	return { u: parent.u + u, v: parent.v + v, z: parent.z + z };
+}
+
+/** The job a building does on the floor. One building type can serve
+ * several roles; a placement picks one of them. */
+export type Role = 'client' | 'app' | 'queue' | 'worker' | 'store' | 'cache' | 'replica' | 'cron';
+
+/** What travels on a cable. A cable joins an output of one building to a
+ * matching input of another. */
+export type Protocol = 'http' | 'query' | 'job' | 'event' | 'record' | 'replication' | 'result';
+
+/** The engine kind a building runs as in the installation builder. */
+export type EngineKind =
+	| 'client' | 'router' | 'balance' | 'app' | 'primary' | 'cache' | 'replica' | 'report' | 'counter';
+
+export type Tier = 'New Grad' | 'Junior' | 'Senior' | 'Staff';
+
+/** Footprint in whole deck tiles, centered on the building's position.
+ * Width runs along u, depth along v. Square bases omit depth. */
+export interface Footprint {
+	readonly tiles: number;
+	readonly depth?: number;
+}
+
+interface PlaceableDef {
+	readonly name: string;
+}
+
+export interface BuildingDef extends PlaceableDef {
+	readonly category: 'Traffic' | 'Compute' | 'Storage' | 'Network' | 'Data';
+	/** Roles this type can take. The first is the default. */
+	readonly roles: readonly Role[];
+	readonly footprint: Footprint;
+	readonly inputs: readonly Protocol[];
+	readonly outputs: readonly Protocol[];
+	/** Which artwork family draws it. The renderer, never the sim, reads this. */
+	readonly art: string;
+	/** Product badge art, for menus and the installation builder. */
+	readonly badge?: string;
+	/** Present when the installation builder sells this type. */
+	readonly shop?: {
+		readonly kind: EngineKind;
+		readonly price: number;
+		readonly tier: Tier;
+		/** For caches: whether a miss is fetched by the cache or by the caller. */
+		readonly cacheMode?: 'read-through' | 'cache-aside';
+	};
+	/** A single gauge or terminal on a small plinth rather than a machine. */
+	readonly instrument?: true;
+	/** Present on platforms that carry modules on a roof grid. */
+	readonly roof?: RoofDef;
+}
+
+export interface RoofDef {
+	readonly cols: number;
+	readonly rows: number;
+	/** Height of the roof deck above the floor, in art pixels. */
+	readonly rise: number;
+	/** Height of each extra storey, in art pixels. */
+	readonly storey: number;
+}
+
+export interface ModuleDef extends PlaceableDef {
+	/** Packets cross a module in this many simulated milliseconds. */
+	readonly durationMs: number;
+}
+
+export interface CableDef extends PlaceableDef {
+	/** Monthly lease of the cable itself. */
+	readonly lease: number;
+}
+
+/** Records keep positions on the deck plane only. */
+export interface PlaneRecord {
+	readonly u: number;
+	readonly v: number;
+}
+export interface ModuleRecord {
+	readonly id: string;
+	readonly type: string;
+	readonly cell: { readonly col: number; readonly row: number; readonly storey?: number };
+	readonly direction: 'up' | 'right' | 'down' | 'left';
+}
+export interface BuildingRecord {
+	readonly id: string;
+	readonly type: string;
+	readonly at: PlaneRecord;
+	readonly role?: Role;
+	readonly settings?: Readonly<Record<string, number>>;
+	readonly roof?: readonly ModuleRecord[];
+}
+export interface CableRecord {
+	readonly id: string;
+	readonly type: string;
+	readonly from: string;
+	readonly to: string;
+	readonly reply?: 'block';
+}
+export interface FloorRecord {
+	readonly buildings: readonly BuildingRecord[];
+	readonly cables: readonly CableRecord[];
+}

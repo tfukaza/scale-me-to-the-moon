@@ -1,5 +1,5 @@
 import { tierRise } from './host-layout';
-import { halfTile } from './workshop-camera';
+import { halfTile } from '$lib/render/workshop-camera';
 
 // Same registration as the two halves of the supporting frame.
 const size = 256,

@@ -4,7 +4,7 @@ import { stampPiece } from './loose-part';
 import { paintHoist, fittingArt } from './platform-art';
 import { partArt } from './returns';
 import type { SearchTrace } from './search-trace';
-import { groundOffset } from './workshop-camera';
+import { groundOffset } from '$lib/render/workshop-camera';
 import frames from './search-reader.json';
 
 export const searchArt = '/machines/search-reader.png';

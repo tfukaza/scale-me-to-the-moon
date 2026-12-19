@@ -4,7 +4,7 @@ import { drawFiber, fiberColors } from '../pallet/fiber-material';
 import { cableSamples } from '../pallet/fiber';
 import { planFibers } from '../pallet/works/fiber-bundles';
 import { loom } from '../pallet/works/loom';
-import { WorkshopCamera, groundOffset } from '../pallet/works/workshop-camera';
+import { WorkshopCamera, groundOffset } from '$lib/render/workshop-camera';
 import { trunkGlassRise } from './cable-run';
 import { berth, cable, database, replica, panel, feedPanel, trunk, type Wiring } from './layout';
 

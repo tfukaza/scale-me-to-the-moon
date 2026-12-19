@@ -4,7 +4,7 @@ import type { EncoderTrace } from './encoder';
 import type { ReplayPace } from './replay-pace';
 import { taskProgress } from './task-machine';
 import { fullModel, gridLoad } from './grid-cargo';
-import { groundOffset } from './workshop-camera';
+import { groundOffset } from '$lib/render/workshop-camera';
 import type { Mark } from './types';
 import frames from './encoder.json';
 

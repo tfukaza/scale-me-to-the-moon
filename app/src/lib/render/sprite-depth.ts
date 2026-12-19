@@ -1,4 +1,4 @@
-import type { Point } from '../../game/polyline';
+import type { Point } from '../game/polyline';
 import type { WorldPoint } from './workshop-camera';
 
 /** Width and depth are centered on the two deck axes, height rises from the

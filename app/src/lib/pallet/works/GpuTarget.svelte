@@ -2,7 +2,7 @@
 	import { foundationPlate } from '../scene';
 	import { gpuArt, gpuBody, gpuClearing, gpuFlags, gpuPose, gpuSill, gpuSockets } from './gpu-floor';
 	import { cargoArt, cartonFrame, boxSeat } from '../cargo';
-	import type { Foundation, WorkshopCamera } from './workshop-camera';
+	import type { Foundation, WorkshopCamera } from '$lib/render/workshop-camera';
 	import SpriteTarget from './SpriteTarget.svelte';
 	import type { Playback } from './playback';
 

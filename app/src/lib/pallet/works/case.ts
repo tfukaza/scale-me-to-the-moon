@@ -1,6 +1,6 @@
 import type { ProductionTrace } from './production-trace';
 import { gridLoad, renditionFrame } from './grid-cargo';
-import { groundOffset } from './workshop-camera';
+import { groundOffset } from '$lib/render/workshop-camera';
 import { stamp } from '../cargo';
 import { pixelDigits } from '../../factory/traffic-playback';
 import { jobs, paper } from '../receipts.json';

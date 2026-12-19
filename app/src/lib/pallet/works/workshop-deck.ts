@@ -3,9 +3,10 @@ import { stampDeckTile } from '../../factory/deck-sprites';
 import { alignedSpan } from '../../factory/pixel-density';
 import type { Point } from '../../game/polyline';
 import type { Pad } from './types';
+import { padDef } from './pad-type';
 import type { Board } from '../scene';
 
-import { deckOrigin, groundOffset, halfTile, placedAt, WorkshopCamera } from './workshop-camera';
+import { deckOrigin, groundOffset, halfTile, placedAt, WorkshopCamera } from '$lib/render/workshop-camera';
 export { groundOffset };
 const stepX = 2 * halfTile.x;
 const stepY = 2 * halfTile.y;
@@ -35,19 +36,14 @@ export function modemPad(pads: readonly Pad[]) {
 }
 
 // A single instrument fits the same two-tile plinth as a task head.
-// A controller fitted with a full template needs the whole platform.
 export function instrument(pad: Pad) {
-	return !pad.templateDeck && (pad.kind === 'cron' || pad.equipment === 'terminal' || pad.equipment === 'otel');
+	return !!padDef(pad).instrument;
 }
 
 /** This is art selection only. Work and throughput always come from the
  * fitted machine, never the name, pose, or length of its fiber. */
 export function buildingTiles(pad: Pad) {
-	if (pad.kind === 'client' || pad.volumeBay || instrument(pad)) return taskFootprint.tiles;
-	if (pad.templateDeck) return nodeFootprint.tiles;
-	if (pad.equipment === 'nodejs' || pad.equipment === 'api-host') return nodeFootprint.tiles;
-	if (pad.equipment === 'blender' || pad.equipment === 'ffmpeg') return taskFootprint.tiles;
-	return 3;
+	return padDef(pad).footprint.tiles;
 }
 // The two half-tile axes are (12, 7) and (-12, 7). Equal parity in
 // projected space is what keeps a jack from landing a quarter tile off.
