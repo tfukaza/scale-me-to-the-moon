@@ -6,7 +6,7 @@ export interface AccessIdentity {
 
 export type AccessDecision = 'allowed' | 'sign-in-required' | 'reauthentication-required' | 'forbidden';
 
-export type Requirement = 'any' | 'deny' | 'authenticated' | { role?: string; subject?: string | undefined };
+type Requirement = 'any' | 'deny' | 'authenticated' | { role?: string; subject?: string | undefined };
 
 export function decide(rule: Requirement, identity: AccessIdentity): AccessDecision {
 	if (rule === 'any') return 'allowed';

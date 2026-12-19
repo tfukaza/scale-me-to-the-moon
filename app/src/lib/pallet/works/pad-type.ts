@@ -18,7 +18,7 @@ const standard: Record<Machine, BuildingType> = {
 	replica: 'replica',
 };
 
-export function padType(pad: Pad): BuildingType {
+function padType(pad: Pad): BuildingType {
 	if (pad.volumeBay) return 'volume-bay';
 	if (pad.templateDeck) return 'pod-template';
 	return pad.equipment ?? standard[pad.kind];

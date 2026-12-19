@@ -43,9 +43,6 @@ interface Well {
 	readonly fits: boolean;
 }
 // A reference occupies a well but can never count as a delivered part.
-export function referenceWell(reference: RecordKey): Well {
-	return { reference, fits: true };
-}
 
 export interface Inspection {
 	readonly wanted: readonly Piece[];

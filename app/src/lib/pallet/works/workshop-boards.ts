@@ -1,5 +1,5 @@
 import { menuChapters } from '../../campaign/chapters';
-import { kitShifts, register, type Shift } from './catalog';
+import { register, type Shift } from './catalog';
 import { seniorVideo } from './senior-video';
 import { advancedFleet } from './advanced-fleet';
 import { staffAI } from './staff-ai';
@@ -27,4 +27,5 @@ function chapters(rank: 'Senior' | 'Staff'): Shift[] {
 		);
 }
 
-export const workshopBoards = [...kitShifts, ...chapters('Senior'), ...chapters('Staff')];
+/** Senior and Staff goals that name a library board instead of defining one inline. */
+export const workshopBoards = [...chapters('Senior'), ...chapters('Staff')];

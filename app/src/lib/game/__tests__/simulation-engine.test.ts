@@ -2601,7 +2601,7 @@ describe('Placeable floor', () => {
 	it('places by footprint, cables by protocol, mounts modules on a roof and replays its record', () => {
 		const floor = new Floor();
 		const app = floor.place('nodejs', { u: 0, v: 0, z: 0 }, { id: 'app' });
-		const db = floor.place('postgresql', { u: 6, v: 0, z: 0 }, { id: 'db' });
+		expect(floor.place('postgresql', { u: 6, v: 0, z: 0 }, { id: 'db' })).toBeDefined();
 		expect(app).toBeInstanceOf(Platform);
 		// Node.js covers four tiles and PostgreSQL three: their centers must be 3.5 tiles apart.
 		expect(floor.place('redis', { u: 3, v: 0, z: 0 })).toBeUndefined();
