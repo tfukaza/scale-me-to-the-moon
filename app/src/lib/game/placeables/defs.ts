@@ -22,8 +22,8 @@ export type Role = 'client' | 'app' | 'queue' | 'worker' | 'store' | 'cache' | '
 export type Protocol = 'http' | 'query' | 'job' | 'event' | 'record' | 'replication' | 'result';
 
 /** The engine kind a building runs as in the installation builder. */
-export type EngineKind =
-	| 'client' | 'router' | 'balance' | 'app' | 'primary' | 'cache' | 'replica' | 'report' | 'counter';
+export type { EngineKind } from './engine-kinds';
+import type { EngineKind } from './engine-kinds';
 
 export type Tier = 'New Grad' | 'Junior' | 'Senior' | 'Staff';
 
