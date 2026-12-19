@@ -12,12 +12,6 @@ export type Pressure = 'strained' | 'overloaded' | 'critical';
 
 // Visible states already reported by the floor. Do not estimate congestion
 // from animation speed or a high rate of successful requests.
-export function warning(status: string): Pressure | undefined {
-	if (status === 'Queued') return 'strained';
-	if (status === 'Throttled') return 'overloaded';
-	if (status === 'Saturated' || status === 'Refusing connections') return 'critical';
-}
-
 const sockets: Record<string, readonly number[]> = vents;
 function ventPath(n: FloorNode) {
 	return sockets[n.sprite.model];

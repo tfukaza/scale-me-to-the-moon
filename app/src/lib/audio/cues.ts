@@ -56,14 +56,6 @@ function strike(output: GainNode, note: number, start: number, duration: number,
 }
 
 // Two quick impacts: the plug catches high and releases low.
-export function playCableSnap(attached: boolean) {
-	const output = effectsOutput();
-	if (!output) return;
-	const now = output.context.currentTime;
-	brushAttack(output, attached ? 0.32 : 0.22);
-	strike(output, attached ? 72 : 79, now, 0.034, 0.13, 'triangle');
-	strike(output, attached ? 88 : 60, now + 0.016, attached ? 0.066 : 0.095, 0.12, 'triangle');
-}
 
 export function playCue(cue: keyof typeof cues) {
 	const output = effectsOutput();

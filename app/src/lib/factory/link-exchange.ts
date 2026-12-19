@@ -13,7 +13,7 @@ export { preset } from './link-index';
 
 // Request costs are discrete storage work units. The scheduler gives each connected shard its own queue.
 import { exchangeWaves, intakeSeconds, waveSeconds, linkTargets, creatorName, record, openingCatalog } from './link-profile';
-export { exchangeWaves, openingCatalog } from './link-profile';
+export { openingCatalog } from './link-profile';
 const second = 1000;
 /** The store's disk does one round of work every ten milliseconds, and the wave's requests arrive on those rounds. */
 const quantum = 10;

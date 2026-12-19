@@ -100,7 +100,7 @@
 	import { clientsAt, type VisitFocus } from '$lib/game/resources/client';
 	import ClientInspector from '$lib/ui/ClientInspector.svelte';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
-	import { mountShellLoop } from '$lib/ui/GameShell.svelte';
+	import { startPaceLoop } from '$lib/ui/pace-loop';
 	import { packetContents } from '$lib/game/packet-mark';
 	import { PaceClock, webTiming } from '$lib/game/pace';
 	import type { OwnerWindow } from './migration-trace';
@@ -2428,7 +2428,7 @@
 		if (!art) worksArt()
 			.then((a) => (art = a))
 			.catch((e) => (hint = String(e)));
-		const loop = mountShellLoop(
+		const loop = startPaceLoop(
 			{
 				active: () => running,
 				pace: () => tracingAddress && watchUntil && play.addresses ? play.addresses.scale

@@ -7,7 +7,7 @@ import { platformAt, tileSize, type Board, type Connection, type deckBounds, typ
 
 export interface FabricPanel extends Point { id: string }
 export interface FabricPass extends FabricPanel { fraction: number }
-export interface FabricFlight { pts: Point[]; length: number; panelPasses: FabricPass[] }
+interface FabricFlight { pts: Point[]; length: number; panelPasses: FabricPass[] }
 type PhysicalRun = { id: string; members: readonly string[] };
 
 export function buildingCableRuns(selected: string, logical: Iterable<string>, physical?: readonly PhysicalRun[]) {

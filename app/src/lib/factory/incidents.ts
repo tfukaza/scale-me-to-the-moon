@@ -33,9 +33,7 @@ export interface Incident extends TargetFault {
 	kind: Hazard;
 	seed: number;
 }
-export function newSeed() {
-	return Math.floor(Math.random() * 1000000);
-}
+
 const earliestPlannedIncident = 19;
 const latestPlannedIncident = 31;
 export function planIncident(

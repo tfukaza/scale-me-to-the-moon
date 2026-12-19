@@ -4,8 +4,8 @@ import { hourly, type Board, type Machine, type Offer } from './topology';
 import { recordTiming, type TimingHistogram } from './scorecard';
 
 export const surgeLength = 30;
-export const surgeReadTarget = 95;
-export const surgeAuthorTarget = 2;
+const surgeReadTarget = 95;
+const surgeAuthorTarget = 2;
 const plannedWarningOffset = 15;
 const onsetOffset = (kind: Hazard, time: number) => Math.min(surgeLength - drills[kind].duration, time - plannedWarningOffset);
 

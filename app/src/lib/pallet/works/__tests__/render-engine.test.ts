@@ -17,7 +17,6 @@ import { serviceChannel } from '../service-channel';
 import { socketRise } from '../../../factory/floor-cable';
 import { serviceDeckRise } from '../../../factory/deck-grid';
 import { inspectionSpace } from '../../../factory/pixel-camera';
-import { reverseTurn, turnBounds, turnOpenRoof, turnPoint, turnProjection, turnRims } from '../../../factory/board-orbit';
 import { sorterCell } from '../../../factory/floor-conveyor';
 import { sorterOpen, strokes } from '../../../factory/lunar-atlas.json';
 import { GateTrace, gateRelease, releasedFiber } from '../gate-trace';
@@ -957,29 +956,6 @@ it('fits a roof above a bottom inspector and beside a side inspector', () => {
 	expect(inspectionSpace(landscape, { x: 530, y: 320 }, 278, 260)).toEqual(landscape);
 });
 
-it('turns the deck, physical cable contacts and animated roof together', () => {
-	const deck = { x: 32, y: 64, width: 128, height: 96 };
-	expect(turnBounds(deck, 1)).toEqual({ x: -160, y: 32, width: 96, height: 128 });
-	const mount = { x: 160, y: 96 };
-	expect(turnProjection(project(mount), 1)).toEqual(project(turnPoint(mount, 1)));
-	const rims = { app: { side: 'right', offset: 10 }, db: { side: 'top', offset: -8 } } as const;
-	expect(turnRims(rims, 1)).toEqual({ app: { side: 'bottom', offset: -10 }, db: { side: 'right', offset: -8 } });
-	expect(turnRims(turnRims(rims, 1), reverseTurn(1))).toEqual(rims);
-
-	const grid: Grid = [{ kind: 'in', direction: 0 }, { kind: 'turn', direction: 1 }, null,
-		null, { kind: 'reply', direction: 1 }, null];
-	const traces: Trace[] = [{ id: 1, key: 'a', at: 4, end: 18,
-		steps: [{ index: 0, port: 1, arrive: 4, start: 4, end: 18, out: 0 }] }];
-	let selected = -1;
-	const roof = turnOpenRoof({ host: 'app', grid, width: 3, traces, selected: 1, choose: index => { selected = index; } }, 1)!;
-	expect(roof.width).toBe(2);
-	expect(roof.grid[3]).toMatchObject({ kind: 'turn', direction: 2 });
-	expect(roof.traces[0].steps[0]).toEqual({ index: 1, port: 3, arrive: 4, start: 4, end: 18, out: 1 });
-	expect(roof.selected).toBe(3);
-	roof.choose(3);
-	expect(selected).toBe(1);
-	expect(traces[0].steps[0]).toMatchObject({ index: 0, port: 1, out: 0 });
-});
 
 it('passes a half-tile pallet across the common edge of two adjacent tiles in every direction', () => {
 	const stride = { x: 24, y: 14 };

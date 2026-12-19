@@ -189,28 +189,3 @@ export function polylineLength(points: Point[]): number {
 	}
 	return len;
 }
-
-/** Interpolate a point at fraction t ∈ [0,1] along a polyline. */
-export function interpolatePolyline(points: Point[], t: number): Point {
-	if (points.length < 2) return points[0] ?? { x: 0, y: 0 };
-	if (t <= 0) return points[0];
-	if (t >= 1) return points[points.length - 1];
-
-	const totalLen = polylineLength(points);
-	if (totalLen === 0) return points[0];
-
-	let target = t * totalLen;
-	for (let i = 1; i < points.length; i++) {
-		const segLen = Math.abs(points[i].x - points[i - 1].x) + Math.abs(points[i].y - points[i - 1].y);
-		if (segLen === 0) continue;
-		if (target <= segLen) {
-			const frac = target / segLen;
-			return {
-				x: points[i - 1].x + (points[i].x - points[i - 1].x) * frac,
-				y: points[i - 1].y + (points[i].y - points[i - 1].y) * frac,
-			};
-		}
-		target -= segLen;
-	}
-	return points[points.length - 1];
-}

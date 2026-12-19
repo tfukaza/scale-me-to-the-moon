@@ -1,7 +1,7 @@
 import { computeSimplePath, type Point } from '$lib/game/polyline';
 import { cableClearance, pointInside, routeAround, segmentCrosses, type Footprint } from './cable-router';
 
-import { tileCenter, tileSize, machineRadius, footprintRadius, extensionLength, type Board, type Machine, type RimPort, type deckBounds } from './topology';
+import { tileCenter, tileSize, machineRadius, footprintRadius, type Board, type Machine, type RimPort, type deckBounds } from './topology';
 import { fiberPitchLimit } from '../pallet/works/cable-key';
 import { planFibers } from '../pallet/works/fiber-bundles';
 import { socketRise } from './floor-cable';
@@ -65,8 +65,6 @@ function tidy(points: Point[]) {
 	}
 	return out;
 }
-export const floorSize = { width: 1070, height: 696 };
-export const suggestedCache = { x: 736, y: 69 };
 
 export function project(p: Point): Point {
 	return { x: origin.x + (p.x - p.y) * horizontal, y: origin.y + (p.x + p.y) * vertical };
@@ -78,22 +76,12 @@ export function unproject(p: Point): Point {
 	return { x: (down + across) / 2, y: (down - across) / 2 };
 }
 
-export function boardPoint(client: Point, bounds: Point, scale: number): Point {
-	return unproject({ x: (client.x - bounds.x) / scale, y: (client.y - bounds.y) / scale });
-}
-
 export function clampPlacement(p: Point, bounds: ReturnType<typeof deckBounds>, margin = machineRadius): Point {
 	// Clamp tile indices, so positions at the rim stay on whole cells too.
 	return {
 		x: Math.max(bounds.x + margin, Math.min(tileCenter(bounds.x + bounds.width - margin, bounds.x, margin), tileCenter(p.x, bounds.x, margin))),
 		y: Math.max(bounds.y + margin, Math.min(tileCenter(bounds.y + bounds.height - margin, bounds.y, margin), tileCenter(p.y, bounds.y, margin))),
 	};
-}
-
-export function deckPlacement(p: Point, bounds: ReturnType<typeof deckBounds>, margin = machineRadius): Point | null {
-	if (p.x < 0 || p.x > bounds.width + extensionLength || p.y < bounds.y || p.y > bounds.y + bounds.height) return null;
-	if (p.x <= bounds.width) return clampPlacement(p, bounds, margin);
-	return clampPlacement({ ...p, x: Math.max(p.x, bounds.width + tileSize) }, { ...bounds, width: bounds.width + extensionLength }, margin);
 }
 
 // The socket is flush with the vertical wall. Its height is applied only

@@ -13,10 +13,3 @@ export function dismissOtherInspectors(active: HTMLDialogElement) {
 		dialog.close();
 	}
 }
-
-export function dismissOpenWindows() {
-	for (const dialog of document.querySelectorAll<HTMLDialogElement>('dialog[open]')) {
-		inspectors.get(dialog)?.();
-		dialog.close();
-	}
-}

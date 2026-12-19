@@ -1,4 +1,4 @@
-import type { MeasureSample, RunLog } from '../measure/run';
+import type { RunLog } from '../measure/run';
 
 export interface ScoreRow {
 	id: string;
@@ -7,7 +7,7 @@ export interface ScoreRow {
 	unit?: string;
 }
 
-export interface ScoreGoal {
+interface ScoreGoal {
 	id: string;
 	label: string;
 	actual: number | null;
@@ -17,14 +17,6 @@ export interface ScoreGoal {
 	limit?: boolean;
 	scaleMax?: number;
 	pendingLabel?: string;
-}
-
-export interface BenchmarkFrame extends MeasureSample {
-	stage: string;
-	elapsed: number;
-	total: number;
-	goals: readonly ScoreGoal[];
-	unit?: 'cases' | 'days';
 }
 
 interface CapacityWindow { start: number; end: number; duration: number; capacity: number }

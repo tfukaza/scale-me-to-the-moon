@@ -2,7 +2,7 @@ import { PaceClock, trafficAhead, type ReplayScale } from '../game/pace';
 import type { TrafficView } from '../game/traffic';
 import { AnimationFrames } from './animation-frames';
 
-export interface PacedModel {
+interface PacedModel {
 	/** False while paused: the playhead stands still. */
 	active(): boolean;
 	/** Simulated ms per real ms at 1×, or the complete mapping for a recording. */
@@ -20,15 +20,6 @@ export interface PacedModel {
 	changed?(): void;
 	/** Presentation only. Lets a paused edit settle on the existing frame loop. */
 	present?(now: number): void;
-}
-
-/**
- * What a page hands the game shell so its floor plays on the shell's loop. The shell supplies the speed, and
- * plays a measurement on the same loop and clock in place of the live model while one runs.
- */
-export interface LiveModel extends Omit<PacedModel, 'speed'> {
-	/** The simulated ms the live model has reached. The playhead returns here when a measurement ends. */
-	now(): number;
 }
 
 /** How often panels re-read the model. The floor itself redraws every frame from the traffic record. */

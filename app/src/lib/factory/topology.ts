@@ -333,7 +333,7 @@ function fiberSocket(slot = 0) {
 
 export const tileSize = 32;
 export const machineRadius = 1.5 * tileSize;
-export const platformRadius = 2 * tileSize;
+const platformRadius = 2 * tileSize;
 export function footprintRadius(kind: Kind, art?: string) {
 	if (art === 'nodejs' || art === 'app' || (!art && kind === 'app')) return platformRadius;
 	return kind === 'client' && (!art || art === 'client') ? tileSize / 2 : machineRadius;
@@ -377,7 +377,7 @@ export function tileCenter(value: number, edge = 0, radius = machineRadius) {
 	return edge + (Math.floor((value - edge) / tileSize) + 0.5) * tileSize;
 }
 
-export const extensionLength = 160;
+const extensionLength = 160;
 const squareDeckSide = 576;
 export function deckBounds(board: Board) {
 	if (board.squareDeck) {
@@ -394,22 +394,6 @@ export function deckBounds(board: Board) {
 	const length = board.deckLength;
 	const width = length && Number.isSafeInteger(length) && length > base ? length : base;
 	return { x: 0, y: fiberMount.y - height / 2, width, height, base };
-}
-
-export function nearestOpenTile(board: Board, preferred: { x: number; y: number }, radius = machineRadius) {
-	const { width, y, height } = deckBounds(board);
-	const nodes = machineGrid(board);
-	let nearest: { x: number; y: number } | undefined;
-	let distance = Infinity;
-	for (let x = radius; x <= width - radius; x += tileSize) {
-		for (let row = y + radius; row <= y + height - radius; row += tileSize) {
-			const candidateDistance = Math.hypot(x - preferred.x, row - preferred.y);
-			if (candidateDistance >= distance || occupiedAt(nodes, { x, y: row }, undefined, radius)) continue;
-			nearest = { x, y: row };
-			distance = candidateDistance;
-		}
-	}
-	return nearest;
 }
 
 export function restoreBoardLayout(board: Board) {
@@ -433,16 +417,6 @@ export function restoreBoardLayout(board: Board) {
 		cable[1] = from;
 		return true;
 	});
-}
-
-export function fiberConnection(board: Board, id?: string) {
-	const source = board.nodes.find((n) => n.kind === 'client' && (id === undefined || n.id === id));
-	// A cable is checked when it is laid, so any cable from the fiber to a machine on the floor connects it.
-	const connected = !!source && board.links.some(([from, to]) => from === source.id && board.nodes.some((node) => node.id === to));
-	const destination = board.nodes.find((n) => n.kind === 'router')
-		?? board.nodes.find((n) => n.kind === 'balance')
-		?? board.nodes.find((n) => n.kind === 'app');
-	return { source, connected, destination };
 }
 
 export function starter(ingress: 'disconnected' | 'connected' = 'disconnected'): Board {
@@ -491,7 +465,7 @@ export function compatible(a: Kind, b: Kind) {
 }
 
 // The fiber is the public traffic source regardless of which handle starts the drag.
-export function cableDirection(from: Machine, to: Machine): [Machine, Machine] {
+function cableDirection(from: Machine, to: Machine): [Machine, Machine] {
 	return to.kind === 'client' && compatible(to.kind, from.kind) ? [to, from] : [from, to];
 }
 
