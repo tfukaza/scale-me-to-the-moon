@@ -1,6 +1,5 @@
 import type { Point } from '../../game/polyline';
-import { beltPitch, clockwise, coupling, exitFor, isRouter, isSplitter, neighbor, opposite, spillMs, tileOwners, type Block, type Call, type Direction, type Grid, type Step, type Trace, type TrainTrace } from '../../game/resources/module-grid';
-import type { QueryTrip } from '../../game/resources/query-line';
+import { beltPitch, clockwise, coupling, exitFor, isRouter, isSplitter, neighbor, opposite, tileOwners, type Block, type Call, type Direction, type Grid, type Step, type Trace, type TrainTrace } from '../../game/resources/module-grid';
 import type { RequestSlip } from '../../game/resources/order';
 
 /** A walk as the deck draws it: the engine's trace, plus where its tray waits at a Pack or a merge. */
@@ -81,59 +80,6 @@ export function commitLamps(index: number, both: boolean, traces: readonly Progr
 		}
 		return both ? 6 : 5;
 	};
-}
-
-/** A row's trace ends at inspection, before the page goes home. Let the
- * press lower that last load in the free part of its cycle. No extra
- * service time or work is added. A seek to the decision shows the row
- * flush with the deck and its own signal at full height. */
-export function replyGate(index: number, trips: readonly QueryTrip[]) {
-	const contacts: number[] = [];
-	const stamps: { at: number; pose: number; until: number; value: string }[] = [];
-	for (const trip of trips) {
-		for (const trace of trip.traces) {
-			const step = trace.steps.at(-1);
-			if (step?.index !== index) continue;
-			// At the seam a new pallet still has a clear half tile ahead.
-			const previous = trace.steps.at(-2);
-			contacts.push(step.arrive + (previous ? halfTrip(previous, step) / 4 : 0));
-		}
-		for (const { review, row } of trip.packages) {
-			if (review?.index !== index) continue;
-			const pose = review.cause === 'limit' ? 3 : review.cause === 'mismatch' ? 2 : 1;
-			// An unwired sibling branch may drop the whole page on this
-			// same tick. The local inspection still happened.
-			stamps.push({ at: review.at, pose, value: row.cargo,
-				until: trip.result?.op === 'reply' ? trip.result.at : Infinity });
-		}
-	}
-	contacts.sort((a, b) => a - b);
-	stamps.sort((a, b) => a.at - b.at);
-	let next = 0;
-	for (const stamp of stamps) {
-		while (next < contacts.length && contacts[next] <= stamp.at) next++;
-		stamp.until = Math.min(stamp.until, contacts[next] ?? Infinity, stamp.at + 2.5);
-	}
-	const pallet: GridMotion = { index, x: 0, y: 0, lift: 0, well: 'out' };
-	const gate = { pose: 0, sample };
-	function sample(now: number, reduced: boolean, drives: Drive[]) {
-		gate.pose = 0;
-		for (let i = stamps.length - 1; i >= 0; i--) {
-			const { at, pose, until, value } = stamps[i];
-			if (now < at) continue;
-			if (now >= until) return;
-			const t = reduced ? 0 : (now - at) / (until - at);
-			const down = ease(Math.max(0, Math.min(1, (t - 0.22) / 0.58)));
-			gate.pose = down < 0.28 ? pose : down < 0.65 ? pose + 6 : down < 0.96 ? pose + 3 : 0;
-			const span = until - at;
-			if (!reduced) stroke(drives, index, 'tool', now, at + span * 0.22, at + span * 0.8, at + span * 0.8, until);
-			if (down === 1) return;
-			pallet.value = value;
-			pallet.lift = -liftDepth * down;
-			return pallet;
-		}
-	}
-	return gate;
 }
 
 // The reply keeps its seat until delivery. Lower it through the print

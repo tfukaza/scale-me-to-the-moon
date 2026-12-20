@@ -43,6 +43,7 @@ const pending = [
 	'src/lib/game/resources/module-host.ts',
 	'src/lib/game/resources/ownership.ts',
 	'src/lib/game/resources/portfolio.ts',
+	'src/lib/game/resources/recipe-store.ts',
 	'src/lib/game/resources/row-binding.ts',
 	'src/lib/game/resources/service-line.ts',
 	'src/lib/game/resources/state-rows.ts',

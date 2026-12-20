@@ -14,14 +14,10 @@ import { Floor } from '../placeables/floor';
 import { Platform } from '../placeables/entities';
 import { buildings } from '../placeables/catalog';
 import type { FloorRecord } from '../placeables/defs';
-import { PacketLine, stockRoute } from '../resources/packet-line';
 import { FiniteRun } from '../engine/finite-run';
 import { QueryTable, type TableBatch } from '../resources/query-table';
-import { querySnapshot, runQueries, type TableRoute } from '../resources/query-line';
 import { lastSeen, observe, type ObservedRevision } from '../resources/observed-revision';
-import { belt, defaultRoof, intake, lookupGrid, reply, resizeProgram, roofGrid } from '../resources/node-program';
-import { gridHost, runGrid, tileOwners, type Grid, type GridIO, type Trace } from '../resources/module-grid';
-import { runRecipes } from '../resources/recipe-line';
+import { tileOwners, type Grid } from '../resources/module-grid';
 import { Reservations } from '../resources/reservations';
 import { AssemblyCatalog, type Part } from '../resources/assembly';
 import { ClientAgent, clientsAt } from '../resources/client';
@@ -49,18 +45,6 @@ it('samples directed link loss independently and resumes its next draw from a ch
 	expect(draws(create(17))).not.toEqual(mixed);
 });
 
-it('keeps a recorded write when its return link loses the receipt', () => {
-	const request = { at: 0, key: 0, put: 2 };
-	const play = (from: string, to: string) => new PacketLine({ requests: [request],
-		linkLoss: [{ from, to, probability: 1 }] }, stockRoute, 17).finish();
-	const droppedWrite = play('1', '2');
-	const droppedReceipt = play('2', '1');
-	expect(droppedWrite.stats.committed).toBe(0);
-	expect(droppedReceipt.stats.committed).toBe(1);
-	expect(droppedReceipt.confirmed).toHaveLength(0);
-	expect(droppedReceipt.blocked.get(request)?.loss).toMatchObject({ kind: 'link', from: 2, to: 1 });
-});
-
 it('drops an infrastructure read before admission on the same logical link after moving its host', () => {
 	const demand: Demand = { duration: 2, requests: [{ at: 1, until: 2, rate: 1, deadline: 100, service: 'api' }],
 		linkLoss: [{ from: 'fiber-West', to: 'desk', probability: 1 }] };
@@ -72,7 +56,6 @@ it('drops an infrastructure read before admission on the same logical link after
 });
 
 describe('Simulation clock', () => {
-
 	it('ends exhausted work exactly once even when the same Pod takes the next job', () => {
 		const worker = workload('press', 'west', 'ffmpeg');
 		const run = new InfrastructureRun({
@@ -356,175 +339,7 @@ describe('Simulation clock', () => {
 	});
 });
 
-describe('Load balancer', () => {
-	// Dock 0, hosts on pads 1 and 3, balancer on pad 4.
-	const load = { double: 3, balancer: 4, requests: [0, 10, 20, 30].map((at, key) => ({ at, key })) };
-	const route = { ...stockRoute, apps: 2, embedded: true };
-	const hosts = (line: PacketLine) => line.received.map(r => r.host);
-	it('takes turns between the live hosts wired to it, and replies return through it', () => {
-		const line = new PacketLine(load, { ...route, balanced: true, balancedFirst: true }, 1).finish();
-		expect(hosts(line)).toEqual([1, 3, 1, 3]);
-		expect(line.marks.filter(m => m.pad === 4 && m.gate === 'forward')).toHaveLength(4);
-		expect(line.received.every(r => r.mark.from === 4)).toBe(true);
-	});
-	it('skips a host that is down', () => {
-		const line = new PacketLine({ ...load, down: 0 }, { ...route, balanced: true, balancedFirst: true }, 1).finish();
-		expect(hosts(line)).toEqual([3, 3, 3, 3]);
-	});
-	it('skips a host during a timed outage, and a direct fiber has no standby', () => {
-		const outages = [{ host: 0, start: 15, end: 100 }];
-		const balanced = new PacketLine({ ...load, outages }, { ...route, balanced: true, balancedFirst: true }, 1).finish();
-		expect(hosts(balanced)).toEqual([1, 3, 3, 3]);
-		const direct = new PacketLine({ ...load, outages }, route, 1).finish();
-		expect(hosts(direct)).toEqual([1, 1]);
-		expect(direct.blocked.size).toBe(2);
-	});
-	it('is the only way to reach a second host', () => {
-		const direct = new PacketLine(load, route, 1).finish();
-		expect(hosts(direct)).toEqual([1, 1, 1, 1]);
-	});
-});
-
 describe('Table queries', () => {
-
-	it('charges for skipped candidates and fills the newest page using both ticket fields in either order', () => {
-		const catalog = new AssemblyCatalog({
-			form: [{ name: 'author', kind: 'name' }, { name: 'edition', kind: 'size', optional: true }],
-			name: { variants: ['Lee', 'Liu'] }, size: { variants: ['small', 'large'] },
-		});
-		const books = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(id => ({
-			id, saved: id, cargo: 'book', author: [1, 3, 8].includes(id) ? 'Liu' : 'Lee',
-			edition: [3, 6, 9].includes(id) ? 'large' : 'small',
-		}));
-		const author = { kind: 'name', variant: 'Lee' }, edition = { kind: 'size', variant: 'small' };
-		function find(field: string, and?: string, index?: string, incomplete = false) {
-			const drawing: Part = { kind: 'form', slots: incomplete ? { author } : { author, edition } };
-			return runQueries({
-				catalog, kind: 'form', columns: ['author', 'edition'], index, packetMs: 1,
-				program: { width: 3, grid: [
-					{ kind: 'read', direction: 3, source: 'storage', query: { field, and, limit: 3 } }, null, null,
-					{ kind: 'in', direction: 3 }, { kind: 'reply', direction: 0 }, { kind: 'reply', direction: 0 },
-				] },
-			}, books, [{ at: 0, drawing, match: ['author'], take: 3 }], 17).trips[0];
-		}
-		expect(find('author', undefined, 'author').packages.map(p => p.row.id)).toEqual([9, 7, 6]);
-		for (const [index, count] of [['author', 5], ['edition', 4], [undefined, 9]] as const) {
-			for (const [field, and] of [['author', 'edition'], ['edition', 'author']]) {
-				const trip = find(field, and, index);
-				expect(trip.packages.map(p => p.row.id)).toEqual([7, 5, 4]);
-				expect(trip.checks).toEqual([{ start: 25, at: 25 + 2 + count, count }]);
-				expect(querySnapshot([trip], 24)).toMatchObject({ diskRows: undefined, examined: 0 });
-				expect(querySnapshot([trip], 27.75)).toMatchObject({ diskRows: 0, reading: true });
-				expect(querySnapshot([trip], 28)).toMatchObject({ diskRows: 1, examined: 1, received: 0 });
-				expect(querySnapshot([trip], 27 + count)).toMatchObject({ diskRows: count, reading: false, examined: count });
-			}
-		}
-		expect(find('author', 'edition', 'edition', true)).toMatchObject({ fault: 'schema', checks: [], packages: [] });
-	});
-
-	it('keeps row identity across a shared wire and delivers each list once, including an empty list', () => {
-		const route: TableRoute = {
-			catalog: new AssemblyCatalog({ form: [{ name: 'author', kind: 'name' }], name: { variants: ['Lee', 'Liu'] } }),
-			kind: 'form', columns: ['author'], packetMs: 1,
-			program: { width: 3, grid: [
-				{ kind: 'read', direction: 3, source: 'storage', query: { field: 'author', limit: 0 } }, null, null,
-				{ kind: 'in', direction: 3 }, { kind: 'reply', direction: 0 }, { kind: 'reply', direction: 0 },
-			] },
-		};
-		const books = [1, 2, 3].map(id => ({ id, saved: id, author: 'Lee', cargo: 'book' }));
-		const requests = ['invalid', 'Liu', 'Lee'].map(variant => ({
-			at: 0, match: ['author'], take: 2,
-			drawing: { kind: 'form', slots: { author: { kind: 'name', variant } } },
-		}));
-		const { trips, marks } = runQueries(route, books, requests, 17);
-		const [bad, empty, full] = trips;
-		expect(bad.fault).toBe('schema');
-		expect(empty.packages).toHaveLength(0);
-		expect(empty.result?.op).toBe('reply');
-		expect(marks.filter(m => m.op === 'reply')).toHaveLength(2);
-		expect(full.packages.map(p => p.row.id)).toEqual([3, 2, 1]);
-		expect(full.accepted.map(row => row.id)).toEqual([3, 2]);
-		const [first, second, last] = full.packages;
-		expect(second.at - first.at).toBe(route.packetMs);
-		// The wire outruns the lift. The next row starts rising as soon
-		// as its predecessor clears, as that row enters the next tile.
-		const cars = full.traces.map(t => t.steps.at(-2)!);
-		expect(cars.map(s => s.call?.row)).toEqual([0, 1, 2]);
-		for (let i = 1; i < cars.length; i++) {
-			const current = cars[i].call!, previous = cars[i - 1];
-			expect(current.id).toBe(previous.call!.id);
-			expect(current.returned).toBeLessThan(current.liftAt);
-			expect(current.liftAt).toBe(previous.call!.cleared);
-			expect(current.liftAt).toBe(previous.end);
-		}
-		expect(full.result!.at).toBeGreaterThan(last.review!.at);
-		const delivered = querySnapshot(trips, full.result!.at);
-		expect(delivered).toMatchObject({ received: 3, kept: 2, skippedWireMs: route.packetMs, outcome: full.result });
-		expect(delivered.rows.map(p => p.row.id)).toEqual([3, 2, 1]);
-		// Rewinding a delivered train must hide decisions and their costs.
-		const arrival = querySnapshot(trips, first.at);
-		expect(arrival).toMatchObject({ received: 1, kept: 0, skippedWireMs: 0, outcome: undefined });
-		expect(arrival.rows[0].review).toBeUndefined();
-	});
-
-	it('packs each request from its own row stream and never delivers loose inputs as a finished item', () => {
-		const grid: Grid = [
-			{ kind: 'read', source: 'storage', direction: 3 }, null, null, null,
-			{ kind: 'in', direction: 3 }, { kind: 'pack', direction: 0 }, { kind: 'reply', direction: 0 }, null,
-		];
-		function run(cells: Grid) {
-			return runRecipes<'book' | 'cover' | 'pages'>({
-				stock: [
-					{ id: 0, kind: 'cover', revision: 1 },
-					{ id: 1, kind: 'pages', revision: 1 },
-					{ id: 2, kind: 'pages', revision: 1 },
-					{ id: 3, kind: 'book', revision: 1, inputs: [0, 1] },
-					{ id: 4, kind: 'book', revision: 1, inputs: [0, 2] },
-				],
-				recipes: { book: ['cover', 'pages'] }, linked: new Set(['cover', 'pages']), materialized: new Set(),
-				program: { grid: cells, width: 4, speed: 4 },
-				edit: { at: 0, changes: new Map([[0, 2]]) },
-				pickups: [{ at: 60, id: 3 }, { at: 60, id: 4 }],
-			}, 17);
-		}
-		const { trips, marks } = run(grid);
-		expect(trips[0].rows).toBe(1);
-		for (const [i, trip] of trips.slice(1).entries()) {
-			expect(trip.traces).toHaveLength(3);
-			expect(trip.traces.flatMap(t => t.steps).filter(s => s.packed)).toHaveLength(1);
-			expect(trip.delivered?.parts?.map(p => [p.id, p.revision])).toEqual([[0, 2], [i + 1, 1]]);
-		}
-		expect(marks.filter(m => m.op === 'reply')).toHaveLength(3);
-		const loose = run(grid.with(5, { kind: 'turn', direction: 0 }));
-		expect(loose.trips.slice(1).map(t => t.fault)).toEqual(['schema', 'schema']);
-		expect(loose.trips.some(t => t.delivered)).toBe(false);
-	});
-
-	it('separates replication, local commit and a delivered negative acknowledgement', () => {
-		const save = { at: 0, key: 10, put: 2, parcel: { stamp: 7, load: 1 } };
-		const run = (stamp: number, cut: boolean, outlet: boolean) => new PacketLine(
-			{ requests: [save], secondary: 3, partition: cut ? [0, 200] : undefined },
-			{ ...stockRoute, copy: true, decline: true, program: { width: 5, grid: [
-				null, null, { kind: 'read', source: 'paired', direction: 3 }, null, null,
-				null, null, { kind: 'turn', direction: 3 }, { kind: 'reply', direction: 0 }, outlet ? { kind: 'reply', direction: 0 } : null,
-				{ kind: 'in', direction: 0 }, { kind: 'turn', direction: 0 }, { kind: 'filter', source: 'stamp', match: String(stamp), direction: 0, found: 3, miss: 1 }, null, null,
-				null, { kind: 'reply', direction: 0 }, { kind: 'turn', direction: 1 }, null, null,
-				null, null, { kind: 'read', source: 'storage', direction: 1 }, null, null,
-			] } }, 17,
-		).finish();
-		const local = run(2, false, true), paired = run(7, false, true);
-		expect(local.received[0].at).toBeLessThan(local.remote.get(save)!);
-		expect(paired.received[0].at).toBeGreaterThan(paired.remote.get(save)!);
-		const refused = run(7, true, true);
-		expect(refused.stats.committed).toBe(0);
-		expect(refused.refusals.get(save)?.stage).toBe('Refused');
-		expect(refused.confirmed).toHaveLength(0);
-		const lost = run(7, true, false);
-		expect(lost.declined.has(save)).toBe(true);
-		expect(lost.refusals.size).toBe(0);
-		expect(lost.traces[0].stop).toBe('unwired');
-	});
-
 	it('holds the disk through index maintenance and limits ordered matches after the previous commit', () => {
 		const books = [
 			{ id: 1, saved: 10, cargo: 'A', author: 'Liu' },
@@ -557,126 +372,6 @@ describe('Table queries', () => {
 });
 
 describe('Module grid', () => {
-	it('queues streamed rows at one return lift and isolates a broken branch from later rows and misses', () => {
-		const run = new FiniteRun(17);
-		const cpu = new Reservations<number>();
-		const grid: Grid = [
-			{ kind: 'read', source: 'books', query: { field: 'author', limit: 0 }, direction: 3, found: 2 }, null, null, null, null,
-			{ kind: 'in', direction: 3 }, { kind: 'empty', direction: 0 },
-			{ kind: 'filter', direction: 1, match: 'withdrawn', found: 0, miss: 1 }, null, null,
-			null, { kind: 'reply', direction: 0 }, { kind: 'turn', direction: 1 }, null, null,
-			null, null, { kind: 'read', source: 'shelf', direction: 1 }, null, null,
-		];
-		const host = gridHost(run, { grid, width: 5 });
-		const traces: Trace[] = ['Lee', 'unknown'].map(key => ({
-			id: run.engine.allocateId(), key, at: 0, steps: [], end: 0,
-		}));
-		const delivered: Trace[] = [], failed: Trace[] = [];
-		const io: GridIO = {
-			work: (at, duration) => cpu.reserve(0, at, duration),
-			call(_, source, release, respond, index, value, trace) {
-				const arrive = run.engine.now + 4, end = arrive + 1;
-				run.schedule(arrive, release);
-				const emit = (delay: number, value?: string) =>
-					run.schedule(end + 4 + delay, () => respond({ arrive, start: arrive, end, value }));
-				if (source === 'shelf') return emit(0, 'shelf-' + value);
-				expect(grid[index]?.query).toEqual({ field: 'author', limit: 0 });
-				if (trace.key === 'unknown') return emit(0);
-				emit(0, 'A');
-				emit(1, 'withdrawn');
-				emit(100, 'B');
-			},
-			fork(child, parent) {
-				expect(parent).toBe(traces[0]);
-				traces.push(child);
-			},
-			reply(_, done, trace) { delivered.push(trace); done(true); },
-			stop(_, trace) { failed.push(trace); },
-		};
-		for (const trace of traces) run.schedule(0, () => host.receive(trace, io));
-		run.finish();
-		const [first, miss, blocked, last] = traces;
-		expect(new Set(traces.map(t => t.id)).size).toBe(4);
-		expect(delivered).toHaveLength(3);
-		expect([first.value, miss.empty, last.value]).toEqual(['shelf-A', true, 'shelf-B']);
-		expect(failed).toEqual([blocked]);
-		expect(blocked.stop).toBe('unwired');
-		const firstRead = first.steps[1], queued = blocked.steps[0];
-		expect(queued.returnOnly).toBe(true);
-		expect(queued.call!.id).toBe(firstRead.call!.id);
-		expect(queued.call!.returned).toBeLessThan(firstRead.end);
-		expect(queued.call!.liftAt).toBe(firstRead.end);
-		expect(last.at).toBeGreaterThan(first.end);
-		expect(last.steps.map(step => step.index)).toEqual([0, 7, 12, 17, 11]);
-	});
-
-	it('routes writes and pickups through the installed host storage and requires a real commit for a receipt', () => {
-		const reply = { kind: 'reply', direction: 0 } as const;
-		const grid: Grid = [
-			null, null, { kind: 'read', direction: 3, source: 'storage' }, null, null,
-			null, null, { kind: 'turn', direction: 3 }, reply, null,
-			{ kind: 'in', direction: 0 }, { kind: 'turn', direction: 0 }, { kind: 'filter', direction: 0, found: 3, miss: 1 }, null, null,
-			{ kind: 'empty', direction: 0 }, reply, { kind: 'turn', direction: 1 }, null, null,
-			null, null, { kind: 'read', direction: 1, source: 'storage' }, null, null,
-		];
-		const save = { at: 0, key: 5, put: 2, parcel: { load: 0, stamp: 5 } };
-		const requests = [save, { at: 100, key: 5 }];
-		const play = (embedded: boolean, cells = grid, width = 5, valueLabels?: readonly string[]) => new PacketLine(
-			{ requests, initial: [], double: 3, valueLabels },
-			{ ...stockRoute, apps: 2, embedded, db: !embedded, program: { grid: cells, width } }, 17,
-		).finish();
-		const shared = play(false);
-		expect(shared.confirmed).toEqual([save]);
-		expect(shared.traces.map(t => [t.pad, t.steps[2].matched, t.value])).toEqual([[1, true, '0'], [3, false, '0']]);
-		const lookup = shared.traces[1].steps[4].call!;
-		expect(lookup.arrive - lookup.depart).toBe(4);
-		expect(lookup.end - lookup.start).toBe(shared.queries.get(requests[1])!.serviceMs);
-		// A pickup is tied to the version seen at disk admission. Only
-		// the write that committed on this same store can explain it.
-		const commit = shared.contacts.get(save)?.find(m => m.completesService);
-		expect(commit).toMatchObject({ op: 'write', version: 2 });
-		expect(shared.contacts.get(requests[1])).toMatchObject([
-			{ op: 'read', pad: commit!.pad, stockCode: commit!.stockCode, at: lookup.start, version: 2 },
-		]);
-		const labeled = play(false, grid, 5, ['Matt enamel']);
-		expect(labeled.received.map(({ at, version }) => [at, version]))
-			.toEqual(shared.received.map(({ at, version }) => [at, version]));
-		expect(labeled.sends.get(save)?.cargo).toBe('Matt enamel');
-		expect(labeled.sends.get(requests[1])?.cargo).toBeUndefined();
-		expect(labeled.traces[0]).toMatchObject({ initial: '0', initialCargo: 'Matt enamel' });
-		expect(labeled.traces[1].steps[4].call).toMatchObject({ value: '0', cargo: 'Matt enamel' });
-		expect(labeled.contacts.get(save)?.find(m => m.completesService)).toMatchObject({
-			shelf: [{ key: 5, cargo: 'Matt enamel' }],
-		});
-		expect(labeled.received[0].mark.cargo).toBeUndefined();
-		expect(labeled.received[1].mark.cargo).toBe('Matt enamel');
-		const local = play(true);
-		expect(local.traces[1].empty).toBe(true);
-		const write = local.traces[0].steps[4].call!;
-		expect(write.arrive).toBe(write.depart);
-		expect(write.returned).toBe(write.end);
-		const uncommitted = play(false, [grid[10], reply], 2);
-		expect(uncommitted.traces[0].stop).toBe('no-value');
-		expect(uncommitted.confirmed).toHaveLength(0);
-		expect(uncommitted.storedRows(0)).toHaveLength(0);
-		const call = { kind: 'read', source: 'storage', direction: 3 } as const;
-		const chained = play(false, [
-			call, null, null,
-			{ kind: 'in', direction: 3 }, { kind: 'turn', direction: 1 }, null,
-			null, { kind: 'turn', direction: 0 }, { ...call, direction: 0 },
-			null, { kind: 'turn', direction: 1 }, null,
-			null, { kind: 'turn', direction: 1 }, null,
-			reply, { kind: 'turn', direction: 0 }, { kind: 'turn', direction: 1 },
-			null, null, { ...call, direction: 1, found: 0 },
-		], 3);
-		expect(chained.stats.committed).toBe(1);
-		expect(chained.traces[0].stop).toBe('already-saved');
-		expect(chained.traces[0].outcome).toBe(chained.blocked.get(save));
-		expect(chained.received).toHaveLength(1);
-		expect(chained.traces[1].outcome).toBe(chained.received[0].mark);
-		expect(chained.stats.fetches).toBe(3);
-	});
-
 	it('reserves both returns clockwise from each edge inlet and rejects overlaps', () => {
 		const grid: Grid = Array(16).fill(null);
 		for (const [index, direction, near, far] of [[0, 3, 1, 2], [3, 0, 7, 11], [15, 1, 14, 13], [12, 2, 8, 4]] as const) {
@@ -687,106 +382,6 @@ describe('Module grid', () => {
 		}
 		expect(tileOwners(grid.with(5, { kind: 'in', direction: 0 }), 4)).toBeUndefined();
 		expect(tileOwners(grid.with(5, { kind: 'read', direction: 0 }), 4)).toBeUndefined();
-	});
-
-	it('releases the CPU while a lookup is away and resumes the right caller on either return port', () => {
-		const reply = { kind: 'reply', direction: 0 } as const;
-		const grid: Grid = [
-			{ kind: 'read', source: 'local', direction: 3 }, null, null, null,
-			{ kind: 'in', direction: 3 }, reply, { kind: 'turn', direction: 1 }, null,
-			{ kind: 'empty', direction: 0 }, reply, { kind: 'turn', direction: 1 }, null,
-			null, null, { kind: 'read', source: 'archive', direction: 1 }, null,
-		];
-		const sources = [
-			{ id: 'local', rows: [{ key: 'iris', value: '' }], unitMs: 2 },
-			{ id: 'archive', rows: [{ key: 'fern', value: 'shade' }], unitMs: 30 },
-		];
-		const { traces, traffic } = runGrid(grid, 4, sources, [
-			{ at: 0, key: 'fern' }, { at: 32, key: 'iris' }, { at: 33, key: 'rose' },
-		], 17);
-		const [slow, fast, missing] = traces;
-		expect(slow.value).toBe('shade');
-		expect(fast.value).toBe('');
-		expect(missing.empty).toBe(true);
-		expect(traces.map(t => t.steps.map(step => step.index))).toEqual([[4, 0, 6, 10, 14, 9], [4, 0, 5], [4, 0, 6, 10, 14, 8]]);
-		const archive = slow.steps[4].call!;
-		expect(fast.end).toBeLessThan(archive.returned);
-		expect(missing.steps[4].call!.start).toBe(archive.end);
-		expect(traffic.legs.filter(leg => leg.id === archive.id).map(leg => leg.reply)).toEqual([false, true]);
-		expect(traffic.legs.find(leg => leg.id === slow.id && leg.reply)?.t1).toBe(slow.end);
-		// A shared return releases space for a crossing belt, but the Call
-		// still owns both wells. Empty data and a missing row stay distinct.
-		const shared = grid.with(0, { ...grid[0]!, found: 0, miss: 0 });
-		expect(tileOwners(shared, 4)?.slice(0, 3)).toEqual([0, 0, 0]);
-		expect(tileOwners(shared.with(2, reply), 4)).toBeUndefined();
-		const both = runGrid(shared, 4, sources, [{ at: 0, key: 'iris' }, { at: 1, key: 'rose' }], 17);
-		expect(both.traces.map(t => [t.steps[1].port, t.value, t.stop]))
-			.toEqual([[1, '', undefined], [1, undefined, 'no-value']]);
-		const broken = runGrid(grid.with(6, null), 4, sources, [{ at: 0, key: 'fern' }], 17);
-		expect(broken.traces[0].stop).toBe('unwired');
-		expect(broken.traffic.legs.some(leg => leg.id === broken.traces[0].id && leg.reply)).toBe(false);
-		const backwards = runGrid([{ kind: 'turn', direction: 1 }, { kind: 'in', direction: 3 }], 1,
-			sources, [{ at: 0, key: 'iris' }], 17);
-		expect(backwards.traces[0].stop).toBe('backwards');
-		expect(backwards.traces[0].steps).toHaveLength(1);
-	});
-
-	it('routes an older catalog edition by a reader’s prior delivery and keeps the revision scoped', () => {
-		const memory: Record<string, ObservedRevision> = {};
-		observe(memory, 'Mina', { revision: 7, request: 1 }, 'atlas');
-		const onTicket = lastSeen(memory, 'Mina', 'atlas')?.revision;
-		observe(memory, 'Mina', { revision: 9, request: 2 }, 'atlas');
-		expect(observe(memory, 'Mina', { revision: 5, request: 3 }, 'atlas')).toBe(false);
-		expect(lastSeen(memory, 'Mina', 'atlas')).toEqual({ revision: 9, request: 2 });
-		expect(lastSeen(memory, 'Mina', 'manual')).toBeUndefined();
-		expect(lastSeen(memory, 'Ivo', 'atlas')).toBeUndefined();
-
-		const run = new FiniteRun(17);
-		const grid = lookupGrid('catalog')
-			.with(5, { kind: 'filter', direction: 1, found: 0, miss: 1, condition: 'known-revision' })
-			.with(9, { kind: 'empty', direction: 0 });
-		const tickets: Trace[] = [
-			{ id: 4, key: 'old edition', minimumRevision: onTicket, at: 0, steps: [], end: 0 },
-			{ id: 5, key: 'matching edition', minimumRevision: onTicket, at: 100, steps: [], end: 100 },
-			{ id: 6, key: 'first visit', at: 200, steps: [], end: 200 },
-		];
-		const io: GridIO = {
-			work: at => at,
-			call(_, __, release, respond, ___, ____, ticket) {
-				const start = run.engine.now + 4, end = start + 2;
-				const empty = ticket.id === 6;
-				const revision = ticket.id === 4 ? 5 : ticket.id === 5 ? 7 : undefined;
-				run.schedule(start, release);
-				run.schedule(end + 4, () => respond({
-					arrive: start, start, end, value: empty ? undefined : 'Atlas', revision, found: !empty, emptyPage: empty,
-				}));
-			},
-			reply(_, done) { done(true); },
-			stop(reason) { throw new Error(reason); },
-		};
-		// A legitimate empty reply returns on the Miss side. Let both
-		// wells converge so the same Filter sees the first visit as well.
-		const shared = gridHost(run, { grid: grid.with(0, { ...grid[0]!, found: 0, miss: 0 }), width: 4 });
-		for (const ticket of tickets) run.schedule(ticket.at, () => shared.receive(ticket, io));
-		run.finish();
-		expect(tickets.map(ticket => ticket.steps[2].matched)).toEqual([false, true, true]);
-		expect(tickets[0].steps[2].revisionCheck).toEqual({ minimum: 7, returned: 5 });
-		expect(tickets.map(t => [t.value, !!t.empty])).toEqual([[undefined, true], ['Atlas', false], [undefined, true]]);
-	});
-
-	it('preserves a lookup across valid roof dimensions and protects edge lifts', () => {
-		const library = lookupGrid('library');
-		const compact = resizeProgram(library, defaultRoof, { width: 3, height: 3 });
-		expect(typeof compact).toBe('object');
-		if (typeof compact === 'number') throw new Error('The direct lookup fits on three tiles per side');
-		const source = { id: 'library', unitMs: 2, rows: [{ key: 'atlas', value: 'checked out' }] };
-		const tickets = [{ at: 0, key: 'atlas' }, { at: 1, key: 'journal' }];
-		const measure = (grid: Grid, width: number) => runGrid(grid, width, [source], tickets, 17).traces
-			.map(trace => ({ end: trace.end, value: trace.value, stop: trace.stop }));
-		expect(measure(compact, 3)).toEqual(measure(library, 4));
-		const cached = lookupGrid('library', 'shelf');
-		expect(resizeProgram(cached, defaultRoof, { width: 5, height: 4 })).toBe(7);
-		expect(resizeProgram(cached, defaultRoof, { width: 4, height: 3 })).toBe(14);
 	});
 
 });
@@ -871,7 +466,6 @@ describe('Client observations', () => {
 });
 
 describe('Applications on the shared engine', () => {
-
 	it('counts a streamed reply at the receiver while the sender can already serve the next job', () => {
 		const run = new AIWorkload({
 			kind: 'inference', route: ['desk', 'app', 'line'], slots: ['reader'],

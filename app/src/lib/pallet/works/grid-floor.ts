@@ -1,10 +1,9 @@
-import { opposite, exitFor, coupling, tileOwners, clockwise, returnTile, isRouter, waitingIntake, type Block, type Call, type Direction, type Grid } from '../../game/resources/module-grid';
+import { opposite, exitFor, coupling, tileOwners, clockwise, returnTile, isRouter, waitingIntake, type Block, type Direction, type Grid } from '../../game/resources/module-grid';
 import { aperture } from '../cargo';
 import { settledQueueShutter } from '../vault';
 import { WorkshopCamera, halfTile } from '$lib/render/workshop-camera';
 import { Platform } from '../../game/placeables/entities';
-import type { QueryTrip } from '../../game/resources/query-line';
-import { type ProgramTrace, type QueryOptions, claimStaging, commitLamps, coupled, departureStaging, followStaging, gridDrives, inBelt, intakeInlet, liftDepth, mergeTrays, outBelt, packRack, packTrays, refusedPackMotion, replyGate, trainMotion, type Drive, type GridMotion } from './grid-motion';
+import { type ProgramTrace, type QueryOptions, claimStaging, commitLamps, coupled, departureStaging, followStaging, gridDrives, inBelt, intakeInlet, liftDepth, mergeTrays, outBelt, packRack, packTrays, refusedPackMotion, trainMotion, type Drive, type GridMotion } from './grid-motion';
 import { elapsedFrames } from '../../ui/animation-frames';
 import { gridCargo as cargo, gridLoad, kitFrame, pipeFrame, renditionFrame } from './grid-cargo';
 import frames from './module-grid.json';
@@ -19,13 +18,10 @@ const sheet = '/machines/module-grid.webp';
 export { sheet as moduleArt };
 export const intakeShutterArt = '/machines/intake-shutters.png';
 export const packHatchArt = '/machines/pack-hatch.png';
-const gate = '/machines/reply-gate.webp';
 const atlas: Record<string, number[]> = frames;
-export async function gridArt(table = false) {
+export async function gridArt() {
 	const images: Record<string, HTMLImageElement> = {};
-	const urls = [sheet, cargo];
-	urls.push(intakeShutterArt, packHatchArt);
-	if (table) urls.push(gate);
+	const urls = [sheet, cargo, intakeShutterArt, packHatchArt];
 	await Promise.all(urls.map(async url => {
 		const image = new Image();
 		image.src = url;
@@ -307,7 +303,7 @@ export function gridCastings(grid: Grid, width: number, query?: QueryOptions) {
 
 export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnType<typeof gridLayout>,
 	grid: Grid, traces: readonly ProgramTrace[], kit = false, broker = false,
-	query?: QueryOptions, trips?: readonly QueryTrip[], paired = false, skirting = true) {
+	query?: QueryOptions, paired = false, skirting = true) {
 	const ctx = canvas.getContext('2d')!;
 	const { w, h, centers, order, width } = layout;
 	const { images } = art;
@@ -330,7 +326,6 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 	}).sort((a, b) => a.depth - b.depth);
 	const paintRegister = ({ x, y, mount, index }: typeof registers[number]) =>
 		paintIntakeShutters(ctx, art.shutters, mount, x, y, settledQueueShutter(intakeWaiting[index]));
-	const gates = trips && grid.map((b, i) => b?.kind === 'reply' ? replyGate(i, trips) : undefined);
 	const drives: Drive[] = [];
 	const loads: GridMotion[] = [];
 	const holding = new Map<number, GridMotion>();
@@ -397,10 +392,6 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 			}
 		}
 		for (const pallet of holding.values()) loads.push(pallet);
-		if (gates) for (const gate of gates) {
-			const lowered = gate?.sample(now, reduced, drives);
-			if (lowered) loads.push(lowered);
-		}
 		for (const [joint, pallet] of trailing)
 			if (followStaging(holding.get(joint)!, pallet, centers, layout.stride, loads)) loads.push(pallet);
 		if (!reduced && belt >= 0) for (const layer of belts) layer.pose = belt;
@@ -417,9 +408,6 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 			paintCasting(ctx, art, cells[index], x, y, null);
 			const lamp = lamps && lamps[index];
 			if (lamp) stamp(ctx, art, lamp.strip, lamp.signal(now), x, y);
-			const signal = gates?.[index];
-			if (signal && images[gate])
-				ctx.drawImage(images[gate], signal.pose * 104, inputs[index] * 80, 104, 80, x - 52, y - 46, 104, 80);
 			const rack = racks[index];
 			if (rack) {
 				const state = rack(now);

@@ -1,4 +1,3 @@
-import type { RoofSize } from '../game/resources/node-program';
 import { exitFor, sharedLift, returnTile, tileOwners, type Grid } from '../game/resources/module-grid';
 import { spillMotion, type ProgramTrace } from '../pallet/works/grid-motion';
 import { conveyorPhase, gridLayout, gridPainter, intakeShutterArt, moduleArt, packHatchArt, paintDeckEdge, paintDeckLoadWindow } from '../pallet/works/grid-floor';
@@ -13,12 +12,6 @@ type RoofProgram = NonNullable<Machine['program']>;
 
 export interface OpenRoof extends RoofProgram {
 	readonly host: string;
-	readonly resize?: {
-		readonly size: RoofSize;
-		readonly begin: () => void;
-		readonly preview: (size: RoofSize) => string;
-		readonly commit: (size: RoofSize) => void;
-	};
 	/** Measured ticket ID. The selected fitting is a separate grid index. */
 	readonly focus?: number;
 	readonly selected?: number;
@@ -81,8 +74,7 @@ function fittedRoof(art: RoofArt, grid: Grid, mount: MountedRoof['mount']) {
 	raster.height = layout.h;
 	const tickets: ProgramTrace[] = [];
 	const rack = grid.some(block => block?.kind === 'pack');
-	const renderer = () => gridPainter(raster, art, layout, grid, tickets, true, false,
-		undefined, undefined, false, false);
+	const renderer = () => gridPainter(raster, art, layout, grid, tickets, true, false, undefined, false, false);
 	let paint = renderer();
 	let shadowLayer: { canvas: HTMLCanvasElement; pen: CanvasRenderingContext2D; mask: HTMLCanvasElement } | undefined;
 	let idle = false;

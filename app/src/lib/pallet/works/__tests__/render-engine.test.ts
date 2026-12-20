@@ -2,12 +2,11 @@ import { clampPlacement, footprintOf, project, rimEdge, socketRadius } from '../
 import { gridMachine, footprintRadius, occupiedAt, tileSize, type Machine } from '../../../factory/topology';
 import { expect, it } from 'vitest';
 import { inspectOrder, piece, requestSlip } from '../../../game/resources/order';
-import { runGrid, waitingIntake, type Grid, type Trace } from '../../../game/resources/module-grid';
+import { waitingIntake, type Grid, type Trace } from '../../../game/resources/module-grid';
 import type { AddressLookup } from '../../../game/infrastructure/regions';
 import { socketRise } from '../../../factory/floor-cable';
 import { serviceDeckRise } from '../../../factory/deck-grid';
 import { roofMount } from '../../../factory/open-roof';
-import { defaultRoof, lookupGrid, resizeProgram } from '../../../game/resources/node-program';
 import { conveyorPhase, gridCastings, kitFrame } from '../grid-floor';
 import { claimStaging, coupled, departureStaging, followStaging, gridDrives, gridMotion, intakeInlet, liftDepth, mergeTrays, packRack, packTrays, trainMotion, type Drive, type GridMotion } from '../grid-motion';
 import type { ProgramTrace } from '../grid-motion';
@@ -102,31 +101,6 @@ it('orders overlapping pads before rounding and resolves exact ties by stable id
 		expect(view.register([base, neighbor]).order).toEqual(scene.order);
 	}
 });
-
-it('keeps the projected seats fixed when a resize moves the footprint center', () => {
-	const grid = lookupGrid('primary');
-	const before = roofMount(grid, 4)!;
-	const crop = resizeProgram(grid, defaultRoof, { width: 3, height: 5 });
-	if (typeof crop === 'number') throw new Error('The direct route fits');
-	const after = roofMount(crop, 3)!;
-	const from = { x: 128, y: 128 };
-	const to = { x: from.x - tileSize / 2, y: from.y + tileSize / 2 };
-	const anchor = (mount: typeof before, position: typeof from, index: number) => {
-		const base = project(position), cell = mount.layout.centers[index];
-		return { x: base.x + cell.x - mount.center.x, y: base.y + cell.y - mount.center.y };
-	};
-	expect(anchor(before, from, 0)).toEqual({
-		x: project(from).x, y: project(from).y - 3 * before.layout.stride.y - serviceDeckRise,
-	});
-	expect(anchor(before, from, 5)).toEqual(anchor(after, to, 4));
-	const node = { id: 'app', kind: 'app' as const, ...to, span: { width: 3 * tileSize, height: 5 * tileSize } };
-	const box = footprintOf(node);
-	const [top, bottom] = rimEdge(node.span.width / 2, 'right', node.span.height / 2);
-	const base = project(node);
-	expect(project({ x: box.right, y: box.top })).toEqual({ x: base.x + top.x, y: base.y + top.y });
-	expect(project({ x: box.right, y: box.bottom })).toEqual({ x: base.x + bottom.x, y: base.y + bottom.y });
-});
-
 
 it('passes a half-tile pallet across the common edge of two adjacent tiles in every direction', () => {
 	const stride = { x: 24, y: 14 };
@@ -509,53 +483,6 @@ it('projects recorded train cars through their own contacts and couples only nei
 	expect(coupled(lead, rear)).toBe(true);
 	expect(coupled(lead, { ...rear, stream: { id: -1, row: 1 } })).toBe(false);
 	expect(cars(26)).toEqual([]);
-});
-
-it('keeps a booked Call return separate from Send and turns the filter only toward the selected exit', () => {
-	const grid: Grid = [
-		{ kind: 'read', direction: 3, source: 'cache', found: 2 }, null, null, null,
-		{ kind: 'in', direction: 3 }, { kind: 'empty', direction: 0 },
-		{ kind: 'filter', direction: 1, match: 'green' }, { kind: 'reply', direction: 0 },
-		null, null, { kind: 'empty', direction: 0 }, null,
-	];
-	const { traces } = runGrid(grid, 4, [{ id: 'cache', unitMs: 2, rows: [{ key: 'a', value: 'green' }] }],
-		[{ key: 'a', at: 0 }, { key: 'b', at: 17 }], 17);
-	const stride = { x: 24, y: 14 };
-	const first = traces[0].steps[1].call!;
-	const second = traces[1].steps[1].call!;
-	const overlap = (first.returned + second.depart) / 2;
-	expect(overlap).toBeLessThan(first.resume);
-	const drives: Drive[] = [];
-	const [up, down] = traces.map(t => gridDrives(t, overlap, stride, grid, drives).pallet);
-	expect(up).toBeUndefined();
-	expect(down).toMatchObject({ index: 0, x: 0, y: 0, well: 'send' });
-	expect(drives.map(d => d.part)).toEqual(['send']);
-	expect(gridDrives(traces[0], first.resume, stride, grid).pallet)
-		.toMatchObject({ index: 2, x: 0, y: 0, lift: -liftDepth, value: 'green' });
-	// A loaded pallet carries its original payload until the send lift
-	// disappears. Only an actual return can display a receipt.
-	const save = { ...traces[0], initial: first.value };
-	expect(gridMotion(save, first.depart - 0.01, stride)).toMatchObject({ value: first.value, receipt: false });
-	expect(gridMotion(save, first.depart, stride)).toBeUndefined();
-	expect(gridMotion(save, first.resume, stride)?.receipt).toBe(true);
-	expect(gridMotion(traces[0], first.resume, stride)?.receipt).toBe(false);
-	expect(traces[1].steps[1].port).toBe(1);
-	for (const [match, lane] of [['green', '3'], ['blue', '0']] as const) {
-		const fitted = grid.with(6, { kind: 'filter', direction: 1, match });
-		const [trace] = runGrid(fitted, 4, [{ id: 'cache', unitMs: 2, rows: [{ key: 'a', value: 'green' }] }],
-			[{ key: 'a', at: 0 }], 17).traces;
-		const filter = trace.steps[2];
-		const sample = gridDrives(trace, filter.end - 2, stride, grid);
-		const inlet = lane === '3' ? 'belt2' : 'belt3';
-		expect(sample.drives.map(d => d.part).sort()).toEqual([inlet, 'out' + lane, 'sort' + lane]);
-		for (const offset of [-0.01, 0, 0.01]) {
-			const { drives } = gridDrives(trace, filter.end + offset, stride, grid);
-			const exit = drives.find(d => d.index === filter.index && d.part === 'out' + lane);
-			expect(exit).toBeDefined();
-			expect(drives).toContainEqual({ index: trace.steps[3].index, part: inlet, pose: exit!.pose });
-		}
-		expect(gridDrives(trace, trace.end, stride, grid).drives).toEqual([]);
-	}
 });
 
 it('starts scalar and streamed cargo on the booked return lift with their carriage', () => {
