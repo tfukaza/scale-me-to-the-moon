@@ -9,6 +9,7 @@ import type { Trace } from '../../factory/workload';
 import type { Faults } from './faults';
 import type { MediaJobs } from '../../factory/media-jobs';
 import type { ViewCounts } from '../../factory/view-counts';
+import type { LockReservations } from '../resources/locks';
 
 /** A cache's copies, keyed `dataset/key`, oldest first. */
 export type CacheItems = Map<string, { record: StoredRecord; dataset: string; expires: number }>;
@@ -48,8 +49,10 @@ export interface Floor extends RequestEquipment {
 	lost?(cache: string, writes: readonly BufferedWrite[], at: number): void;
 	/** The floor's job queues and worker slots, on a floor that runs background jobs. */
 	jobs?: MediaJobs;
-	/** View counting: event logs' pending batches and database row locks, on floors that count views. */
+	/** View counting: the batches event logs hold, on floors that count views. */
 	views?: ViewCounts;
+	/** Every database's row locks. */
+	locks: LockReservations;
 	/**
 	 * Splits a request in two: returns a second tray of it, a packet of its own for the same customer. The customer's
 	 * outcome is the first answer either brings back, or a failure once neither can.

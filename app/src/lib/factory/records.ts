@@ -48,18 +48,30 @@ export interface StorageState {
 export const newStorage = (): StorageState => ({ databases: {}, readers: {}, pending: [] });
 const initial: StoredRecord = { version: 1 };
 
-export function writerFor(node: Machine, targets: readonly Machine[]) {
-	return targets.find((n) => n.kind === 'primary' && (!node.writerId || n.id === node.writerId));
+const isShard = (n: Machine) => n.kind === 'primary' && !!n.shard;
+const isCache = (n: Machine) => n.kind === 'cache';
+/**
+ * The database `node` writes to. When `node` reaches primaries that each hold a shard, the shard that owns `key`;
+ * otherwise the primary it is configured for.
+ */
+export function writerFor(node: Machine, targets: readonly Machine[], key?: number) {
+	const shard = key === undefined ? undefined : ownerOf(targets, key, isShard);
+	return shard ?? targets.find((n) => n.kind === 'primary' && (!node.writerId || n.id === node.writerId));
 }
 function sourceFor(replica: Machine, board: Board) {
 	return replica.sourceId ?? board.nodes.find((n) => n.kind === 'primary')?.id;
 }
-export function cacheFor(targets: readonly Machine[], key: number) {
-	// Rendezvous hashing keeps the owner stable across cable reordering.
+/** The cache among `targets` that keeps `key`. */
+export const cacheFor = (targets: readonly Machine[], key: number) => ownerOf(targets, key, isCache);
+/**
+ * The machine among those of `targets` that `shares` allows which owns `key`. Rendezvous hashing: the owner does
+ * not depend on cable order, and when a machine joins or leaves only the keys it takes or held change owner.
+ */
+export function ownerOf(targets: readonly Machine[], key: number, shares: (n: Machine) => boolean) {
 	let selected: Machine | undefined;
 	let best = -1;
 	for (const target of targets) {
-		if (target.kind !== 'cache') continue;
+		if (!shares(target)) continue;
 		let hash = 2166136261 ^ Math.imul(key, 2654435761);
 		for (let i = 0; i < target.id.length; i++)
 			hash = Math.imul(hash ^ target.id.charCodeAt(i), 16777619);
@@ -80,9 +92,10 @@ export function machineDataset(node: Machine, board: Board) {
 	const source = sourceFor(node, board);
 	return board.nodes.find(candidate => candidate.id === source)?.datasetId ?? source;
 }
-export function datasetFor(source: Machine, targets: readonly Machine[], board: Board) {
+export function datasetFor(source: Machine, targets: readonly Machine[], board: Board, key?: number) {
 	const reader = targets.find((n) => n.kind === 'replica');
-	const writer = source.writerId ?? writerFor(source, targets)?.id;
+	const shard = key === undefined ? undefined : ownerOf(targets, key, isShard);
+	const writer = shard?.id ?? source.writerId ?? writerFor(source, targets)?.id;
 	return writer ? board.nodes.find(candidate => candidate.id === writer)?.datasetId ?? writer
 		: reader && machineDataset(reader, board);
 }
@@ -112,6 +125,9 @@ export class Records {
 			const source = trace.expectedDataset ?? trace.dataset;
 			trace.expectedDataset = source;
 			trace.expected = (source && trace.acknowledgedVersions?.[source]) || 1;
+			// A key's rows live on one shard. A shard that never got them answers behind whatever another one acknowledged.
+			if (trace.shard) for (const dataset in trace.acknowledgedVersions)
+				trace.expected = Math.max(trace.expected, trace.acknowledgedVersions[dataset]);
 			delete trace.acknowledgedVersions;
 			// Only a read of a database row has a version to fall behind; a file from object storage has none.
 			trace.stale = !!source && trace.ok && (trace.dataset !== source || trace.version < trace.expected);
@@ -330,11 +346,11 @@ export class Records {
 		sequence: number,
 		promise?: ReadPromise,
 	) {
-		const writer = writerFor(source, targets);
+		const writer = writerFor(source, targets, key);
 		const requireFresh = op === 'author' && board.authorPrimary;
 		if (op === 'edit' || (writer && (requireFresh || (sequence * 37) % 100 >= board.replicaShare)))
 			return writer;
-		const dataset = datasetFor(source, targets, board);
+		const dataset = datasetFor(source, targets, board, key);
 		this.eligible.length = 0;
 		for (const n of targets) {
 			if (n.kind !== 'replica' || machineDataset(n, board) !== dataset) continue;

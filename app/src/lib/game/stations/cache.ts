@@ -32,7 +32,7 @@ export class CacheStation implements Station {
 		}
 		// A read-through cache fetches its own misses; otherwise the calling app queries its store (cache-aside).
 		const source = selfFetching(k, cache) ? cache : app;
-		const dataset = datasetFor(source, stores(k, source), k.board);
+		const dataset = datasetFor(source, stores(k, source), k.board, t.key);
 		const items = k.cache(cache.id);
 		const key = (dataset ?? '') + '/' + t.key;
 		const meter = k.cacheMeter(cache.id);
@@ -140,7 +140,7 @@ export class CacheStation implements Station {
 			return k.path.reply(t, at);
 		}
 		if (cacheWrites(cache) === 'through') return routeStore(k, t, cache, at, cache.id);
-		const writer = writerFor(cache, stores(k, cache));
+		const writer = writerFor(cache, stores(k, cache), t.key);
 		const buffer = k.writeBuffer?.(cache.id);
 		if (!writer || !buffer)
 			return k.path.reject(t, at, cache.label + ' writes edits behind but has no cable to a primary database to write them to.');

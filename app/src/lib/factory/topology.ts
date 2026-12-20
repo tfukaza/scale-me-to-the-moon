@@ -14,7 +14,9 @@ export type CacheMode = 'read-through' | 'cache-aside';
  * - `behind` (write-behind, write-back): the cache accepts the edit, acknowledges it at once and writes it to
  *   the database later, coalescing repeated edits. Edits not yet written are lost if the cache goes down.
  */
-export type CacheWrites = 'around' | 'invalidate' | 'through' | 'behind';
+/** What a cache does when its caller saves a record, in the order a building's `writes` setting counts them. */
+export const cacheWritePolicies = ['around', 'invalidate', 'through', 'behind'] as const;
+export type CacheWrites = typeof cacheWritePolicies[number];
 export const defaultFlushMs = 1000;
 export function cacheWrites(machine: Machine): CacheWrites {
 	return machine.kind === 'cache' ? machine.cacheWrites ?? 'around' : 'around';
@@ -93,6 +95,10 @@ export interface Machine {
 	slots?: number;
 	/** PostgreSQL `max_connections`: open connections the database accepts before it refuses new ones. */
 	maxConnections?: number;
+	/** Columns a database keeps an index on. A read by an indexed column seeks; every index costs each write. */
+	indexes?: readonly string[];
+	/** A primary that holds one shard of its table: among the shards a caller reaches, each key has one owner. */
+	shard?: boolean;
 	/** Rented as spot capacity: cheaper, and the provider may take it back (a `reclaim` event). */
 	spot?: boolean;
 	/** A job queue's delivery rules, where they differ from the defaults in `media-jobs.ts`. */

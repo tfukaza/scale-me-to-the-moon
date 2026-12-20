@@ -35,6 +35,8 @@ export class LockTable<T> {
  * holds it for a fixed time. Only when each lock is next free is kept. This is `LockTable` for a model that settles
  * service on arrival rather than holding waiters, the way a processor's reserved lanes pair with a held queue.
  */
+/** Simulated ms one counter increment holds its row lock: the UPDATE and its commit. */
+export const rowLockMs = 15;
 export class LockReservations {
 	private readonly free = new Map<string, number>();
 

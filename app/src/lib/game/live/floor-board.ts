@@ -6,7 +6,8 @@ import type { Floor } from '../placeables/floor';
 import { Platform, type Building, type Cable, type Module } from '../placeables/entities';
 import type { Role } from '../placeables/defs';
 import { cableLive, portOf } from '../placeables/ports';
-import { identifyInstallations, tileSize, compatible, type Board, type Kind, type Machine } from '../../factory/topology';
+import { cacheWritePolicies, identifyInstallations, tileSize, compatible, type Board, type Kind, type Machine } from '../../factory/topology';
+import { defaultCachePolicy } from '../../factory/cache-policy';
 import type { Block, Direction, Grid } from '../resources/module-grid';
 
 /** The engine kind of a building that its catalog entry does not sell: what its role does on a request path. */
@@ -56,8 +57,20 @@ export function machineOf(building: Building, scaleWarmMs = defaultScaleWarmMs):
 			...(capacity ? { capacity } : {}), ...(deliveries ? { deliveries } : {}), ...(retryMs ? { retryMs } : {}),
 		};
 	}
+	if (kind === 'primary' || kind === 'replica') {
+		// A setting named `index:<column>` is an index on that column.
+		const indexes: string[] = [];
+		for (const [key, value] of building.settings) if (value && key.startsWith('index:')) indexes.push(key.slice(6));
+		if (indexes.length) machine.indexes = indexes.sort();
+		if (kind === 'primary' && building.setting('shard')) machine.shard = true;
+	}
 	const cacheMode = building.def.shop?.cacheMode;
 	if (cacheMode) machine.cacheMode = cacheMode;
+	// What a cache does when its caller saves a record: the `writes` setting counts along `cacheWritePolicies`.
+	const writes = kind === 'cache' ? cacheWritePolicies[building.setting('writes')] : undefined;
+	if (writes && writes !== 'around') machine.cacheWrites = writes;
+	const ttl = kind === 'cache' ? building.setting('ttl') : 0;
+	if (ttl) machine.cachePolicy = { ...defaultCachePolicy, ttl };
 	// A server platform always runs its modules, so one with none has no In and serves nothing.
 	if (building instanceof Platform) machine.program = { ...moduleProgram(building), traces: [] };
 	return machine;

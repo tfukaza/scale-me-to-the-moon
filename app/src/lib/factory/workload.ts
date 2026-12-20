@@ -64,6 +64,15 @@ export interface RequestClass {
 	readonly dueBy?: number;
 	/** The queue lane the job belongs to. A queue set to one lane takes only that lane's jobs; an unset queue takes all. */
 	readonly lane?: string;
+	/** The request saves its record instead of reading it: an edit, an order, a post. It goes to the database that writes. */
+	readonly write?: boolean;
+	/** For a write: how long its transaction holds the record's row lock, in ms. Writes of one key wait their turn for it. */
+	readonly lockMs?: number;
+	/**
+	 * The column the request finds its rows by, when that is not the key: orders by customer, posts by tag. A database
+	 * with no index on it reads the whole table (`keys` rows) to answer; every index a database keeps costs each write.
+	 */
+	readonly column?: string;
 }
 /** How many requests of class `c` arrive in simulated second `sec`. Fractional rates accumulate across seconds. */
 export function classArrivals(c: Pick<RequestClass, 'from' | 'until' | 'perSecond' | 'rushes'>, sec: number) {
@@ -130,6 +139,12 @@ export interface Trace {
 	key: number;
 	start: number;
 	steps: { name: string; node?: string; kind?: Kind; wait: number; rejected?: boolean; operation?: string }[];
+	/** How long a write holds its row lock, the column a read finds its rows by, and the rows of the table it is in. See `RequestClass`. */
+	lockMs?: number;
+	column?: string;
+	tableRows?: number;
+	/** The store that answered holds one shard of its table. */
+	shard?: boolean;
 	/** Rows the customer's page lists, when more than one. See `RequestClass.rows`. */
 	rows?: number;
 	/** Whether the read now on its way asks its store for every row of the page. */

@@ -10,6 +10,7 @@ import type { Application } from '../game/stations/app';
 import { RequestLinks } from './request-links';
 import { MediaJobs, type MediaJob } from './media-jobs';
 import { ViewCounts } from './view-counts';
+import { LockReservations } from '../game/resources/locks';
 import { Engine } from '../game/engine/engine';
 import { audienceRow, newService, RecentAudience, restoreService, sampleService, serviceHealth, type ServiceRecord } from './service';
 import { Records, newStorage } from './records';
@@ -257,7 +258,8 @@ export class Factory {
 			surges: this.surges.checkpoint(),
 			forks: [...this.forks],
 			jobs: this.jobs.save(),
-			views: this.views.save(clock.now),
+			views: this.views.save(),
+			locks: this.locks.save(clock.now),
 		});
 	}
 	restore(data: ReturnType<Factory['checkpoint']> & { versions?: [number,number][]; headlines?: [number,string][] }) {
@@ -332,6 +334,7 @@ export class Factory {
 		this.forks = new Map(data.forks ?? []);
 		this.jobs.restore(data.jobs);
 		this.views.restore(data.views);
+		this.locks.restore(data.locks);
 		this.history = Array.isArray(data.history) ? data.history.slice(-60) : [];
 		if (!data.successfulResponseHistory)
 			this.history = this.history.map(sample => ({ ...sample, latency: null }));
@@ -821,7 +824,9 @@ export class Factory {
 		this.engine.linkLoss.clear(named);
 	}
 	private readonly jobs = new MediaJobs(() => this.engine.allocateId(), (job, slot, at) => this.workloadPickup?.(job, slot, at));
-	/** View counters: event-log batches and database row locks, for floors that count views. */
+	/** The row locks of every database: when each row is next free. */
+	private readonly locks = new LockReservations();
+	/** View counters: the batches event logs hold, for floors that count views. */
 	private readonly views = new ViewCounts(() => this.engine.allocateId());
 	private sendReplication = (source: string, target: string, at: number) => {
 		const end = this.links.send(source, target, at, at + 5000);
@@ -868,6 +873,8 @@ export class Factory {
 			t.sizeMB = requestClass.sizeMB;
 			if (requestClass.rows) t.rows = requestClass.rows;
 			if (requestClass.sources) t.sources = requestClass.sources;
+			if (requestClass.lockMs) t.lockMs = requestClass.lockMs;
+			if (requestClass.column) { t.column = requestClass.column; t.tableRows = requestClass.keys; }
 			if (requestClass.op === 'render') {
 				t.lane = requestClass.lane;
 				t.workMs = requestClass.workMs;
@@ -1015,7 +1022,7 @@ export class Factory {
 			const draw = this.engine.stream('class:' + c.id);
 			const start = (at: number) => {
 				const key = draw() < c.hot ? 0 : 1 + Math.floor(draw() * c.keys);
-				this.engine.schedule(at, { kind: 'start', op: 'read', key, cls: ci });
+				this.engine.schedule(at, { kind: 'start', op: c.write ? 'edit' : 'read', key, cls: ci });
 			};
 			for (let i = 0; i < count; i++) start(1000 * sec + Math.floor(1000 * (i + (ci + 1) / (classes.length + 1)) / count));
 			// A rush that covers part of the second arrives inside the part it covers.
@@ -1063,6 +1070,7 @@ export class Factory {
 			claim: (trace, at) => this.claim(trace, at),
 			trayId: () => this.engine.allocateId(),
 			lostAt: (id, from, until) => this.faults.lostAt(id, from, until),
+			locks: this.locks,
 			finish: (trace, at, ok) => {
 				this.finish(trace, at, ok);
 				if (trace.committed && trace.ok) this.engine.schedule(at + 4, { kind: 'start', op: 'author', key: trace.key,

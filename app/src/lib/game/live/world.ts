@@ -144,7 +144,7 @@ export class LiveWorld {
 	get traffic() { return this.factory.traffic; }
 	get won() { return this.streak.wonAt !== null; }
 	/** The engine, for floor readings such as queues and cache fill. Read only. */
-	get engine(): Pick<Factory, 'queue' | 'condition' | 'cacheReading' | 'connectionReading' | 'flow' | 'replyFlow'> { return this.factory; }
+	get engine(): Pick<Factory, 'queue' | 'condition' | 'cacheReading' | 'connectionReading' | 'flow' | 'replyFlow' | 'traces' | 'utilization'> { return this.factory; }
 
 	/** Runs the service until `until` ms. Returns how far it got: always `until`, since a live service has no end. */
 	advanceTo(until: number) {

@@ -893,6 +893,94 @@ describe('live service', () => {
 		resumed.advanceTo(4000);
 		expect(outcome(resumed.world)).toEqual(outcome(scaled.world));
 	});
+	it('saves records: a cache told of each write stays fresh, one row lock is taken in turn, an index trades write work for a seek, and shards split the keys', () => {
+		const wire = (pairs: string[][]) => pairs.map(([from, to], i) => ({ id: 'c' + i, type: 'cable' as const, from, to }));
+		const { board: _board, ...rest } = setup();
+		const quiet = { ...rest, timeline: { events: [] }, goals: [{ meter: 'uptime' as const, atLeast: 95 }] };
+		const page = { sizeMB: 0.1, hot: 0, keys: 20, promiseMs: 400 };
+		const floor = (db: Record<string, number>, extra: FloorRecord['buildings'] = [], cables: string[][] = []): FloorRecord => ({
+			buildings: [
+				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+				{ id: 'app', type: 'nodejs', at: { u: 6, v: 0 }, settings: { level: 4 }, modules: servingLayout('app', 4, 4) },
+				{ id: 'db', type: 'postgresql', at: { u: 14, v: 0 }, settings: db },
+				...extra,
+			],
+			cables: wire([['modem', 'app'], ['app', 'db'], ...cables]),
+		});
+		const run = (live: LiveFloor, until: number) => { live.advanceTo(until); return live.world.meters; };
+		const resumes = (config: LiveFloorSetup, at: number, until: number, whole: LiveFloor) => {
+			const again = LiveFloor.restore(config, JSON.parse(JSON.stringify(LiveFloor.replay(config, [], at).checkpoint())));
+			again.advanceTo(until);
+			expect(outcome(again.world)).toEqual(outcome(whole.world));
+		};
+
+		// Readers and writers of the same keys, with a cache beside the database. Left alone, the cache serves what
+		// was saved before the write; told to drop the key on each write, it does not.
+		const mixed: LiveFloorSetup['classes'] = [
+			{ id: 'read', label: 'Reads', op: 'page', perSecond: 40, ...page, keys: 4 },
+			{ id: 'save', label: 'Saves', op: 'page', perSecond: 4, write: true, ...page, keys: 4 },
+		];
+		const cached = (writes: number): LiveFloorSetup => ({ ...quiet, classes: mixed,
+			start: floor({ level: 4 }, [{ id: 'redis', type: 'redis', at: { u: 14, v: 6 }, settings: { writes } }], [['app', 'redis']]) });
+		const around = LiveFloor.open(cached(0)), told = LiveFloor.open(cached(1));
+		expect(run(around, 4000).value('stale')).toBeGreaterThan(0);
+		expect(run(told, 4000).value('stale')).toBeLessThan(around.world.meters.value('stale')!);
+		expect(told.world.board.nodes.find(n => n.id === 'redis')!.cacheWrites).toBe('invalidate');
+		resumes(cached(1), 1777.5, 4000, told);
+
+		// Every save of one record holds its row for 40 ms: twenty a second can take turns, forty cannot.
+		const order = (perSecond: number): LiveFloorSetup => ({ ...quiet, start: floor({ level: 4 }),
+			classes: [{ id: 'save', label: 'Saves', op: 'page', perSecond, write: true, lockMs: 40, ...page, hot: 1, promiseMs: 1000 }] });
+		const turns = LiveFloor.open(order(20)), jam = LiveFloor.open(order(40));
+		expect(run(turns, 5000).value('uptime')).toBeGreaterThan(95);
+		expect(run(jam, 5000).value('uptime')).toBeLessThan(80);
+		expect(jam.world.engine.traces.some(t => /row lock on key 0/.test(t.failure ?? ''))).toBe(true);
+		resumes(order(40), 2345.5, 5000, jam);
+
+		// A read by a column with no index reads the table; the index makes it a seek and costs every write.
+		const lookups = (index: number, saves = 0): LiveFloorSetup => ({ ...quiet, start: floor({ level: 1, 'index:customer': index }),
+			classes: [{ id: 'orders', label: 'Orders by customer', op: 'page', perSecond: 30, column: 'customer', ...page, keys: 400 },
+				...(saves ? [{ id: 'save', label: 'Saves', op: 'page' as const, perSecond: saves, write: true, ...page, keys: 400 }] : [])] });
+		const scan = LiveFloor.open(lookups(0)), seek = LiveFloor.open(lookups(1));
+		expect(run(scan, 4000).value('uptime')).toBeLessThan(60);
+		expect(run(seek, 4000).value('uptime')).toBeGreaterThan(95);
+		expect(scan.world.engine.traces.some(t => /Scan of 400 rows: no index on customer/.test(t.failure ?? ''))).toBe(true);
+		// Each index a database keeps is more work on every write: saves one bare database carries overload one with three.
+		const saving = (settings: Record<string, number>): LiveFloorSetup => ({ ...quiet, start: floor(settings),
+			classes: [{ id: 'save', label: 'Saves', op: 'page', perSecond: 20, write: true, ...page, keys: 400 }] });
+		const bare = LiveFloor.open(saving({ level: 1 }));
+		const indexed = LiveFloor.open(saving({ level: 1, 'index:customer': 1, 'index:day': 1, 'index:status': 1 }));
+		expect(run(bare, 4000).value('uptime')).toBeGreaterThan(95);
+		expect(run(indexed, 4000).value('uptime')).toBeLessThan(80);
+
+		// Two shards each own about half the keys, and a key's saves and reads meet on the shard that owns it.
+		const shards = (count: number): LiveFloorSetup => ({ ...quiet, classes: [
+			{ id: 'read', label: 'Reads', op: 'page', perSecond: 60, ...page, keys: 200 },
+			{ id: 'save', label: 'Saves', op: 'page', perSecond: 20, write: true, ...page, keys: 200 }],
+			start: floor({ level: 1, shard: 1 }, count > 1 ? [{ id: 'db-2', type: 'postgresql', at: { u: 14, v: 8 }, settings: { level: 1, shard: 1 } }] : [],
+				count > 1 ? [['app', 'db-2']] : []) });
+		const split = LiveFloor.open(shards(2));
+		run(split, 4000);
+		const served = (id: string) => split.world.traffic.stays.filter(stay => stay.node === id).length;
+		expect(served('db') / (served('db') + served('db-2'))).toBeGreaterThan(0.3);
+		expect(served('db') / (served('db') + served('db-2'))).toBeLessThan(0.7);
+		expect(split.world.meters.value('stale')).toBe(0);
+		resumes(shards(2), 1500.5, 4000, split);
+		// A database made a shard while the service runs takes keys whose rows it never got: their readers see old records.
+		const grown = LiveFloor.open({ ...shards(2), start: floor({ level: 4, shard: 1 },
+			[{ id: 'db-2', type: 'postgresql', at: { u: 14, v: 8 }, settings: { level: 4 } }], [['app', 'db-2']]) });
+		run(grown, 2000);
+		expect(grown.world.traffic.stays.some(stay => stay.node === 'db-2')).toBe(false);
+		expect(grown.world.meters.value('stale')).toBe(0);
+		expect(grown.set('db-2', 'shard', 1)).toBeUndefined();
+		const stale = (live: LiveFloor, until: number) => {
+			let most = 0;
+			for (let t = live.now + 100; t <= until; t += 100) { live.advanceTo(t); most = Math.max(most, live.world.meters.value('stale') ?? 0); }
+			return most;
+		};
+		const most = stale(grown, 4000);
+		expect(most).toBeGreaterThan(0);
+	});
 	it('lets modules express a cache-aside read: each Call asks only the machine it is cabled to and leaves by found or miss', () => {
 		const at = (type: string, col: number, row: number, direction: 'up' | 'right' | 'down' | 'left') =>
 			({ id: 'app/' + col + ',' + row, type, cell: { col, row }, direction });

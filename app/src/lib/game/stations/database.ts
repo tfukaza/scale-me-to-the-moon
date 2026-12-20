@@ -1,17 +1,35 @@
 import { appPoolSize, appPoolWaitMs, connectionEfficiency, coresPerLevel, defaultMaxConnections, defaultPooler } from '../../factory/connection-pool';
 import { reserveService, setLanes } from '../../factory/machine-service';
 import { machineDataset, type StoredRecord } from '../../factory/records';
-import { rowLockMs } from '../../factory/view-counts';
 import type { Hop } from '../../factory/request-path';
 import { isPooler, type Machine } from '../../factory/topology';
 import type { Trace } from '../../factory/workload';
 import type { Capacity, Kernel } from '../engine/kernel';
 import type { Admission, Message, Station } from '../engine/station';
-import { rowReadBaseMs, rowScanMs } from '../resources/rows';
+import { rowLockMs } from '../resources/locks';
+import { indexWriteMs, rowReadBaseMs, rowScanMs, rowWriteMs } from '../resources/rows';
 import { queueFull, serviceRate } from './processor';
 
 /** A list read's work beside a keyed read's: the same seek, then one scan step for each row. */
 const listWork = (rows: number) => (rowReadBaseMs + rowScanMs * rows) / (rowReadBaseMs + rowScanMs);
+
+/** Whether `db` has to read the whole table for `t`: it finds its rows by a column `db` keeps no index on. */
+const scans = (t: Trace, db: Machine) => t.kind !== 'edit' && !!t.column && !db.indexes?.includes(t.column);
+
+const scanNote = (t: Trace) => 'Scan of ' + (t.tableRows ?? 1) + ' rows: no index on ' + t.column;
+
+/**
+ * The work a query is for `db`, in keyed reads' worth. A write also updates every index the database keeps. A read
+ * by a column with no index scans the whole table; a list read seeks once and then scans the rows it lists.
+ */
+function queryWork(t: Trace, db: Machine) {
+	if (t.kind === 'edit') return db.indexes?.length ? (t.work ?? 1) * (1 + db.indexes.length * indexWriteMs / rowWriteMs) : t.work;
+	if (scans(t, db)) return (t.work ?? 1) * listWork(t.tableRows ?? 1);
+	return t.list ? (t.work ?? 1) * listWork(t.rows ?? 1) : t.work;
+}
+
+/** How long `t` holds the lock of the row it changes, in ms. Undefined when it takes none. */
+const lockHold = (t: Trace) => t.op === 'view' ? rowLockMs : t.kind === 'edit' ? t.lockMs : undefined;
 
 /** The pool a caller keeps to each database: a pooler's server pool, or one pool per application process. */
 function callerPool(caller: Machine) {
@@ -50,18 +68,21 @@ export class DatabaseStation implements Station {
 		c.window(db.id).ask(Math.floor(at / 1000));
 		const efficiency = pool ? connectionEfficiency(c.activeConnections(db.id, start), db.level) : 1;
 		const slot = reserveService(state, start, serviceRate(db, c) * efficiency, c.patience(t, at),
-			c.faults.incident, db.id, t.list ? (t.work ?? 1) * listWork(t.rows ?? 1) : t.work);
+			c.faults.incident, db.id, queryWork(t, db));
 		if (typeof slot === 'string') {
 			if (grant) pool!.commit(grant, start);
-			return queueFull(db, at, c);
+			const full = queueFull(db, at, c);
+			// The reason names the scan, so the customer's failure says what filled the queue.
+			return scans(t, db) ? { ...full, failure: full.failure + ' ' + scanNote(t) + '.' } : full;
 		}
 		c.window(db.id).serve(Math.floor(slot.start / 1000), slot.end - slot.start, efficiency);
-		// A view increment then waits for its video's row lock, still holding its connection, and commits.
-		const end = t.op === 'view' && k.views ? k.views.lockRow(db.id, t.key, slot.end, c.patience(t, at)) : slot.end;
+		// A write then waits for its row's lock, still holding its connection, keeps the lock for its transaction and commits.
+		const hold = lockHold(t);
+		const end = hold ? k.locks.reserve(db.id + ':' + t.key, slot.end, hold, c.patience(t, at)) : slot.end;
 		if (grant) pool!.commit(grant, end ?? c.patience(t, at));
 		if (end === undefined)
-			return { failure: db.label + ' timed out waiting for the row lock on video ' + t.key + '.', wait: c.patience(t, at) - at };
-		const granted = end === slot.end ? slot : { ...slot, end, waiting: slot.waiting + end - slot.end - rowLockMs };
+			return { failure: db.label + ' timed out waiting for the row lock on ' + (t.op === 'view' ? 'video ' : 'key ') + t.key + '.', wait: c.patience(t, at) - at };
+		const granted = end === slot.end ? slot : { ...slot, end, waiting: slot.waiting + end - slot.end - hold! };
 		return grant && grant.start > at ? { ...granted, waitsAt: via!.id } : granted;
 	}
 
@@ -71,6 +92,7 @@ export class DatabaseStation implements Station {
 		if (t.op === 'view' || t.op === 'count') return k.path.reply(t, at);
 		k.advanceRecords(at);
 		t.dataset = machineDataset(db, k.board);
+		if (scans(t, db)) t.steps.at(-1)!.operation = scanNote(t);
 		let record: StoredRecord | undefined;
 		if (t.kind === 'edit') {
 			if (db.kind !== 'primary') return k.path.reject(t, at, 'Former writer fenced before commit.');

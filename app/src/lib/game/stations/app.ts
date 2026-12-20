@@ -123,8 +123,8 @@ export class AppStation implements Station {
 			return k.path.hop(t, app, cache, at, { role: 'lookup', app: app.id, set: true, reason: 'Set cached key ' + t.key });
 		if (t.kind === 'read' && !t.expectedDataset && (t.sources ?? 1) < 2) {
 			const cacheTargets = cache ? stores(k, cache) : undefined;
-			const appDataset = datasetFor(app, stores(k, app), k.board);
-			const cacheDataset = cache && selfFetching(k, cache) ? datasetFor(cache, cacheTargets ?? [], k.board) : undefined;
+			const appDataset = datasetFor(app, stores(k, app), k.board, t.key);
+			const cacheDataset = cache && selfFetching(k, cache) ? datasetFor(cache, cacheTargets ?? [], k.board, t.key) : undefined;
 			t.expectedDataset = k.sharedPublication ? appDataset ?? cacheDataset : cacheDataset ?? appDataset;
 		}
 		if (cache && t.kind === 'edit') {

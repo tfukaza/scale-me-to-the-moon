@@ -59,6 +59,7 @@ export function routeStore(k: Kernel, t: Trace, source: Machine, at: number, cac
 				: 'No source for key ' + t.key + ' from ' + source.label + '.';
 		return k.path.reject(t, at, reason);
 	}
+	t.shard = (db.kind === 'replica' && db.sourceId ? k.graph.machine(db.sourceId)?.shard : db.shard) || undefined;
 	const reason = t.kind === 'edit' ? 'Commit edit to writer' : db.kind === 'replica' ? 'Read selected replica' : 'Read configured writer';
 	// A store reached only through a pooler is queried on one of the pooler's connections.
 	const pooler = direct.includes(db) ? undefined : direct.find(target => isPooler(target) && targets(k, target).includes(db));
