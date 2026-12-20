@@ -6,7 +6,7 @@ Follow [the shared-engine rule in AGENTS.md](AGENTS.md#every-puzzle-uses-the-sam
 
 ## Release project structure
 
-The active SvelteKit game lives in `app/`. Every level, drill, sandbox and the tutorial runs on one engine in `src/lib/game/`: `engine/` holds the clock, the event queue, ids and seeded draws, `stations/` says what each kind of machine does with a packet, `resources/` holds the shared queues, worker slots, stores, locks and logs, `traffic.ts` is the packet record the floor plays back, and `placeables/` holds every ploppable thing (see below). Models and their profile data live in `src/lib/factory/`, `src/lib/campaign/` and `src/lib/redundancy/`. One loop, `startPaceLoop` in `src/lib/ui/pace-loop.ts`, plays every floor; a page hands it a model and never runs a timer of its own. `WorkshopCamera` in `src/lib/render/` projects world positions onto the 2D orthographic floor. The visible game is the main menu, `/campaign` and `/gallery/crafting`; the campaign floor is `src/lib/pallet/works/PalletWorks.svelte`. Workshop applications receive their operational profile through `bindBoard`, which removes curriculum metadata before measurement. See [the simulation architecture](docs/game/simulation-engine.md) for the current component inventory.
+The active SvelteKit game lives in `app/`. Every level, drill, sandbox and the tutorial runs on one engine in `src/lib/game/`: `engine/` holds the clock, the event queue, ids and seeded draws, `stations/` says what each kind of machine does with a packet, `resources/` holds the shared queues, worker slots, stores, locks and logs, `traffic.ts` is the packet record the floor plays back, and `placeables/` holds every ploppable thing (see below). Models and their profile data live in `src/lib/factory/`, `src/lib/campaign/` and `src/lib/redundancy/`. One loop, `startPaceLoop` in `src/lib/ui/pace-loop.ts`, plays every floor; a page hands it a model and never runs a timer of its own. `WorkshopCamera` in `src/lib/render/` projects world positions onto the 2D orthographic floor. The visible game is the main menu, `/campaign` and `/gallery/crafting`. The campaign floor is `src/lib/pallet/live/LiveWorks.svelte`: every level runs as a live service on `LiveFloor` (`src/lib/game/live/`) from the moment it opens, and is won by keeping its promises for an unbroken stretch (see [Live service](docs/game/simulation-engine.md#live-service)). See [the simulation architecture](docs/game/simulation-engine.md) for the current component inventory.
 
 The Classic simulator is a source archive outside the app. Keep its runtime, UI and tests out of active imports and release builds. Historical class names in the examples below refer to that archived implementation.
 
@@ -16,10 +16,10 @@ Buildings, roof modules and cables are placeables (`app/src/lib/game/placeables/
 
 1. **Facts about a type** (name, roles, footprint, ports, art family, badge, shop price and tier, roof grid, module service time): edit its entry in `catalog.ts`. Nothing else stores these. Campaign equipment, product names, roof timings and pad footprints read them from there.
 2. **A new type**: add a catalog entry. Campaign pads name it with `type` (`{ kind: 'cache', name: 'Redis', type: 'redis' }`); generic pads leave `type` out and `padType` in `pallet/works/pad-type.ts` gives them the standard building for their job.
-3. **Placing, moving, removing, mounting or cabling**: go through `Floor` in `floor.ts`. It checks footprints and port protocols; don't edit entity lists by hand. On the campaign floor, `campaignWorld` in `pallet/works/campaign-world.ts` turns a card's pads into `Building` entities (ids like `redis`, `nodejs-2`), its wires into `Cable`s and its roof program into `Module`s on the Node.js `Platform`; `sitePlan` registers them with the camera. Roof cells take their position from `Platform.cellPosition`.
+3. **Placing, moving, removing, mounting or cabling**: go through `Floor` in `floor.ts`. It checks footprints and port protocols; don't edit entity lists by hand. On the live campaign floor, go through `LiveFloor` (`game/live/live-floor.ts`), which checks the change on its `Floor` and then applies it to the running service. `floor-board.ts` decides what each building, roof and cable runs as. Roof cells take their position from `Platform.cellPosition`.
 4. **A building's controls**: a campaign socket (`Socket` in `pallet/works/types.ts`) is one control on one pad. What it controls is at most one kind from `ControlKinds` (a router arc, a roof cell, a Pod gauge, …); a socket with none is a plain choice of parts, a dial when `dial` is set, a cable when it has a `jack`. To add a kind, add it to `ControlKinds` and `kindSet` and handle it where it is read.
 5. **Engine kinds**: the installation builder's sixteen machine kinds (price, capacity, which kinds a cable may feed) are in `game/placeables/engine-kinds.ts`. A catalog building that can be bought there names one in `shop.kind`; `factory/topology.ts` keeps `machines`, `Kind` and `compatible` as views.
-6. **How it looks**: the catalog's `art` key picks the artwork family. On the campaign floor, `padLooks` in `pallet/works/look.ts` decides each building's look once; the painter (`printFloor` in `pallet/works/floor.ts`) switches on that family and the hit layer in `PalletWorks.svelte` takes its shape from `hitShape`. For new art, add a family in `look.ts`, a `case` in `printFloor` and, if it needs a shaped pointer area, a `hitShape` entry.
+6. **How it looks**: on the live campaign floor, `spriteOf` in `pallet/live/live-paint.ts` draws a building with the factory machine sprite of its catalog `badge` or `art` (when one is registered in `factory/machine-sprites.ts`), or else of its engine kind. New art means a new sprite sheet registered there.
 7. **How it behaves**: machine behavior belongs in the shared engine (`game/stations/`, `game/resources/`), never in a scenario or the renderer.
 
 ## Architecture principles
@@ -132,7 +132,7 @@ if (!this.writtenKeysSet.has(key)) {
 3. **Queue modification during iteration.** Never push/splice the queue array while iterating over it. Process finished items into a separate list, then remove after iteration.
 4. **Multiple edges from the same node.** `.find()` returns the first match. If a node has multiple outgoing edges (e.g., internet → CDN and internet → firewall), `.find(e => e.from === nodeId)` always returns the first one. Be explicit about which edge you want.
 5. **sourceEdgeId confusion.** `meta.sourceEdgeId` is set when a packet enters a node's processing queue. It's the edge the packet arrived on. For passthrough nodes, the response should NOT go back on this edge — it should go to a *different* incoming edge. For database/cache/queue nodes, the response SHOULD go back on this edge.
-6. **Large `{#snippet}` blocks in a big component.** Svelte checks each style rule against every place a snippet might render, and it counts every child component with a non-literal prop as such a place. `PalletWorks.svelte` took 53 s to compile this way. Put a large markup block in a child component instead. `npm run check` fails when any component takes more than 5 s to compile (`app/scripts/compile-budget.mjs`).
+6. **Large `{#snippet}` blocks in a big component.** Svelte checks each style rule against every place a snippet might render, and it counts every child component with a non-literal prop as such a place. The old campaign floor once took 53 s to compile this way. Put a large markup block in a child component instead. `npm run check` fails when any component takes more than 5 s to compile (`app/scripts/compile-budget.mjs`).
 
 ### Game time
 - The engine runs in **realistic simulated milliseconds**: a 4 ms hop is 4 ms in the model, in its metrics and on screen.
@@ -160,6 +160,15 @@ Add a case only for a distinct framework invariant. Keep class-by-class cases, s
 ### Scenarios
 
 Use declarative profiles and keep story, rank, progress and goal identity out of execution and scoring. See [the authoring rules](AGENTS.md#every-puzzle-uses-the-same-rules).
+
+### Add a level
+
+A campaign level is a `LiveLevel` in `src/lib/campaign/live/` and nothing else:
+
+1. Give it a starting `FloorRecord` (buildings with catalog types and deck positions, cables between them), the `palette` of types the player may add, its request classes, a `timeline` of loop and random events, and optional `economy` and `meters` settings.
+2. Promise shared meters only (`goals`, each `atLeast` or `atMost`, `once` for a milestone) and set `holdMs`, the unbroken stretch that wins it.
+3. Add it to a chapter and the chapter to `course.ts`.
+4. Play it: the starting floor should fail, and at least one honest design should hold on several seeds. If the level needs behavior the engine lacks, add it once to the shared engine (a station, a resource, an event kind or a meter) and never to the level.
 
 ## Design system
 

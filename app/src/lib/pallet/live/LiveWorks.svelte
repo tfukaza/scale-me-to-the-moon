@@ -14,7 +14,8 @@
 	import { LiveFloor, type FloorCommand } from '$lib/game/live/live-floor';
 	import type { LiveSnapshot } from '$lib/game/live/world';
 	import { engineKindOf } from '$lib/game/live/floor-board';
-	import { buildingDef, type BuildingType } from '$lib/game/placeables/catalog';
+	import { buildingDef, portsMatch, type BuildingType } from '$lib/game/placeables/catalog';
+	import { playCue, playPull } from '$lib/audio/cues';
 	import type { PlaneRecord } from '$lib/game/placeables/defs';
 	import { machines } from '$lib/factory/topology';
 	import { liveCourse } from '$lib/campaign/live/course';
@@ -28,6 +29,7 @@
 	let save: CampaignSave = loadCampaign();
 	let current = $state.raw(fromUrl ?? liveCourse.find(entry => !save.completed.includes(entry.key)) ?? liveCourse[0]);
 	let seed = 1;
+	let introOpen = $state(false);
 	let live = $state.raw(open(untrack(() => current), false));
 	let snapshot = $state.raw<LiveSnapshot>(untrack(() => live).world.snapshot());
 	let paused = $state(false);
@@ -41,6 +43,7 @@
 	let version = $state(0);
 	let pickerOpen = $state(false), levelsOpen = $state(false), logOpen = $state(false), objectivesOpen = $state(true);
 	let wonOpen = $state(false);
+	let lead = $state<{ from: string; at: { x: number; y: number }; to?: string }>();
 	let undo: FloorCommand[][] = [];
 
 	let canvas = $state<HTMLCanvasElement>();
@@ -62,6 +65,7 @@
 			}
 		}
 		seed = fresh ? seed + 1 : 1;
+		introOpen = !fresh;
 		return LiveFloor.open(setupOf(entry.level, seed));
 	}
 
@@ -147,7 +151,8 @@
 		// Leave room to build beside a small floor: fit at least this much deck.
 		const grow = (lo: number, hi: number, min: number) => Math.max(0, min - (hi - lo)) / 2;
 		const gw = grow(left, right, 440), gh = grow(top, bottom, 280);
-		left -= gw; right += gw; top -= gh; bottom += gh;
+		// Floors grow away from the dock, to the right and down.
+		left -= gw * 0.4; right += gw * 1.6; top -= gh * 0.6; bottom += gh * 1.4;
 		const panel = size.w > 900 && objectivesOpen ? 360 : 0;
 		const room = { w: size.w - panel - 32, h: size.h - 120 };
 		if (!keepZoom) zoom = Math.max(1, Math.min(3, Math.floor(Math.min(room.w / (right - left), room.h / (bottom - top)))));
@@ -167,7 +172,7 @@
 		const now = loop.clock.playhead;
 		paintLive(c, {
 			floor: live.floor, board: live.world.board, traffic: live.world.traffic, now,
-			down: live.world.downAt(now, down), realMs, selected, hover, pending, ghost,
+			down: live.world.downAt(now, down), realMs, selected, hover, pending, ghost, lead,
 		}, sheets);
 	}
 
@@ -258,21 +263,38 @@
 		version++;
 	}
 
-	let drag: { x: number; y: number; pan: { x: number; y: number }; moved: boolean } | undefined;
+	/** A press either pans the floor (on empty deck) or pulls a cable out of the building under it. */
+	let drag: { x: number; y: number; pan: { x: number; y: number }; moved: boolean; from?: string } | undefined;
+	const fits = (a: string, b: string) => {
+		const x = live.floor.get(a), y = live.floor.get(b);
+		return !!x && !!y && a !== b && (portsMatch(x.def, y.def) || portsMatch(y.def, x.def));
+	};
 	function onpointerdown(e: PointerEvent) {
+		if (e.button !== 0) return;
 		canvas!.setPointerCapture(e.pointerId);
-		drag = { x: e.clientX, y: e.clientY, pan: { ...pan }, moved: false };
+		const pulls = tool.kind === 'select' || tool.kind === 'cable';
+		const from = pulls ? buildingAt(live.floor, pointer(e).deck)?.id : undefined;
+		drag = { x: e.clientX, y: e.clientY, pan: { ...pan }, moved: false, from };
 	}
 	function onpointermove(e: PointerEvent) {
+		const { view, deck } = pointer(e);
 		if (drag) {
 			const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
 			if (drag.moved || Math.hypot(dx, dy) > 4) {
+				if (!drag.moved && drag.from) playCue('grab');
 				drag.moved = true;
-				pan = { x: drag.pan.x + dx, y: drag.pan.y + dy };
+				if (!drag.from) {
+					pan = { x: drag.pan.x + dx, y: drag.pan.y + dy };
+					return;
+				}
+				const from = drag.from;
+				const to = buildingAt(live.floor, deck, 1, b => fits(from, b.id))?.id;
+				if (to && to !== lead?.to) playCue('snap');
+				else if (!to) playPull(Math.hypot(dx, dy));
+				lead = { from, at: view, to };
 				return;
 			}
 		}
-		const { deck } = pointer(e);
 		hover = buildingAt(live.floor, deck)?.id;
 		if (tool.kind === 'build') {
 			const at = snap(deck), def = buildingDef(tool.type);
@@ -280,8 +302,16 @@
 		} else ghost = undefined;
 	}
 	function onpointerup(e: PointerEvent) {
-		const moved = drag?.moved;
+		const pulled = lead, moved = drag?.moved;
 		drag = undefined;
+		lead = undefined;
+		if (pulled) {
+			if (pulled.to) {
+				connect(pulled.from, pulled.to);
+				playCue('connect');
+			} else playCue('drop');
+			return;
+		}
 		if (moved) return;
 		const { view, deck } = pointer(e);
 		const hit = buildingAt(live.floor, deck);
@@ -342,7 +372,7 @@
 
 	const next = $derived(liveCourse[liveCourse.indexOf(current) + 1]);
 	const toolHint = $derived(tool.kind === 'build' ? 'Click the floor to place ' + buildingDef(tool.type).name + '. Esc to stop.'
-		: tool.kind === 'cable' ? (pending ? 'Now click the building to cable it to.' : 'Click the first building, then the second.')
+		: tool.kind === 'cable' ? (pending ? 'Now click the building to cable it to.' : 'Click the first building, then the second, or pull from one to the other.')
 		: tool.kind === 'remove' ? 'Click a building or a cable to remove it.' : '');
 </script>
 
@@ -390,8 +420,8 @@
 
 	<Toolbar label="Build">
 		{#snippet overlay()}{#if toolHint}<p class="hint">{toolHint}</p>{/if}{/snippet}
-		<ToolButton label="Build" help="Build (B)" icon="Building" pressed={tool.kind === 'build'} onclick={() => (pickerOpen = true)} />
-		<ToolButton label="Cable" help="Cable (C)" icon="Cable" pressed={tool.kind === 'cable'} onclick={() => choose(tool.kind === 'cable' ? { kind: 'select' } : { kind: 'cable' })} />
+		<ToolButton label="Buildings" help="Buildings (B)" icon="Building" pressed={tool.kind === 'build'} onclick={() => (pickerOpen = true)} />
+		<ToolButton label="Fiber" help="Fiber (C): click two buildings, or pull from one to another" icon="Cable" pressed={tool.kind === 'cable'} onclick={() => choose(tool.kind === 'cable' ? { kind: 'select' } : { kind: 'cable' })} />
 		<ToolButton label="Remove" help="Remove (X)" icon="X" pressed={tool.kind === 'remove'} onclick={() => choose(tool.kind === 'remove' ? { kind: 'select' } : { kind: 'remove' })} />
 		<ToolButton label="Undo" help="Undo (Z)" icon="Undo" onclick={takeBack} />
 		<ToolButton label="Restart level" icon="RotateCcw" onclick={() => switchTo(current, true)} />
@@ -403,7 +433,7 @@
 
 	<TimeControls {paused} {speed} now={snapshot.now} ontoggle={() => (paused = !paused)} onspeed={s => { speed = s; paused = false; }} />
 
-	<PickerWindow open={pickerOpen} title="Build" icon="Building" {items} dismiss={() => (pickerOpen = false)}
+	<PickerWindow open={pickerOpen} title="Buildings" icon="Building" {items} dismiss={() => (pickerOpen = false)}
 		onpick={item => { choose({ kind: 'build', type: item.type }); pickerOpen = false; }}>
 		{#snippet thumb(item)}<img src={spriteOf(item.type, 1).url} alt="" />{/snippet}
 	</PickerWindow>
@@ -433,6 +463,13 @@
 				</li>
 			{/each}
 		</ol>
+	</GameWindow>
+
+	<GameWindow open={introOpen} title={current.level.title} icon="BookOpen" dismiss={() => (introOpen = false)}>
+		<p class="chapter">{current.chapter.title} · {current.chapter.rank}</p>
+		<p>{current.level.brief}</p>
+		<p class="promise">Keep {current.level.goals.map(g => g.meter === 'uptime' ? 'uptime ' + (g.atLeast ?? 0) + '%' : g.meter === 'p95' ? 'p95 under ' + g.atMost + ' ms' : g.meter === 'profitRate' ? 'profit at or above $0/s' : g.meter).join(', ')} for {(current.level.holdMs / 1000).toFixed(1)} s in a row. The service is already running: pause with Space while you build.</p>
+		{#snippet footer()}<button type="button" class="default" onclick={() => (introOpen = false)}>Start</button>{/snippet}
 	</GameWindow>
 
 	<GameWindow open={wonOpen} title="Promise kept" icon="Check" tone="success" dismiss={() => (wonOpen = false)}>
@@ -466,6 +503,8 @@
 	.entries li { padding: 2px 0; border-bottom: 1px solid #ddd; }
 	.entries .won { color: #2e9e5b; font-weight: bold; }
 	.entries time { color: #666; }
+	.chapter { margin: 0 0 6px; font: 12px 'Space Mono', monospace; opacity: 0.7; }
+	.promise { font-weight: bold; }
 	.levels { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 	.levels button { display: flex; gap: 8px; width: 100%; padding: 6px 8px; text-align: left; }
 	.levels button[aria-current='true'] { font-weight: bold; }

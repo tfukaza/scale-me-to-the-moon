@@ -31,6 +31,8 @@ export interface LiveView {
 	/** The first end of a cable being laid. */
 	readonly pending?: string;
 	readonly ghost?: { readonly type: string; readonly at: PlaneRecord; readonly ok: boolean };
+	/** A cable being pulled out of a building: to a view point while it dangles, or onto the building it snapped to. */
+	readonly lead?: { readonly from: string; readonly at: Point; readonly to?: string };
 }
 
 const ink = '#1b2332', reply = '#2f6fdf', lost = '#d64545', ok = '#2e9e5b', warn = '#e08a1e';
@@ -150,6 +152,21 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 		c.fillRect(Math.round(x) - 3, Math.round(y) - 3, 6, 6);
 	}
 
+	if (view.lead) {
+		const from = byId.get(view.lead.from), to = view.lead.to ? byId.get(view.lead.to) : undefined;
+		if (from) {
+			const a = groundOf(from.at), b = to ? groundOf(to.at) : view.lead.at;
+			c.beginPath();
+			c.moveTo(a.x, a.y);
+			c.lineTo(b.x, b.y);
+			c.strokeStyle = to ? ok : reply;
+			c.lineWidth = 3;
+			c.stroke();
+			c.fillStyle = to ? ok : reply;
+			c.fillRect(Math.round(b.x) - 4, Math.round(b.y) - 4, 8, 8);
+		}
+	}
+
 	if (view.ghost) {
 		const { type, at, ok: fits } = view.ghost;
 		const def = buildingDef(type);
@@ -183,12 +200,13 @@ function label(c: CanvasRenderingContext2D, b: Building, down: boolean) {
 	c.fillText(text, x + 4, y + 10);
 }
 
-/** The building whose plate contains a deck point, front-most first. */
-export function buildingAt(floor: Floor, at: PlaneRecord) {
+/** The building whose plate, grown by `margin` tiles, contains a deck point, front-most first. */
+export function buildingAt(floor: Floor, at: PlaneRecord, margin = 0, accepts: (b: Building) => boolean = () => true) {
 	let hit: Building | undefined;
 	for (const b of floor.buildings()) {
 		const { tiles, depth } = b.footprint();
-		if (Math.abs(b.at.u - at.u) <= tiles / 2 && Math.abs(b.at.v - at.v) <= depth / 2)
+		if (!accepts(b)) continue;
+		if (Math.abs(b.at.u - at.u) <= tiles / 2 + margin && Math.abs(b.at.v - at.v) <= depth / 2 + margin)
 			if (!hit || b.at.u + b.at.v > hit.at.u + hit.at.v) hit = b;
 	}
 	return hit;

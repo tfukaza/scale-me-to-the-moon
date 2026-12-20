@@ -37,8 +37,8 @@ export const newGrad: LiveChapter = {
 		{
 			id: 'doors-open', title: 'Doors open',
 			brief: 'Crews are already calling the dock. Build a server platform and a PostgreSQL database, then cable the dock to the platform and the platform to the database. Keep 95% of orders answered within 200 ms.',
-			hints: ['Pick Server platform in Build and click the floor.', 'Do the same for PostgreSQL.',
-				'Use Cable: click the dock, then the platform. Then the platform, then the database.'],
+			hints: ['Open Buildings, pick Server platform and click the floor. Space pauses while you build.', 'Do the same for PostgreSQL.',
+				'Pull a fiber from the dock to the platform, then from the platform to the database.'],
 			start: { buildings: [modem], cables: [] },
 			palette: ['nodejs', 'postgresql'],
 			workload: [orders(20)],
@@ -49,8 +49,8 @@ export const newGrad: LiveChapter = {
 		{
 			id: 'rolling-restart', title: 'Rolling restart',
 			brief: 'Every two seconds a deploy restarts the server platform for 0.3 s, and every order sent to it fails. Put an NGINX load balancer in front of two platforms so one keeps answering while the other restarts.',
-			hints: ['Place NGINX and a second server platform.', 'Cable the dock to NGINX, and NGINX to both platforms.',
-				'Cable the new platform to PostgreSQL. Remove the cable from the dock to the old platform.'],
+			hints: ['Place NGINX and a second server platform.', 'Run fibers from the dock to NGINX, and from NGINX to both platforms.',
+				'Run a fiber from the new platform to PostgreSQL. Remove the fiber from the dock to the old platform.'],
 			start: single,
 			palette: ['nodejs', 'postgresql', 'nginx'],
 			workload: [orders(20)],
