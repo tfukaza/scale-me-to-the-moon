@@ -10,8 +10,9 @@ import { Engine } from '../engine/engine';
 import { LiveWorld, type JournalEntry, type LiveSetup } from '../live/world';
 import { Schedule } from '../live/timeline';
 import { Streak } from '../live/streak';
+import { LiveFloor, type FloorJournalEntry, type LiveFloorSetup } from '../live/live-floor';
 import { starter } from '../../factory/topology';
-import { Floor, Platform, buildings } from '../placeables';
+import { Floor, Platform, buildings, type FloorRecord } from '../placeables';
 import { PacketLine, stockRoute } from '../resources/packet-line';
 import { BatchJournal } from '../resources/batch-journal';
 import { ClassStats } from '../../factory/class-stats';
@@ -2736,5 +2737,65 @@ describe('live service', () => {
 		sample(80);
 		expect(streak.reachedGoal(1)).toBe(true);
 		expect(streak.wonAt).toBe(70);
+	});
+
+	it('runs a floor of placeables live, with every change checked by the floor', () => {
+		const start: FloorRecord = {
+			buildings: [
+				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+				{ id: 'nginx', type: 'nginx', at: { u: 5, v: 0 } },
+				{ id: 'nodejs', type: 'nodejs', at: { u: 10, v: -3 } },
+				{ id: 'nodejs-2', type: 'nodejs', at: { u: 10, v: 3 } },
+				{ id: 'postgresql', type: 'postgresql', at: { u: 16, v: 0 } },
+			],
+			cables: [
+				{ id: 'c1', type: 'cable', from: 'modem', to: 'nginx' },
+				{ id: 'c2', type: 'cable', from: 'nginx', to: 'nodejs' },
+				{ id: 'c3', type: 'cable', from: 'nginx', to: 'nodejs-2' },
+				{ id: 'c4', type: 'cable', from: 'nodejs', to: 'postgresql' },
+				{ id: 'c5', type: 'cable', from: 'nodejs-2', to: 'postgresql' },
+			],
+		};
+		const { board: _board, ...rest } = setup();
+		const floorSetup: LiveFloorSetup = { ...rest, start, timeline: { events: [{ at: 900, event: { kind: 'outage', target: 'nodejs', forMs: 300 } }] } };
+		const journal: FloorJournalEntry[] = [
+			{ at: 400, command: { kind: 'place', id: 'nodejs-3', type: 'nodejs', at: { u: 10, v: 9 } } },
+			{ at: 400, command: { kind: 'mount', id: 'nodejs-3/0,1', host: 'nodejs-3', type: 'in', cell: { col: 0, row: 1 }, direction: 'right' } },
+			{ at: 650.5, command: { kind: 'connect', id: 'c6', from: 'nginx', to: 'nodejs-3' } },
+			{ at: 650.5, command: { kind: 'connect', id: 'c7', from: 'nodejs-3', to: 'postgresql' } },
+			{ at: 1500, command: { kind: 'disconnect', id: 'c2' } },
+		];
+		const fine = LiveFloor.open(floorSetup);
+		let next = 0;
+		for (let t = 0.5; t <= 2500; t += 0.5) {
+			while (next < journal.length && journal[next].at <= t) {
+				fine.advanceTo(journal[next].at);
+				expect(fine.run(journal[next].command)).toBeUndefined();
+				next++;
+			}
+			fine.advanceTo(t);
+		}
+		const coarse = LiveFloor.replay(floorSetup, journal, 2500);
+		const result = (l: LiveFloor) => ({ floor: l.floor.toRecord(), world: outcome(l.world) });
+		expect(result(coarse)).toEqual(result(fine));
+		// The floor decided the service: its buildings are the machines, its cables the routes, its roof the program.
+		const third = coarse.world.board.nodes.find(n => n.id === 'nodejs-3');
+		expect(third?.kind).toBe('app');
+		expect(third?.program?.grid.filter(Boolean)).toEqual([{ kind: 'in', direction: 0 }]);
+		expect(coarse.world.board.links.map(([a, b]) => a + '>' + b)).toEqual(
+			['modem>nginx', 'nginx>nodejs-2', 'nodejs>postgresql', 'nodejs-2>postgresql', 'nginx>nodejs-3', 'nodejs-3>postgresql']);
+		expect(coarse.world.meters.value('uptime')).toBeGreaterThan(90);
+		// The floor refuses what it would refuse anywhere: a taken spot, ports that do not match.
+		expect(coarse.place('postgresql', { u: 16, v: 0 })).toBe('That spot is taken');
+		expect(coarse.connect('postgresql', 'modem')).toBe('Those ports do not fit');
+		// A saved attempt resumes exactly.
+		const half = LiveFloor.replay(floorSetup, journal.slice(0, 2), 600.25);
+		const resumed = LiveFloor.restore(floorSetup, JSON.parse(JSON.stringify(half.checkpoint())));
+		for (const { at, command } of journal.slice(2)) {
+			resumed.advanceTo(at);
+			expect(resumed.run(command)).toBeUndefined();
+		}
+		resumed.advanceTo(2500);
+		expect(result(resumed)).toEqual(result(coarse));
 	});
 });

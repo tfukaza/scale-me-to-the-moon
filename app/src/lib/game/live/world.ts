@@ -1,6 +1,7 @@
 import { Factory } from '../../factory/engine';
 import { newService } from '../../factory/service';
-import { copyBoard, compatible, hourly, link, machines, place, uninstall, type Board, type Kind, type Offer } from '../../factory/topology';
+import { copyBoard, hourly, link, machines, place, uninstall, type Board, type Kind, type Machine, type Offer } from '../../factory/topology';
+import { requestDirection } from './floor-board';
 import type { RequestClass } from '../../factory/workload';
 import type { SiteOutage } from '../engine/faults';
 import { Meters, meterIds, type Economy, type MeterId, type MeterProfile, type MeterSave } from './meters';
@@ -37,8 +38,13 @@ export interface LiveSetup {
 /** A change the player makes while the service runs. It takes effect at the moment it is made. */
 export type LiveEdit =
 	| { readonly kind: 'place'; readonly type: Kind; readonly x: number; readonly y: number }
+	/** Installs a machine exactly as given, such as one built from a floor's building under the building's id. */
+	| { readonly kind: 'install'; readonly machine: Machine }
+	/** Replaces a machine's fields (its program, its level) and keeps its cables. */
+	| { readonly kind: 'update'; readonly machine: Machine }
 	| { readonly kind: 'remove'; readonly id: string }
-	| { readonly kind: 'connect'; readonly from: string; readonly to: string }
+	/** Lays a cable. It carries requests whichever way the two machines exchange them; `id` names the connection. */
+	| { readonly kind: 'connect'; readonly from: string; readonly to: string; readonly id?: string }
 	| { readonly kind: 'disconnect'; readonly from: string; readonly to: string };
 
 export interface JournalEntry { readonly at: number; readonly edit: LiveEdit }
@@ -200,19 +206,38 @@ export class LiveWorld {
 	}
 	private apply(edit: LiveEdit): string | undefined {
 		const b = this.board;
-		if (edit.kind === 'place') {
-			const cost = this.price(edit.type);
+		if (edit.kind === 'place' || edit.kind === 'install') {
+			const cost = this.price(edit.kind === 'place' ? edit.type : edit.machine.kind);
 			if (cost > 0 && this.meters.balance < cost) return 'Not enough money';
-			if (!place(b, edit.type, edit.x, edit.y)) return 'Cannot place that here';
+			if (edit.kind === 'place') {
+				if (!place(b, edit.type, edit.x, edit.y)) return 'Cannot place that here';
+			} else {
+				if (edit.machine.kind === 'client' || b.nodes.some(n => n.id === edit.machine.id)) return 'Cannot place that here';
+				b.nodes.push(structuredClone(edit.machine));
+			}
 			this.meters.balance -= cost;
+			return;
+		}
+		if (edit.kind === 'update') {
+			const i = b.nodes.findIndex(n => n.id === edit.machine.id);
+			if (i < 0 || b.nodes[i].kind !== edit.machine.kind) return 'No such machine';
+			// Cabling decides where a machine writes and replicates from; an update keeps that.
+			const old = b.nodes[i], next = structuredClone(edit.machine);
+			for (const key of ['sourceId', 'writerId', 'replicationCable'] as const)
+				if (old[key] !== undefined && next[key] === undefined) Object.assign(next, { [key]: old[key] });
+			b.nodes[i] = next;
 			return;
 		}
 		if (edit.kind === 'remove') return uninstall(b, edit.id) ? undefined : 'Cannot remove that';
 		const from = b.nodes.find(n => n.id === edit.from), to = b.nodes.find(n => n.id === edit.to);
 		if (!from || !to) return 'No such machine';
 		if (edit.kind === 'connect') {
-			if (!compatible(from.kind, to.kind) && !compatible(to.kind, from.kind)) return 'Those ports do not fit';
-			return link(b, from, to) ? undefined : 'Already connected';
+			const direction = requestDirection(from, to);
+			if (!direction) return 'Those ports do not fit';
+			const [source, target] = direction[0] === from.id ? [from, to] : [to, from];
+			if (!link(b, source, target)) return 'Already connected';
+			if (edit.id) b.links[b.links.length - 1][2] = edit.id;
+			return;
 		}
 		const before = b.links.length;
 		b.links = b.links.filter(([x, y]) => !((x === edit.from && y === edit.to) || (x === edit.to && y === edit.from)));
