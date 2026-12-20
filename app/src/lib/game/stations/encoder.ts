@@ -9,8 +9,11 @@ import { targets } from './routing';
 
 /** Starts every queued job a free slot can take, and wakes each slot's worker when its job is due. */
 export function startJobs(k: Kernel, at: number) {
-	k.jobs?.dispatch(at, (job, slot) => {
-		const duration = jobMs(job);
+	k.jobs?.dispatch(at, worker => k.online(worker, at), (job, slot) => {
+		// A worker that loses power before the job is done drops it then.
+		const whole = jobMs(job), lost = k.lostAt(slot.node, at, at + whole);
+		const duration = lost === undefined ? whole : lost - at;
+		if (lost !== undefined) slot.cut = true;
 		const worker = k.graph.machine(slot.node);
 		const waiter = job.waiter;
 		if (waiter) {
@@ -50,6 +53,11 @@ export class EncoderStation implements Station {
 		k.path.reject(t, at, node.label + ' takes jobs only from a queue.');
 	}
 
+	/** A worker back from an outage looks at its queues again. */
+	wake(_node: Machine, at: number, k: Kernel) {
+		startJobs(k, at);
+	}
+
 	due(node: Machine, at: number, k: Kernel) {
 		k.jobs?.finish(at, (job: MediaJob) => {
 			if (job.waiter) return k.path.reply(job.waiter, at);
@@ -62,6 +70,10 @@ export class EncoderStation implements Station {
 				return k.finish(trace, at, false);
 			}
 			k.path.hop(trace, worker, store, at, { role: 'store', via: worker.id, reason: 'Store transcoded video ' + job.key });
+		}, (job, outcome) => {
+			// The sender of a job the queue gave up on hears so; a job that will be handed out again keeps it waiting.
+			if (outcome !== 'retry' && job.waiter) k.path.reject(job.waiter, at, 'The queue gave up on the job after ' + job.attempts + ' deliveries.');
+			if (outcome === 'retry') k.schedule(job.eligible, { kind: 'due', node: node.id });
 		});
 		startJobs(k, at);
 	}

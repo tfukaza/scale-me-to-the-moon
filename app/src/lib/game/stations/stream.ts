@@ -52,7 +52,7 @@ export class OlapStation implements Station {
 
 	serve(t: Trace, node: Machine, at: number, _hop: Hop, k: Kernel) {
 		if (t.op !== 'count') return k.path.reject(t, at, node.label + ' only takes batches of events.');
-		k.views?.counted(t, at);
+		k.views?.counted(t);
 		k.path.reply(t, at);
 	}
 }

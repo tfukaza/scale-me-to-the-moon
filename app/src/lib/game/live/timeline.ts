@@ -10,7 +10,11 @@ export type LiveEvent =
 	/** Building `target` loses power: it holds nothing and takes nothing until it returns. A zone's id as `target` takes down every machine standing in the zone. */
 	| { readonly kind: 'outage'; readonly target: string; readonly forMs: number; readonly label?: string }
 	/** `share` of class `cls`'s requests ask for the same key. */
-	| { readonly kind: 'hotKey'; readonly cls: string; readonly share: number; readonly forMs: number; readonly label?: string };
+	| { readonly kind: 'hotKey'; readonly cls: string; readonly share: number; readonly forMs: number; readonly label?: string }
+	/** The cable between buildings `from` and `to` loses `share` of what crosses it, either way. */
+	| { readonly kind: 'loss'; readonly from: string; readonly to: string; readonly share: number; readonly forMs: number; readonly label?: string }
+	/** The provider takes back every building rented as spot capacity: each is without power until it returns. */
+	| { readonly kind: 'reclaim'; readonly forMs: number; readonly label?: string };
 
 /** A site on the deck, in tiles: every machine whose center stands inside it shares its power. */
 export interface Zone {
@@ -151,5 +155,7 @@ export function describe(event: LiveEvent) {
 	if (event.label) return event.label;
 	if (event.kind === 'burst') return (event.cls ?? 'Traffic') + ' ×' + event.factor;
 	if (event.kind === 'outage') return event.target + ' lost power';
+	if (event.kind === 'loss') return 'Packets lost between ' + event.from + ' and ' + event.to;
+	if (event.kind === 'reclaim') return 'Spot capacity reclaimed';
 	return event.cls + ': everyone wants one key';
 }

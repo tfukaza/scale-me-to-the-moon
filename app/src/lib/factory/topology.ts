@@ -93,6 +93,10 @@ export interface Machine {
 	slots?: number;
 	/** PostgreSQL `max_connections`: open connections the database accepts before it refuses new ones. */
 	maxConnections?: number;
+	/** Rented as spot capacity: cheaper, and the provider may take it back (a `reclaim` event). */
+	spot?: boolean;
+	/** A job queue's delivery rules, where they differ from the defaults in `media-jobs.ts`. */
+	queue?: { readonly capacity?: number; readonly deliveries?: number; readonly retryMs?: number };
 }
 // The first two fields preserve the endpoint-pair format of earlier blueprints.
 export interface RimPort {
@@ -336,8 +340,10 @@ export function starter(ingress: 'disconnected' | 'connected' = 'disconnected'):
 }
 
 export const copyBoard = (b: Board): Board => JSON.parse(JSON.stringify(b));
+/** What spot capacity costs beside the same machine rented outright. */
+export const spotPrice = 0.4;
 export const hourly = (b: Board) =>
-	b.nodes.reduce((sum, n) => sum + machines[n.kind].price * n.level, 0);
+	b.nodes.reduce((sum, n) => sum + machines[n.kind].price * n.level * (n.spot ? spotPrice : 1), 0);
 export const compatible = feeds;
 
 // The fiber is the public traffic source regardless of which handle starts the drag.

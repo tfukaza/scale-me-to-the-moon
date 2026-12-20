@@ -1,6 +1,6 @@
 import { Factory } from '../../factory/engine';
 import { newService } from '../../factory/service';
-import { copyBoard, hourly, link, machines, place, uninstall, type Board, type Kind, type Machine, type Offer, tileSize } from '../../factory/topology';
+import { copyBoard, hourly, link, machines, place, spotPrice, uninstall, type Board, type Kind, type Machine, type Offer, tileSize } from '../../factory/topology';
 import { requestDirection } from './floor-board';
 import type { RequestClass } from '../../factory/workload';
 import type { SiteOutage } from '../engine/faults';
@@ -61,6 +61,7 @@ export interface LiveSave {
 	readonly streak: StreakSave;
 	readonly log: LogEntry[];
 	readonly scalers?: Record<string, ScalerState>;
+	readonly deadLetters?: number;
 }
 
 /** What the scaler remembers about one machine: how busy it has been, and when the tier it asked for comes online. */
@@ -111,6 +112,8 @@ export class LiveWorld {
 	private readonly overlap: Occurrence[] = [];
 	private readonly started: Occurrence[] = [];
 	private scalers: Record<string, ScalerState> = {};
+	/** Dead letters already reported to the meters. */
+	private deadLetters = 0;
 	private forceKey = '';
 
 	constructor(readonly setup: LiveSetup, board: Board = copyBoard(setup.board)) {
@@ -133,6 +136,7 @@ export class LiveWorld {
 			get outages() { return live.outagesNow; },
 		});
 		this.factory.workloadReplyObserved = trace => this.meters.observe(trace);
+		this.factory.setLinkLoss(this.lossesNow);
 	}
 
 	get now() { return this.now_; }
@@ -160,7 +164,8 @@ export class LiveWorld {
 	lease() {
 		let extra = 0;
 		for (const n of this.board.nodes)
-			if (n.autoscale && n.level > n.autoscale.min) extra += (onDemandPremium - 1) * machines[n.kind].price * (n.level - n.autoscale.min);
+			if (n.autoscale && n.level > n.autoscale.min)
+				extra += (onDemandPremium - 1) * machines[n.kind].price * (n.level - n.autoscale.min) * (n.spot ? spotPrice : 1);
 		return hourly(this.board) + extra;
 	}
 
@@ -189,7 +194,9 @@ export class LiveWorld {
 
 	private closeSample(at: number) {
 		this.scale(at);
-		this.meters.close(this.lease(), this.factory.queuedJobs());
+		const dead = this.factory.deadLetters;
+		this.meters.close(this.lease(), { backlog: this.factory.queuedJobs(), lag: this.factory.lag(), dead: dead - this.deadLetters });
+		this.deadLetters = dead;
 		const wasWon = this.won;
 		this.streak.sample(at, this.sampleMs, id => this.meters.value(id));
 		if (!wasWon && this.won) this.note({ at, text: 'Every promise held for the whole stretch.', kind: 'won' });
@@ -207,19 +214,27 @@ export class LiveWorld {
 	private force(at: number) {
 		const overlap = this.schedule.overlapping(at, at + outageLookaheadMs, this.overlap);
 		let key = '';
-		for (const o of overlap) key += o.start + ':' + o.end + ';';
+		// A loss is put in force the moment it starts; everything else is read by its own times.
+		for (const o of overlap) key += o.start + ':' + o.end + (o.event.kind === 'loss' && o.start <= at ? '!' : '') + ';';
 		if (key === this.forceKey) return;
 		const rewire = this.forceKey !== '' || at > 0;
 		this.forceKey = key;
 		const outages: SiteOutage[] = [];
 		const seen = new Set<Occurrence>();
+		const losses: { from: string; to: string; share: number }[] = [];
 		for (const o of overlap) {
-			if (o.event.kind !== 'outage') continue;
+			const e = o.event;
+			if (e.kind === 'loss' && o.start <= at && o.end > at) losses.push(e);
+			if (e.kind !== 'outage' && e.kind !== 'reclaim') continue;
 			let outage = this.outageOf.get(o);
-			if (!outage) this.outageOf.set(o, outage = { site: o.event.target, machines: this.outOfPower(o.event.target), start: o.start, end: o.end });
+			if (!outage) this.outageOf.set(o, outage = e.kind === 'outage'
+				? { site: e.target, machines: this.outOfPower(e.target), start: o.start, end: o.end }
+				: { site: 'spot', machines: this.spotMachines(), start: o.start, end: o.end });
 			outages.push(outage);
 			seen.add(o);
 		}
+		this.factory?.setLinkLoss(losses);
+		this.lossesNow = losses;
 		for (const o of this.outageOf.keys()) if (!seen.has(o)) this.outageOf.delete(o);
 		this.outagesNow = outages;
 		this.classesNow = this.setup.classes.map(c => {
@@ -235,6 +250,12 @@ export class LiveWorld {
 		if (rewire) this.factory?.rewire();
 	}
 
+	private lossesNow: readonly { from: string; to: string; share: number }[] = [];
+	/** Every machine rented as spot capacity, which a reclaim takes back together. */
+	private spotMachines(into = new Set<string>()) {
+		for (const n of this.board.nodes) if (n.spot) into.add(n.id);
+		return into;
+	}
 	/** What an outage of `target` switches off: the building, or every machine standing in the zone of that id. */
 	private outOfPower(target: string, into = new Set<string>()) {
 		const zone = this.setup.zones?.find(z => z.id === target);
@@ -247,11 +268,13 @@ export class LiveWorld {
 	downAt(at: number, into = new Set<string>()) {
 		into.clear();
 		for (const o of this.schedule.overlapping(at, at + 1e-6, this.downScratch)) {
-			if (o.event.kind !== 'outage') continue;
+			const e = o.event;
+			if (e.kind !== 'outage' && e.kind !== 'reclaim') continue;
 			const outage = this.outageOf.get(o);
 			if (outage) for (const id of outage.machines) into.add(id);
-			else this.outOfPower(o.event.target, into);
-			into.add(o.event.target);
+			else if (e.kind === 'outage') this.outOfPower(e.target, into);
+			else this.spotMachines(into);
+			if (e.kind === 'outage') into.add(e.target);
 		}
 		return into;
 	}
@@ -330,6 +353,7 @@ export class LiveWorld {
 		return structuredClone({
 			now: this.now_, nextSample: this.nextSample, board: this.board, journal: this.journal,
 			factory: this.factory.checkpoint(), meters: this.meters.save(), streak: this.streak.save(), log: this.log, scalers: this.scalers,
+			deadLetters: this.deadLetters,
 		});
 	}
 
@@ -345,6 +369,7 @@ export class LiveWorld {
 		for (const entry of save.journal) world.journal.push(entry);
 		for (const entry of save.log) world.log.push(entry);
 		world.scalers = structuredClone(save.scalers ?? {});
+		world.deadLetters = save.deadLetters ?? 0;
 		return world;
 	}
 

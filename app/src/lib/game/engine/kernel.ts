@@ -65,6 +65,8 @@ export interface Floor extends RequestEquipment {
 	claim(trace: Trace, at: number): boolean;
 	/** An id for a new tray in the floor's record. */
 	trayId(): number;
+	/** When machine `id` loses power between `from` and `until`, and with it the work it holds. Undefined when it keeps it. */
+	lostAt(id: string, from: number, until: number): number | undefined;
 }
 
 /** A floor that serves a publication: its records, write receipts, caches and write buffers. */

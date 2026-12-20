@@ -67,7 +67,7 @@ export class DatabaseStation implements Station {
 
 	serve(t: Trace, db: Machine, at: number, hop: Hop, k: Kernel) {
 		// A view increment or a batch of them commits a counter, not a record the workload reads back.
-		if (t.op === 'count') k.views?.counted(t, at);
+		if (t.op === 'count') k.views?.counted(t);
 		if (t.op === 'view' || t.op === 'count') return k.path.reply(t, at);
 		k.advanceRecords(at);
 		t.dataset = machineDataset(db, k.board);

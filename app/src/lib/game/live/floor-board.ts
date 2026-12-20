@@ -49,6 +49,13 @@ export function machineOf(building: Building, scaleWarmMs = defaultScaleWarmMs):
 	};
 	const max = building.setting('autoscale', 0);
 	if (max > machine.level) machine.autoscale = { min: machine.level, max, warmMs: scaleWarmMs };
+	if (building.setting('spot')) machine.spot = true;
+	if (kind === 'broker') {
+		const capacity = building.setting('capacity'), deliveries = building.setting('deliveries'), retryMs = building.setting('retryMs');
+		if (capacity || deliveries || retryMs) machine.queue = {
+			...(capacity ? { capacity } : {}), ...(deliveries ? { deliveries } : {}), ...(retryMs ? { retryMs } : {}),
+		};
+	}
 	const cacheMode = building.def.shop?.cacheMode;
 	if (cacheMode) machine.cacheMode = cacheMode;
 	// A server platform always runs its modules, so one with none has no In and serves nothing.

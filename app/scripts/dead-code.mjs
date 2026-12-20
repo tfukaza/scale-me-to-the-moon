@@ -35,7 +35,6 @@ const pending = [
 	'src/lib/game/engine/wakes.ts',
 	'src/lib/game/model-run.ts',
 	'src/lib/game/packet-mark.ts',
-	'src/lib/game/resources/batch-journal.ts',
 	'src/lib/game/resources/collection-assembly.ts',
 	'src/lib/game/resources/copies.ts',
 	'src/lib/game/resources/lanes.ts',

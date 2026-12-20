@@ -15,6 +15,8 @@ export interface WorkerSlot<J, Q extends WorkSource<J>> {
 	owner?: Q;
 	started: number;
 	due: number;
+	/** The work under way ends at `due` unfinished: its machine loses power then. */
+	cut?: boolean;
 }
 
 /**

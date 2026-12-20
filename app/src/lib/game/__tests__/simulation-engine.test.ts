@@ -814,6 +814,85 @@ describe('live service', () => {
 		expect(outcome(went.world)).toEqual(outcome(direct.world));
 		expect(direct.world.meters.value('p95') ?? Infinity).toBeGreaterThan(whole.world.meters.value('p95') ?? Infinity);
 	});
+	it('loses packets on a cable, takes back spot capacity, redelivers or gives up on a job, and scales workers on their load', () => {
+		const wire = (pairs: string[][]) => pairs.map(([from, to], i) => ({ id: 'c' + i, type: 'cable' as const, from, to }));
+		const { board: _board, ...rest } = setup();
+		const web = (settings: Record<string, number> = { level: 4 }): FloorRecord => ({
+			buildings: [
+				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+				{ id: 'app', type: 'nodejs', at: { u: 6, v: 0 }, settings, modules: servingLayout('app', 4, 4) },
+				{ id: 'db', type: 'postgresql', at: { u: 12, v: 0 }, settings: { level: 4 } },
+			],
+			cables: wire([['modem', 'app'], ['app', 'db']]),
+		});
+		const watch = (live: LiveFloor, until: number, meter: 'uptime' | 'deadLetters' | 'lag') => {
+			let low = Infinity, high = -Infinity;
+			for (let t = live.now + 50; t <= until; t += 50) {
+				live.advanceTo(t);
+				const value = live.world.meters.value(meter);
+				if (value !== null) { low = Math.min(low, value); high = Math.max(high, value); }
+			}
+			return { low, high };
+		};
+
+		// A cable that loses half of what crosses it fails about half the requests, shows them lost on that cable, and heals.
+		const lossy: LiveFloorSetup = { ...rest, start: web(), timeline: { events: [{ at: 1000, event: { kind: 'loss', from: 'modem', to: 'app', share: 0.5, forMs: 1000 } }] } };
+		const line = LiveFloor.open(lossy);
+		line.advanceTo(900);
+		expect(line.world.meters.value('uptime')).toBeGreaterThan(95);
+		const during = watch(line, 2000, 'uptime');
+		expect(during.low).toBeLessThan(80);
+		expect(line.world.traffic.legs.some(l => l.lost && l.cable === 'modem>app')).toBe(true);
+		line.advanceTo(6000);
+		expect(line.world.meters.value('uptime')).toBeGreaterThan(95);
+		const saved = LiveFloor.restore(lossy, JSON.parse(JSON.stringify(LiveFloor.replay(lossy, [], 1500.5).checkpoint())));
+		saved.advanceTo(6000);
+		expect(outcome(saved.world)).toEqual(outcome(line.world));
+
+		// Spot capacity rents for less, and a reclaim takes all of it at once.
+		const spot: LiveFloorSetup = { ...rest, start: web({ level: 4, spot: 1 }), timeline: { events: [{ at: 1000, event: { kind: 'reclaim', forMs: 400 } }] } };
+		const cheap = LiveFloor.open(spot), owned = LiveFloor.open({ ...spot, start: web() });
+		expect(cheap.world.lease()).toBeLessThan(owned.world.lease());
+		cheap.advanceTo(1200);
+		expect([...cheap.world.downAt(1200)]).toEqual(['app']);
+		expect(watch(cheap, 1500, 'uptime').low).toBeLessThan(50);
+		owned.advanceTo(1500);
+		expect(owned.world.meters.value('uptime')).toBeGreaterThan(95);
+
+		// A worker that loses power never confirms its jobs. The queue hands each out again, or with one delivery gives up.
+		const media = (queue: Record<string, number>, worker: Record<string, number>): FloorRecord => ({
+			buildings: [
+				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+				{ id: 'app', type: 'nodejs', at: { u: 6, v: 0 }, settings: { level: 4 }, modules: servingLayout('app', 4, 4) },
+				{ id: 's3', type: 's3', at: { u: 20, v: -6 } },
+				{ id: 'queue', type: 'rabbitmq', at: { u: 12, v: 0 }, settings: queue },
+				{ id: 'worker', type: 'ffmpeg', at: { u: 18, v: 0 }, settings: worker },
+			],
+			cables: wire([['modem', 'app'], ['app', 's3'], ['app', 'queue'], ['queue', 'worker'], ['worker', 's3']]),
+		});
+		const uploads = (perSecond: number): LiveFloorSetup['classes'] =>
+			[{ id: 'upload', label: 'Uploads', op: 'upload', perSecond, sizeMB: 120, hot: 0, keys: 100, promiseMs: 1000 }];
+		const cut = { events: [{ at: 1000, event: { kind: 'outage' as const, target: 'worker', forMs: 300 } }] };
+		const once = LiveFloor.open({ ...rest, classes: uploads(2), timeline: cut, start: media({ deliveries: 1 }, { level: 2 }) });
+		expect(watch(once, 3000, 'deadLetters').high).toBeGreaterThan(0);
+		const again = LiveFloor.open({ ...rest, classes: uploads(2), timeline: cut, start: media({ retryMs: 50 }, { level: 2 }) });
+		expect(watch(again, 3000, 'deadLetters').high).toBe(0);
+		expect(again.world.meters.value('backlog')).toBe(0);
+
+		// A worker with too few slots lets work age. Scaled on its load it adds tiers, and work under way keeps its slot.
+		const slow: LiveFloorSetup = { ...rest, classes: uploads(8), timeline: { events: [] }, start: media({ deliveries: 1 }, { level: 1 }) };
+		const behind = LiveFloor.open(slow);
+		behind.advanceTo(4000);
+		expect(behind.world.meters.value('lag')).toBeGreaterThan(1000);
+		const scaling: LiveFloorSetup = { ...slow, start: media({ deliveries: 1 }, { level: 1, autoscale: 4 }) };
+		const scaled = LiveFloor.open(scaling);
+		expect(watch(scaled, 4000, 'deadLetters').high).toBe(0);
+		expect(scaled.world.board.nodes.find(n => n.id === 'worker')!.level).toBe(4);
+		expect(scaled.world.meters.value('lag')).toBeLessThan(behind.world.meters.value('lag')!);
+		const resumed = LiveFloor.restore(scaling, JSON.parse(JSON.stringify(LiveFloor.replay(scaling, [], 1777.5).checkpoint())));
+		resumed.advanceTo(4000);
+		expect(outcome(resumed.world)).toEqual(outcome(scaled.world));
+	});
 	it('lets modules express a cache-aside read: each Call asks only the machine it is cabled to and leaves by found or miss', () => {
 		const at = (type: string, col: number, row: number, direction: 'up' | 'right' | 'down' | 'left') =>
 			({ id: 'app/' + col + ',' + row, type, cell: { col, row }, direction });

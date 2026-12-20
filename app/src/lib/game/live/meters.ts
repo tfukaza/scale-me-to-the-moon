@@ -14,6 +14,8 @@ export const meterInfo = {
 	stale: { label: 'Stale replies', unit: '' },
 	costRate: { label: 'Lease', unit: '$/hr' },
 	backlog: { label: 'Jobs waiting', unit: '' },
+	lag: { label: 'Oldest waiting work', unit: 'ms' },
+	deadLetters: { label: 'Dead letters', unit: '' },
 } as const;
 export type MeterId = keyof typeof meterInfo;
 export const meterIds = Object.keys(meterInfo) as MeterId[];
@@ -48,11 +50,13 @@ interface Bucket {
 	stale: number;
 	revenue: number;
 	rent: number;
+	/** Jobs a queue set aside for good. */
+	dead: number;
 	latencies: number[];
 }
-const bucket = (): Bucket => ({ resolved: 0, onTime: 0, failed: 0, stale: 0, revenue: 0, rent: 0, latencies: [] });
+const bucket = (): Bucket => ({ resolved: 0, onTime: 0, failed: 0, stale: 0, revenue: 0, rent: 0, dead: 0, latencies: [] });
 function clear(b: Bucket) {
-	b.resolved = b.onTime = b.failed = b.stale = b.revenue = b.rent = 0;
+	b.resolved = b.onTime = b.failed = b.stale = b.revenue = b.rent = b.dead = 0;
 	b.latencies.length = 0;
 }
 
@@ -121,9 +125,14 @@ export class Meters {
 		outcome[1]++;
 	}
 
-	/** Closes the sample under way. `leasePerHour` is what the floor costs now; `backlog` the jobs waiting in its queues. */
-	close(leasePerHour: number, backlog = 0) {
+	/**
+	 * Closes the sample under way. `leasePerHour` is what the floor costs now. `work` is what waits behind the
+	 * replies: the jobs in its queues, how long the oldest job or uncounted view has waited, and the jobs its queues
+	 * gave up on during the sample.
+	 */
+	close(leasePerHour: number, work: { readonly backlog: number; readonly lag: number; readonly dead: number } = { backlog: 0, lag: 0, dead: 0 }) {
 		const b = this.buckets[this.next];
+		b.dead = work.dead;
 		if (this.economy) b.rent = leasePerHour * this.economy.rentScale * this.sampleMs / 1000;
 		this.balance += b.revenue - b.rent;
 		for (let i = 0; i < this.moods.length; i++) {
@@ -134,18 +143,19 @@ export class Meters {
 			this.groupOutcomes[i][0] = this.groupOutcomes[i][1] = 0;
 		}
 		this.read(leasePerHour);
-		this.values.backlog = backlog;
+		this.values.backlog = work.backlog;
+		this.values.lag = work.lag;
 		this.next = (this.next + 1) % this.windowSamples;
 		clear(this.buckets[this.next]);
 	}
 
 	private read(leasePerHour: number) {
-		let resolved = 0, onTime = 0, failed = 0, stale = 0, revenue = 0, rent = 0;
+		let resolved = 0, onTime = 0, failed = 0, stale = 0, revenue = 0, rent = 0, dead = 0;
 		const sorted = this.sorted;
 		sorted.length = 0;
 		for (const b of this.buckets) {
 			resolved += b.resolved; onTime += b.onTime; failed += b.failed; stale += b.stale;
-			revenue += b.revenue; rent += b.rent;
+			revenue += b.revenue; rent += b.rent; dead += b.dead ?? 0;
 			for (const ms of b.latencies) sorted.push(ms);
 		}
 		sorted.sort((a, b) => a - b);
@@ -158,6 +168,7 @@ export class Meters {
 		v.p95 = sorted.length ? sorted[Math.ceil(sorted.length * 0.95) - 1] : (v.p95 ?? null);
 		v.failed = failed;
 		v.stale = stale;
+		v.deadLetters = dead;
 		v.balance = this.economy ? this.balance : null;
 		v.revenueRate = this.economy ? revenue / seconds : null;
 		v.rentRate = this.economy ? rent / seconds : null;

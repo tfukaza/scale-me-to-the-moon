@@ -371,6 +371,8 @@ export class Factory {
 	/** The share of the machine's cores at work right now: 0 when idle, 1 when every core is busy. */
 	utilization(id: string) {
 		const p = this.states.get(id), now = this.engine.now;
+		// A job worker is as busy as its slots are full.
+		if (this.graph?.machine(id)?.kind === 'encoder') return this.jobs.load(id, now);
 		if (!p) return 0;
 		return p.lanes?.length ? busyLanes(p, now) / p.lanes.length : p.free > now ? 1 : 0;
 	}
@@ -647,6 +649,8 @@ export class Factory {
 	}
 	private finish(t: Trace, at: number, ok = true) {
 		if (t.root !== undefined && !this.settle(t, at, ok)) return;
+		// A batch of views that never reached its store carries them no further.
+		if (t.op === 'count' && !ok) this.views.counted(t);
 		t.finishedAt = at;
 		t.ms = Math.round(at - t.start);
 		this.traffic.end(t.id, at, !ok);
@@ -803,10 +807,22 @@ export class Factory {
 		for (const node of this.board.nodes) if (node.kind === 'broker') n += this.jobs.depth(node.id);
 		return n;
 	}
+	/** Jobs the queues set aside for good, and how long the oldest queued job or uncounted view has waited. */
+	get deadLetters() { return this.jobs.deadLetters; }
+	lag() { return Math.max(this.jobs.lag(this.engine.now), this.views.lag(this.engine.now)); }
+	/** Sets the share of messages each named cable loses, either way, from now on. Cables not named lose nothing. */
+	setLinkLoss(losses: readonly { readonly from: string; readonly to: string; readonly share: number }[]) {
+		const named = new Set<string>();
+		for (const { from, to, share } of losses) {
+			this.engine.linkLoss.set(from, to, share);
+			this.engine.linkLoss.set(to, from, share);
+			named.add(from + '>' + to).add(to + '>' + from);
+		}
+		this.engine.linkLoss.clear(named);
+	}
 	private readonly jobs = new MediaJobs(() => this.engine.allocateId(), (job, slot, at) => this.workloadPickup?.(job, slot, at));
 	/** View counters: event-log batches and database row locks, for floors that count views. */
 	private readonly views = new ViewCounts(() => this.engine.allocateId());
-	set batchJournals(journals: ViewCounts['journals']) { this.views.journals = journals; }
 	private sendReplication = (source: string, target: string, at: number) => {
 		const end = this.links.send(source, target, at, at + 5000);
 		if (end !== null) {
@@ -1011,6 +1027,9 @@ export class Factory {
 	private connect(sec: number, resume = false) {
 		this.links = new RequestLinks(this.board, this.records.state.wires ??= {}, (sec + 1) * 1000, resume);
 		this.jobs.sync(this.board, this.graph);
+		// An outage that has just become known cuts short the jobs that will still be running when it starts.
+		this.jobs.foresee(this.engine.now, (id, from, until) => this.faults.lostAt(id, from, until),
+			(at, node) => this.engine.schedule(at, { kind: 'due', node }));
 		const routes = (at: number) => {
 			const outage = this.faults.outageAt(at);
 			return outage ? this.outageGraph(outage) : this.faults.rerouted(at) ? this.faultGraph : this.graph;
@@ -1043,6 +1062,7 @@ export class Factory {
 			gather: (trace, at, place) => this.gather(trace, at, place),
 			claim: (trace, at) => this.claim(trace, at),
 			trayId: () => this.engine.allocateId(),
+			lostAt: (id, from, until) => this.faults.lostAt(id, from, until),
 			finish: (trace, at, ok) => {
 				this.finish(trace, at, ok);
 				if (trace.committed && trace.ok) this.engine.schedule(at + 4, { kind: 'start', op: 'author', key: trace.key,

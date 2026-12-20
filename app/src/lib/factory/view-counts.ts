@@ -1,4 +1,3 @@
-import type { BatchJournal } from '../game/resources/batch-journal';
 import type { Trace } from './workload';
 import { LockReservations } from '../game/resources/locks';
 
@@ -22,7 +21,8 @@ interface Pending {
 export class ViewCounts {
 	private readonly pending = new Map<string, Pending>();
 	private readonly rows = new LockReservations();
-	journals?: ReadonlyMap<string, BatchJournal>;
+	/** Batches on their way to a store: when the oldest view each carries arrived at its log. */
+	private readonly carried = new Map<number, number>();
 
 	constructor(readonly allocate: () => number) {}
 
@@ -39,7 +39,6 @@ export class ViewCounts {
 		let pending = this.pending.get(log);
 		if (!pending) this.pending.set(log, pending = { count: 0, oldest: at, keys: new Set(), flushing: false });
 		if (!pending.count) pending.oldest = at;
-		this.journals?.get(log)?.append(log, at);
 		pending.count++;
 		pending.keys.add(key);
 		if (pending.flushing) return false;
@@ -51,17 +50,22 @@ export class ViewCounts {
 		const pending = this.pending.get(log);
 		if (!pending?.count) return;
 		const batch = { id: this.allocate(), count: pending.count, oldest: pending.oldest, videos: pending.keys.size };
-		this.journals?.get(log)?.dispatch(batch.id);
+		this.carried.set(batch.id, batch.oldest);
 		pending.count = 0;
 		pending.keys.clear();
 		pending.flushing = false;
 		return batch;
 	}
 
-	/** Only the destination serving a batch may advance the total. */
-	counted(t: Trace, at: number) {
-		const source = t.steps[0]?.node;
-		if (source && t.batch) this.journals?.get(source)?.commit(source, t.id, t.start, at, t.batch);
+	/** The store counted batch `t`, or the batch was lost on its way: either way nothing carries its views any more. */
+	counted(t: Trace) { this.carried.delete(t.id); }
+
+	/** How long the oldest view not yet counted has waited at `at`, in a log or in a batch on its way. 0 when none waits. */
+	lag(at: number) {
+		let oldest = at;
+		for (const p of this.pending.values()) if (p.count && p.oldest < oldest) oldest = p.oldest;
+		for (const since of this.carried.values()) if (since < oldest) oldest = since;
+		return at - oldest;
 	}
 
 	/** Views `log` holds that no batch has carried yet. */
@@ -72,6 +76,7 @@ export class ViewCounts {
 		return {
 			pending: [...this.pending].map(([log, p]) => ({ log, count: p.count, oldest: p.oldest, keys: [...p.keys], flushing: p.flushing })),
 			rows: this.rows.save(at),
+			carried: [...this.carried],
 		};
 	}
 	restore(saved?: ReturnType<ViewCounts['save']>) {
@@ -79,5 +84,7 @@ export class ViewCounts {
 		for (const p of saved?.pending ?? [])
 			this.pending.set(p.log, { count: p.count, oldest: p.oldest, keys: new Set(p.keys), flushing: p.flushing });
 		this.rows.restore(saved?.rows);
+		this.carried.clear();
+		for (const [id, since] of saved?.carried ?? []) this.carried.set(id, since);
 	}
 }
