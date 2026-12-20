@@ -51,6 +51,11 @@ export interface RequestClass {
 	 * before it asks for them all; the database then reads every row, and a Pack makes the rows one page to send.
 	 */
 	readonly rows?: number;
+	/**
+	 * Stores whose records the page combines, when more than one: a profile beside its feed. Each store needs a Call
+	 * of its own. One after the other they add up; a Splitter and a Merge fetch them side by side.
+	 */
+	readonly sources?: number;
 	/** For a job a worker runs, such as a render: how long it keeps one worker slot, in ms. Unset, a transcode's time follows its size. */
 	readonly workMs?: number;
 	/** Whether the sender waits for the job to finish before its reply, instead of taking a receipt once it is queued. */
@@ -131,6 +136,12 @@ export interface Trace {
 	list?: boolean;
 	/** Rows the answer the request carries holds. */
 	got?: number;
+	/** Stores whose records the customer's page combines, when more than one. See `RequestClass.sources`. */
+	sources?: number;
+	/** The datasets that have answered this request. */
+	from?: string[];
+	/** Set on every tray of a request a Splitter forked: the id the request arrived with. */
+	root?: number;
 	/** The request's walk across a server platform's modules, while it is on one. */
 	walk?: import('../game/stations/modules').ModuleWalk;
 	path?: InstalledHop[];

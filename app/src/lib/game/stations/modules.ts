@@ -1,4 +1,4 @@
-import { moduleDuration, opposite, returnDuration, returnTile, spillMs, stopText, walkModules, type Direction, type Grid,
+import { mergeLane, moduleDuration, opposite, returnDuration, returnTile, spillMs, stopText, walkModules, type Direction, type Grid,
 	type Step, type Trace as GridTrace, type WalkEnd } from '../resources/module-grid';
 import type { Machine } from '../../factory/topology';
 import type { Trace } from '../../factory/workload';
@@ -27,12 +27,12 @@ export interface ModuleWalk {
 	 * makes them one page.
 	 */
 	resumed?: { readonly side: Direction; readonly returned: number; readonly found: boolean; readonly rows?: number; readonly shared?: number };
+	/** Set on both trays once a Splitter has made two of the request: a Merge seats them side by side. */
+	forked?: true;
 	/** The tray in the module grid's trace shape, the same record the deck painter animates. After a Pack it is the page's tray. */
 	view: GridTrace;
 }
 
-/** A row tray's id is its request's with the row's place after the point, so the trays of one answer stay apart. */
-const rowIds = 1024;
 /** A standard serving layout (In, three belts, Call, Reply) costs one request's work on the machine. */
 const standardMs = moduleDuration('in') + 3 * moduleDuration('turn') + moduleDuration('read') + moduleDuration('reply');
 const programOf = (node: Machine) => node.program as { readonly grid: Grid; readonly width: number };
@@ -98,14 +98,82 @@ export function afterCall(walk: ModuleWalk, node: Machine, found: boolean, at: n
 }
 
 /**
+ * The tray stands at a Splitter: two trays leave it, one by each exit, both carrying what it carried. The record of
+ * the tray that came in ends there and each tray that leaves starts a record of its own, with an id from `id`. The
+ * walk goes on as the first; returns the second's.
+ */
+export function splitWalk(walk: ModuleWalk, node: Machine, at: number, id: () => number) {
+	if (!('split' in walk.end)) return;
+	const { grid, width } = programOf(node);
+	const index = walk.end.split, came = walk.view, here = came.steps.at(-1)!;
+	const leaving = (): GridTrace => ({ id: id(), key: came.key, at: here.start, steps: [{ ...here }], end: Infinity });
+	came.end = at;
+	walk.view = leaving();
+	walk.forked = true;
+	const other: ModuleWalk = { node: walk.node, visited: [...walk.visited], cells: [], outs: [], end: walk.end,
+		loaded: walk.loaded, answered: walk.answered, forked: true, view: leaving() };
+	([walk, other] as const).forEach((tray, way) =>
+		leave(tray, walkModules(grid, width, tray.visited, tray.loaded ? 'row' : undefined, { split: index, way: way ? 1 : 0 })));
+	return other;
+}
+
+/** The first of a request's two trays to reach a Merge waits in its lane for the other. */
+export function parkAtMerge(walk: ModuleWalk) {
+	walk.view.parkedAtMerge = true;
+}
+
+/**
+ * The tray goes on out of a Merge. When `waiting` is the other tray of its request, the two leave as one tray,
+ * `id`, carrying what either found. Returns that tray's record, for the floor.
+ */
+export function mergeWalk(walk: ModuleWalk, node: Machine, at: number, waiting?: ModuleWalk, id?: number) {
+	if (!('merge' in walk.end)) return;
+	const { grid, width } = programOf(node);
+	let joined: GridTrace | undefined;
+	if (waiting && id !== undefined) {
+		const lead = walk.view, rear = waiting.view;
+		const arrived = lead.steps.pop()!, lane = arrived.merge?.lane ?? 1;
+		lead.mergeLane = lane;
+		lead.end = at;
+		joined = { id, key: lead.key, at, end: Infinity, steps: [{ ...arrived, merge: { received: 2, total: 2 } }],
+			mergeInputs: [{ ...rear }, { ...lead, steps: [...lead.steps, { ...arrived, merge: { lane, received: 2, total: 2 } }] }] };
+		rear.parkedAtMerge = false;
+		rear.end = at;
+		walk.view = joined;
+		walk.loaded ||= waiting.loaded;
+		walk.answered ||= waiting.answered;
+		for (const cell of waiting.visited) if (!walk.visited.includes(cell)) walk.visited.push(cell);
+	}
+	leave(walk, walkModules(grid, width, walk.visited, walk.loaded ? 'row' : undefined, { merge: walk.end.merge }));
+	return joined;
+}
+
+/** The request ended somewhere else: a tray waiting on the platform for it stops where it stands. */
+export function abandonWalk(walk: ModuleWalk, at: number) {
+	walk.view.parkedAtMerge = false;
+	walk.view.stop = 'no-value';
+	walk.view.end = at;
+}
+
+/** Sets the walk on the stretch out of the module its last step stands on, which the tray leaves by `side`. */
+function leave(walk: ModuleWalk, { cells, outs, side, end }: ReturnType<typeof walkModules>) {
+	walk.view.steps.at(-1)!.out = side;
+	walk.visited.push(...cells);
+	walk.cells = cells;
+	walk.outs = outs;
+	walk.end = sendable(end, walk.loaded, walk.answered);
+}
+
+/**
  * Lays the stretch's steps over the time the processor worked on it, each module's share in proportion to its work,
  * as the module grid records a walk: one step per module, ending where the next begins, with the way the tray
  * leaves. A stretch out of a Call first finishes that Call's step: the answer rises on its return lift and leaves.
  * The rows of one answer rise one after another, each on a tray of its own, and are filed in the Pack; the last
  * closes the page and carries it on. A stopped tray leaves its last module toward whatever is missing or refuses
- * it, and the trace keeps why. Returns the trays added for rows, for the floor's record.
+ * it, and the trace keeps why. Returns the trays the stretch adds for further rows, each with an id from `id`, for
+ * the floor's record.
  */
-export function paceWalk(walk: ModuleWalk, node: Machine, arrive: number, start: number, end: number) {
+export function paceWalk(walk: ModuleWalk, node: Machine, arrive: number, start: number, end: number, id: () => number) {
 	const { grid, width } = programOf(node);
 	const { resumed, cells, outs } = walk;
 	const rows = resumed?.rows ?? 1, shared = rows > 1 ? resumed!.shared! : 0;
@@ -135,7 +203,7 @@ export function paceWalk(walk: ModuleWalk, node: Machine, arrive: number, start:
 			if (row) {
 				// A later row has no outbound trip of its own: its tray starts on the return lift.
 				step = { index: call.index, returnOnly: true, arrive: resumed.returned, start: t, end: t };
-				view = { id: walk.view.id + row / rowIds, key: walk.view.key, at: resumed.returned, steps: [step], end: Infinity };
+				view = { id: id(), key: walk.view.key, at: resumed.returned, steps: [step], end: Infinity };
 				trays.push(view);
 			}
 			step.port = returnTile(call.index, block.direction, resumed.side, width);
@@ -159,6 +227,9 @@ export function paceWalk(walk: ModuleWalk, node: Machine, arrive: number, start:
 		walk.resumed = undefined;
 	}
 	lay(shared, cells.length);
+	const last = view.steps.at(-1), before = view.steps.at(-2);
+	if (last && before?.out !== undefined && 'merge' in walk.end && walk.forked)
+		last.merge = { lane: mergeLane(grid, width, last.index, before.out), received: 1, total: 2 };
 	if ('stop' in walk.end) {
 		view.stop = walk.end.stop === 'unsupported' ? 'schema' : walk.end.stop;
 		// A tray that left its last module rides on and spills; one that never left stops where it is.

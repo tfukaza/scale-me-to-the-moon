@@ -190,6 +190,12 @@ export interface Trace {
 	empty?: boolean;
 	stop?: Stop;
 	replyTrain?: TrainTrace;
+	/** The lane of the Merge this tray is heading for, when another tray of its request waits there. */
+	mergeLane?: 0 | 1;
+	/** The tray waits in a Merge for the other tray of its request. */
+	parkedAtMerge?: boolean;
+	/** The two trays a Merge joined into this one, the waiting one first. */
+	mergeInputs?: readonly Trace[];
 }
 
 type Entry = { key: string; value: string };
@@ -349,6 +355,18 @@ export function coupling(grid: Grid, width: number, index: number, out: Directio
 	return next;
 }
 
+/**
+ * The lane of a Merge a tray takes, by the way it moves as it comes in: from either side it takes the seat on that
+ * side, and from behind the one a tray from the side would not.
+ */
+export function mergeLane(grid: Grid, width: number, index: number, entry: Direction): 0 | 1 {
+	const near = clockwise[grid[index]!.direction];
+	if (entry === near) return 0;
+	if (entry === opposite[near]) return 1;
+	const side = neighbor(index, near, width, grid.length);
+	return side >= 0 && (grid[side] || tileOwners(grid, width)?.[side] !== side) ? 0 : 1;
+}
+
 /** A live host uses a set. A checkpointed request can carry its path as plain data. */
 export function nextModule(grid: Grid, width: number, index: number, out: Direction,
 	visited: ReadonlySet<number> | readonly number[]): number | 'unwired' | 'backwards' | 'cycle' {
@@ -371,20 +389,27 @@ export function splitPaths(grid: Grid, width: number, index: number, visited: re
 
 /**
  * Where a walk ends: at a Call that must hear back from storage (`list` when a Query Builder before it asked for
- * every row), at a Reply (`empty` for one that answers without a record), or stopped with a reason.
+ * every row), at a Splitter that sends a second tray another way, at a Merge where the two meet again, at a Reply
+ * (`empty` for one that answers without a record), or stopped with a reason.
  */
-export type WalkEnd = { readonly call: number; readonly list?: true } | { readonly reply: number; readonly empty?: true }
-	| { readonly stop: Stop | 'unsupported' };
+export type WalkEnd = { readonly call: number; readonly list?: true } | { readonly split: number } | { readonly merge: number }
+	| { readonly reply: number; readonly empty?: true } | { readonly stop: Stop | 'unsupported' };
+/**
+ * Where a stretch starts when not at the In: out of a Call that heard back (`found` whether storage had the row),
+ * out of a Splitter by its first or second exit, or out of a Merge.
+ */
+export type WalkStart = { readonly call: number; readonly found: boolean } | { readonly split: number; readonly way: 0 | 1 }
+	| { readonly merge: number };
 
 /**
- * The modules a tray crosses on a platform, from the In (`from` unset) or out of a Call that heard back (`from` the
- * Call, `found` whether storage had the row), until it reaches the next Call, the Reply or a stop. `value` is what
+ * The modules a tray crosses on a platform, from the In (`from` unset) or from where the last stretch ended, until
+ * it reaches the next Call, Splitter or Merge, the Reply or a stop. `value` is what
  * the tray carries, which a Filter tests. `visited` is the tray's path so far, plain data so a saved run can resume
  * it. `pack` counts the cells up to and through the first Pack on the way: several rows of one answer each cross
  * those, and leave the Pack as one page. This is the one routing rule for every service that runs a platform's modules.
  */
 export function walkModules(grid: Grid, width: number, visited: readonly number[], value: string | undefined,
-	from?: { readonly call: number; readonly found: boolean }):
+	from?: WalkStart):
 	{ cells: number[]; outs: (Direction | undefined)[]; side?: Direction; pack?: number; end: WalkEnd } {
 	const cells: number[] = [], outs: (Direction | undefined)[] = [];
 	if (!tileOwners(grid, width)) return { cells, outs, end: { stop: 'unwired' } };
@@ -392,10 +417,11 @@ export function walkModules(grid: Grid, width: number, visited: readonly number[
 	let index: number, out: Direction | undefined, pack: number | undefined;
 	// A Query Builder on the way makes the next Call ask for every row.
 	let list = false;
-	const side = from && exitFor(grid[from.call]!, from.found);
+	const side = !from ? undefined : 'call' in from ? exitFor(grid[from.call]!, from.found)
+		: 'split' in from ? exitFor(grid[from.split]!, from.way === 0) : grid[from.merge]!.direction;
 	const done = (end: WalkEnd) => ({ cells, outs, side, pack, end });
 	if (from) {
-		index = from.call;
+		index = 'call' in from ? from.call : 'split' in from ? from.split : from.merge;
 		out = side;
 	} else {
 		const intake = intakeIndex(grid);
@@ -412,10 +438,11 @@ export function walkModules(grid: Grid, width: number, visited: readonly number[
 			if (block.kind === 'read' && cells.length > 1) return done(list ? { call: index, list: true } : { call: index });
 			if (block.kind === 'reply') return done({ reply: index });
 			if (block.kind === 'empty') return done({ reply: index, empty: true });
+			if (isSplitter(block)) return done({ split: index });
+			if (block.kind === 'merge') return done({ merge: index });
 			if (block.kind === 'query') list = true;
 			else if (packs) pack ??= cells.length;
-			else if (block.kind !== 'in' && block.kind !== 'turn' && !(block.kind === 'filter' && !isSplitter(block)))
-				return done({ stop: 'unsupported' });
+			else if (block.kind !== 'in' && block.kind !== 'turn' && block.kind !== 'filter') return done({ stop: 'unsupported' });
 			const step = { index, arrive: 0, start: 0, end: 0 } as Step;
 			routeStep(step, block, undefined, value);
 			out = step.out ?? (packs ? block.direction : undefined);

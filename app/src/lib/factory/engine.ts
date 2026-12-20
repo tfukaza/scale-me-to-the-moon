@@ -1,4 +1,5 @@
 import { busyLanes, queuedTasks } from './machine-service';
+import { abandonWalk } from '../game/stations/modules';
 import { DatabaseWindow, type DatabaseActivity } from './database-window';
 import type { WebEvent, Hop, BufferedWrite } from './request-path';
 import type { Capacity, CacheMeter, MachineState, WriteBuffer, WriteReceipt } from '../game/engine/kernel';
@@ -254,6 +255,7 @@ export class Factory {
 			lastExpiredRead: this.lastExpiredRead,
 			lastDeadlineRead: this.lastDeadlineRead,
 			surges: this.surges.checkpoint(),
+			forks: [...this.forks],
 		});
 	}
 	restore(data: ReturnType<Factory['checkpoint']> & { versions?: [number,number][]; headlines?: [number,string][] }) {
@@ -325,6 +327,7 @@ export class Factory {
 			if (data.totals.impact) this.impact = { ...data.totals.impact };
 		}
 		this.surges.restore(data.surges);
+		this.forks = new Map(data.forks ?? []);
 		this.history = Array.isArray(data.history) ? data.history.slice(-60) : [];
 		if (!data.successfulResponseHistory)
 			this.history = this.history.map(sample => ({ ...sample, latency: null }));
@@ -571,7 +574,75 @@ export class Factory {
 		if (event.kind === 'failed') { this.impact.faults++; this.finish(event.trace, at, false); return; }
 		this.web.dispatch(at, event);
 	};
+	/**
+	 * Requests a Splitter forked, by the id each arrived with: how many of its trays are still moving, the tray that
+	 * answers the customer once one has reached a Reply, and the trays waiting at a Merge for another.
+	 */
+	private forks = new Map<number, { flying: number; answerer?: number; parked: Record<string, Trace> }>();
+	private split(t: Trace): Trace {
+		const root = t.root ??= t.id;
+		const fork = this.forks.get(root);
+		if (fork) fork.flying++;
+		else this.forks.set(root, { flying: 2, parked: {} });
+		return { ...t, id: this.engine.allocateId(), steps: t.steps.map(s => ({ ...s })), path: t.path && [...t.path],
+			replies: t.replies && [...t.replies], from: t.from && [...t.from], walk: undefined };
+	}
+	private gather(t: Trace, at: number, place: string) {
+		const fork = t.root === undefined ? undefined : this.forks.get(t.root);
+		if (!fork) return 'alone';
+		const waiting = fork.parked[place];
+		if (waiting) {
+			delete fork.parked[place];
+			this.traffic.end(waiting.id, at, false);
+			return waiting;
+		}
+		if (fork.flying > 1) {
+			fork.flying--;
+			fork.parked[place] = t;
+			return 'wait';
+		}
+		// No other tray is still moving: nothing will come to meet this one.
+		const answered = fork.answerer !== undefined;
+		this.closeFork(t.root!, at);
+		if (answered) this.traffic.end(t.id, at, false);
+		else t.root = undefined;
+		return answered ? 'spent' : 'dead';
+	}
+	/** A tray of a forked request reaches a Reply. The first one there answers the customer; a later one ends there. */
+	private claim(t: Trace, at: number) {
+		const fork = t.root === undefined ? undefined : this.forks.get(t.root);
+		if (!fork) return true;
+		if (fork.answerer === undefined) {
+			fork.answerer = t.id;
+			return true;
+		}
+		if (--fork.flying === 0) this.closeFork(t.root!, at);
+		this.traffic.end(t.id, at, false);
+		return false;
+	}
+	/**
+	 * One tray of a forked request ends. Returns whether that is the customer's outcome: the end of the tray that
+	 * answers, or the last moving tray failing with no answer on its way.
+	 */
+	private settle(t: Trace, at: number, ok: boolean) {
+		const fork = this.forks.get(t.root!);
+		if (!fork) return true;
+		const outcome = fork.answerer === t.id || (fork.answerer === undefined && fork.flying === 1);
+		if (--fork.flying === 0) this.closeFork(t.root!, at);
+		if (!outcome) this.traffic.end(t.id, at, !ok);
+		return outcome;
+	}
+	private closeFork(root: number, at: number) {
+		const fork = this.forks.get(root);
+		if (!fork) return;
+		this.forks.delete(root);
+		for (const waiting of Object.values(fork.parked)) {
+			this.traffic.end(waiting.id, at, fork.answerer === undefined);
+			if (waiting.walk) abandonWalk(waiting.walk, at);
+		}
+	}
 	private finish(t: Trace, at: number, ok = true) {
+		if (t.root !== undefined && !this.settle(t, at, ok)) return;
 		t.finishedAt = at;
 		t.ms = Math.round(at - t.start);
 		this.traffic.end(t.id, at, !ok);
@@ -776,6 +847,7 @@ export class Factory {
 			t.op = requestClass.op;
 			t.sizeMB = requestClass.sizeMB;
 			if (requestClass.rows) t.rows = requestClass.rows;
+			if (requestClass.sources) t.sources = requestClass.sources;
 			if (requestClass.op === 'render') {
 				t.lane = requestClass.lane;
 				t.workMs = requestClass.workMs;
@@ -963,6 +1035,10 @@ export class Factory {
 			advanceRecords: at => this.advanceRecords(at), online: (id, at) => !this.offline(id, at), deadline: () => Infinity,
 			schedule: (at, e) => this.engine.schedule(at, e),
 			process: (trace, node, at, hop) => this.step(trace, node, at, hop),
+			split: trace => this.split(trace),
+			gather: (trace, at, place) => this.gather(trace, at, place),
+			claim: (trace, at) => this.claim(trace, at),
+			trayId: () => this.engine.allocateId(),
 			finish: (trace, at, ok) => {
 				this.finish(trace, at, ok);
 				if (trace.committed && trace.ok) this.engine.schedule(at + 4, { kind: 'start', op: 'author', key: trace.key,

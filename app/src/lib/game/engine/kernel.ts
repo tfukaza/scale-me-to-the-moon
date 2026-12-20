@@ -50,6 +50,21 @@ export interface Floor extends RequestEquipment {
 	jobs?: MediaJobs;
 	/** View counting: event logs' pending batches and database row locks, on floors that count views. */
 	views?: ViewCounts;
+	/**
+	 * Splits a request in two: returns a second tray of it, a packet of its own for the same customer. The customer's
+	 * outcome is the first answer either brings back, or a failure once neither can.
+	 */
+	split(trace: Trace): Trace;
+	/**
+	 * A tray reaches `place`, where a split request's trays meet. `alone` when the request was never split; `wait`
+	 * when this is the first there, which the floor then holds; the waiting tray when this is the second. When no
+	 * other tray is left to come it is `spent` if the customer already has an answer, and `dead` if not.
+	 */
+	gather(trace: Trace, at: number, place: string): 'alone' | 'wait' | 'spent' | 'dead' | Trace;
+	/** A tray of a split request is about to answer the customer. False when another tray already has: this one ends here. */
+	claim(trace: Trace, at: number): boolean;
+	/** An id for a new tray in the floor's record. */
+	trayId(): number;
 }
 
 /** A floor that serves a publication: its records, write receipts, caches and write buffers. */

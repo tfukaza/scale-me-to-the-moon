@@ -7,7 +7,7 @@ import type { Capacity, Kernel } from '../engine/kernel';
 import type { ReplyContext, Station } from '../engine/station';
 
 import { serveInTurn } from './processor';
-import { afterCall, callReach, paceWalk, walkAt, walkFailure, walkWork } from './modules';
+import { abandonWalk, afterCall, callReach, mergeWalk, paceWalk, parkAtMerge, splitWalk, walkAt, walkFailure, walkWork, type ModuleWalk } from './modules';
 import { routeStore, selfFetching, send, stores, targets } from './routing';
 
 /**
@@ -38,7 +38,7 @@ export class AppStation implements Station {
 			walk.view.end = at;
 			return slot;
 		}
-		for (const tray of paceWalk(walk, node, at, slot.start, slot.end)) k.traffic?.walk(node.id, tray);
+		for (const tray of paceWalk(walk, node, at, slot.start, slot.end, k.trayId)) k.traffic?.walk(node.id, tray);
 		// The tray crosses the modules it can reach, then stops where the path breaks.
 		return failure ? { failure, wait: Math.round(slot.start - at) } : slot;
 	}
@@ -47,13 +47,55 @@ export class AppStation implements Station {
 		const walk = app.program ? t.walk : undefined;
 		if (walk && walk.node === app.id && 'reply' in walk.end) {
 			walk.view.end = at;
-			// An Empty reply answers without the record the customer asked for.
+			// An Empty reply answers without the record the customer asked for. One tray of a split request just ends there.
+			if (walk.end.empty && t.root !== undefined) return k.path.fail(t, at, 'This tray ended without an answer.');
 			if (walk.end.empty) return k.path.reject(t, at, 'The platform answered without the record.');
+			if (!k.claim(t, at)) return;
 			const want = t.kind === 'edit' ? 1 : t.rows ?? 1, got = t.got ?? 1;
 			if (got < want) return k.path.reject(t, at, 'The page lists ' + got + ' of ' + want + ' rows. A Query Builder before the Call asks for every row.');
+			const stores = t.kind === 'edit' ? 1 : t.sources ?? 1, answered = t.from?.length ?? 0;
+			if (stores > 1 && answered < stores)
+				return k.path.reject(t, at, 'The page needs records from ' + stores + ' stores and carries ' + answered + '.');
 			return k.path.reply(t, at);
 		}
+		if (walk && walk.node === app.id && 'split' in walk.end) return this.split(t, app, walk, at, k);
+		if (walk && walk.node === app.id && 'merge' in walk.end) return this.merge(t, app, walk, at, k);
 		this.call(t, app, at, hop, k);
+	}
+
+	/** A Splitter sends a second tray of the same request another way. Both go on across the platform at once. */
+	private split(t: Trace, app: Machine, walk: ModuleWalk, at: number, k: Kernel) {
+		const twin = k.split(t);
+		twin.walk = splitWalk(walk, app, at, k.trayId);
+		for (const tray of [t, twin]) {
+			if (tray.walk) k.traffic?.walk(app.id, tray.walk.view);
+			this.carryOn(tray, app, at, k, 'Leave the Splitter');
+		}
+	}
+
+	/** A Merge lets a lone tray through. Of a split request's two, the first waits for the second, and they leave as one. */
+	private merge(t: Trace, app: Machine, walk: ModuleWalk, at: number, k: Kernel) {
+		if (!('merge' in walk.end)) return;
+		const met = k.gather(t, at, app.id + '/' + walk.end.merge);
+		if (met === 'wait') return parkAtMerge(walk);
+		if (met === 'spent' || met === 'dead') {
+			abandonWalk(walk, at);
+			return met === 'dead' ? k.path.reject(t, at, 'The Merge waited for a tray that never came.') : undefined;
+		}
+		const waiting = met === 'alone' ? undefined : met;
+		const joined = mergeWalk(walk, app, at, waiting?.walk, waiting && k.trayId());
+		if (joined) k.traffic?.walk(app.id, joined);
+		if (waiting) {
+			// The one tray carries what both found.
+			for (const store of waiting.from ?? []) if (!t.from?.includes(store)) (t.from ??= []).push(store);
+			t.got = Math.max(t.got ?? 0, waiting.got ?? 0) || undefined;
+		}
+		this.carryOn(t, app, at, k, 'Leave the Merge');
+	}
+
+	/** The platform takes the request in again for its next stretch of modules. */
+	private carryOn(t: Trace, app: Machine, at: number, k: Kernel, reason: string) {
+		k.schedule(at, { kind: 'arrival', trace: t, hop: { node: app.id, role: 'web', reason } });
 	}
 
 	/**
@@ -79,7 +121,7 @@ export class AppStation implements Station {
 		// A read that already carries its record hands it to the cache to keep: the fill of a cache-aside read.
 		if (cache && t.kind !== 'edit' && walk?.loaded && t.dataset)
 			return k.path.hop(t, app, cache, at, { role: 'lookup', app: app.id, set: true, reason: 'Set cached key ' + t.key });
-		if (t.kind === 'read' && !t.expectedDataset) {
+		if (t.kind === 'read' && !t.expectedDataset && (t.sources ?? 1) < 2) {
 			const cacheTargets = cache ? stores(k, cache) : undefined;
 			const appDataset = datasetFor(app, stores(k, app), k.board);
 			const cacheDataset = cache && selfFetching(k, cache) ? datasetFor(cache, cacheTargets ?? [], k.board) : undefined;
@@ -93,7 +135,16 @@ export class AppStation implements Station {
 		}
 		if (cache && t.kind !== 'edit' && !(t.kind === 'author' && k.board.authorPrimary))
 			k.path.hop(t, app, cache, at, { role: 'lookup', app: app.id, reason: 'Look up key ' + t.key });
-		else routeStore(k, t, app, at, undefined, undefined, reach);
+		else routeStore(k, t, app, at, undefined, undefined, reach, this.asker(t, app, reach));
+	}
+
+	/**
+	 * Who chooses the database for the Call the tray stands at. A server writes to one configured database; a Call
+	 * cabled to another database instead asks that one.
+	 */
+	private asker(t: Trace, app: Machine, reach: readonly Machine[]): Machine {
+		if (!app.writerId || !callReach(app.program ? t.walk : undefined, app) || reach.some(n => n.id === app.writerId)) return app;
+		return reach.some(n => n.kind === 'primary') ? { ...app, writerId: undefined } : app;
 	}
 
 	returned(t: Trace, app: Machine, at: number, reply: ReplyContext, link: InstalledHop, k: Kernel) {
@@ -104,7 +155,7 @@ export class AppStation implements Station {
 				return this.resume(t, app, at, k, false);
 			// Cache-aside: the cache had no copy, so the app queries its own store and fills the cache afterwards.
 			t.path!.pop();
-			routeStore(k, t, app, at, link.to, link, reach);
+			routeStore(k, t, app, at, link.to, link, reach, this.asker(t, app, reach));
 			return true;
 		}
 		if (t.kind === 'edit' && t.committed && !t.failure && this.afterCommit(t, app, at, link, k)) return true;
@@ -113,6 +164,7 @@ export class AppStation implements Station {
 			const deadline = k.deadline(t);
 			send(k, fill.aside, at, cable => ({ kind: 'fill', cable, fill, deadline }), deadline);
 		}
+		if (t.dataset && !t.from?.includes(t.dataset)) (t.from ??= []).push(t.dataset);
 		// A database answers a list with its rows, one to a tray. A cache hands back whatever it kept as one.
 		const store = k.graph.machine(link.to)?.kind;
 		return this.resume(t, app, at, k, true, t.list && (store === 'primary' || store === 'replica') ? t.got : 1);
@@ -135,7 +187,7 @@ export class AppStation implements Station {
 		afterCall(walk, app, found, at, rows);
 		// The Call's cable is behind the request now; it re-enters the platform over the cable it came in on.
 		t.path!.pop();
-		k.schedule(at, { kind: 'arrival', trace: t, hop: { node: app.id, role: 'web', reason: 'Carry the answer on from the Call' } });
+		this.carryOn(t, app, at, k, 'Carry the answer on from the Call');
 		return true;
 	}
 

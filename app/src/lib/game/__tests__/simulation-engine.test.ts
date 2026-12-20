@@ -1285,4 +1285,113 @@ describe('live service', () => {
 		resumed.advanceTo(3000);
 		expect(outcome(resumed.world)).toEqual(outcome(listed.live.world));
 	});
+	it('forks a request at a Splitter into trays that run side by side, joins them at a Merge, and answers the customer once', () => {
+		const at = (type: string, col: number, row: number, direction: 'up' | 'right' | 'down' | 'left') =>
+			({ id: 'app/' + col + ',' + row, type, cell: { col, row }, direction });
+		const { board: _board, ...rest } = setup();
+		const feed: Omit<LiveFloorSetup, 'start'> = { ...rest, timeline: { events: [] } };
+		const run = (start: FloorRecord, classes = rest.classes) => {
+			const live = LiveFloor.open({ ...feed, classes, start });
+			live.advanceTo(3000);
+			const grid = live.world.board.nodes.find(n => n.id === 'app')!.program!.grid;
+			const kinds = (steps: readonly { index: number }[]) => steps.map(s => grid[s.index]!.kind).join(' ');
+			const trays = live.world.traffic.walks!.filter(w => w.trace.end < 2900).map(w => w.trace);
+			return { live, trays, kinds, uptime: live.world.meters.value('uptime'), p95: live.world.meters.value('p95') ?? Infinity };
+		};
+		// Cache-aside by modules, as before: Call the cache, on a miss Call the database, hand the row to the cache.
+		const aside = (fill: ReturnType<typeof at>[]) => ({
+			buildings: [
+				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+				{ id: 'app', type: 'nodejs', at: { u: 8, v: 0 }, size: { tiles: 7, depth: 4 }, modules: [
+					at('in', 0, 3, 'up'), at('turn', 0, 2, 'up'), at('turn', 0, 1, 'up'), at('read', 0, 0, 'up'),
+					at('turn', 1, 1, 'down'), at('turn', 1, 2, 'down'), at('reply', 1, 3, 'right'),
+					at('turn', 2, 1, 'right'), at('turn', 3, 1, 'up'), at('read', 3, 0, 'up'),
+					at('turn', 5, 1, 'right'), at('read', 6, 1, 'right'),
+					at('turn', 4, 2, 'left'), at('turn', 3, 2, 'left'), at('turn', 2, 2, 'left'), ...fill] },
+				{ id: 'cache', type: 'redis', at: { u: 8, v: -8 } },
+				{ id: 'db', type: 'postgresql', at: { u: 18, v: 0 } },
+			],
+			cables: [
+				{ id: 'in', type: 'cable', from: 'modem', to: 'app' },
+				{ id: 'look', type: 'cable', from: 'app', to: 'cache', seats: { from: { side: 'v-', cell: 0 } } },
+				{ id: 'query', type: 'cable', from: 'app', to: 'db', seats: { from: { side: 'v-', cell: 3 } } },
+				{ id: 'keep', type: 'cable', from: 'app', to: 'cache', seats: { from: { side: 'u+', cell: 1 } } },
+			],
+		}) satisfies FloorRecord;
+		// In line, the reply waits for the cache to keep the row. Split, one tray replies while the other fills the cache.
+		const inline = run(aside([at('turn', 4, 1, 'right'), at('turn', 5, 2, 'left')]));
+		const split = run(aside([at('splitter', 4, 1, 'down'), at('empty', 5, 2, 'left')]));
+		expect(inline.uptime).toBeGreaterThan(90);
+		expect(split.uptime).toBeGreaterThan(90);
+		const shapes = new Set(split.trays.map(t => split.kinds(t.steps)));
+		// The tray that came in ends at the Splitter, and the two that leave it go their own ways.
+		expect(shapes).toContain('in turn turn read turn turn read splitter');
+		expect(shapes).toContain('splitter turn read empty');
+		expect(shapes).toContain('splitter turn turn turn turn reply');
+		// The fill still happens: later reads of the key are answered by the cache.
+		expect(shapes).toContain('in turn turn read turn turn reply');
+		// One customer request, one outcome, however many trays it became.
+		const replies = (r: typeof split) => r.live.world.log.length;
+		expect(replies(split)).toBe(replies(inline));
+		// From the database's answer to the reply leaving: shorter when the cache is filled off the reply's way.
+		const afterAnswer = (r: typeof split, from: (steps: (typeof split.trays)[number]['steps']) => number | undefined) => {
+			const waits = r.trays.map(t => ({ from: from(t.steps), end: t.steps.at(-1)!.end })).filter(w => w.from !== undefined);
+			return waits.reduce((sum, w) => sum + w.end - w.from!, 0) / waits.length;
+		};
+		const direct = afterAnswer(split, steps => split.kinds(steps) === 'splitter turn turn turn turn reply' ? steps[0].start : undefined);
+		const waiting = afterAnswer(inline, steps => steps.length > 7 ? steps[6].end : undefined);
+		expect(direct).toBeLessThan(waiting);
+
+		// One tray asks the database while the other waits in the Merge; they leave as one and it carries the row.
+		const gather = (merge: string): FloorRecord => ({
+			buildings: [
+				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+				{ id: 'app', type: 'nodejs', at: { u: 8, v: 0 }, size: { tiles: 5, depth: 4 }, modules: [
+					at('in', 0, 2, 'right'), at('splitter', 1, 2, 'right'), at('turn', 1, 1, 'up'), at('read', 1, 0, 'up'),
+					at('turn', 2, 1, 'down'), at(merge, 2, 2, 'right'), at('turn', 3, 2, 'right'), at('reply', 4, 2, 'right')] },
+				{ id: 'db', type: 'postgresql', at: { u: 18, v: 0 } },
+			],
+			cables: [{ id: 'in', type: 'cable', from: 'modem', to: 'app' }, { id: 'query', type: 'cable', from: 'app', to: 'db' }],
+		});
+		const joined = run(gather('merge'));
+		expect(joined.uptime).toBeGreaterThan(90);
+		const waited = joined.trays.find(t => t.steps.at(-1)?.merge && !t.mergeInputs)!;
+		const one = joined.trays.find(t => t.mergeInputs)!;
+		expect(joined.kinds(waited.steps)).toBe('splitter merge');
+		expect(waited.parkedAtMerge).toBe(false);
+		expect(joined.kinds(one.steps)).toBe('merge turn reply');
+		expect(one.mergeInputs!.map(t => joined.kinds(t.steps))).toEqual(['splitter merge', 'splitter turn read turn merge']);
+		// A belt in the Merge's place lets the empty tray through first: it reaches the Reply with nothing and stops there.
+		expect(run(gather('turn')).trays.some(t => t.stop === 'no-value')).toBe(true);
+
+		// A page of two stores' records needs a Call on each. With one Call it is turned away.
+		const two = (second: boolean): FloorRecord => ({
+			buildings: [
+				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+				{ id: 'app', type: 'nodejs', at: { u: 8, v: 0 }, size: { tiles: 7, depth: 4 }, modules: [
+					at('in', 0, 3, 'up'), at('turn', 0, 2, 'up'), at('turn', 0, 1, 'up'), at('read', 0, 0, 'up'),
+					...(second ? [at('turn', 1, 1, 'right'), at('turn', 2, 1, 'right'), at('turn', 3, 1, 'up'), at('read', 3, 0, 'up'),
+						at('turn', 4, 1, 'down'), at('reply', 4, 2, 'right')] : [at('turn', 1, 1, 'down'), at('reply', 1, 2, 'right')])] },
+				{ id: 'profiles', type: 'postgresql', at: { u: 8, v: -8 } },
+				{ id: 'feeds', type: 'postgresql', at: { u: 18, v: 0 } },
+			],
+			cables: [
+				{ id: 'in', type: 'cable', from: 'modem', to: 'app' },
+				{ id: 'a', type: 'cable', from: 'app', to: 'profiles', seats: { from: { side: 'v-', cell: 0 } } },
+				...(second ? [{ id: 'b', type: 'cable' as const, from: 'app', to: 'feeds', seats: { from: { side: 'v-' as const, cell: 3 } } }] : []),
+			],
+		});
+		const both = [{ ...rest.classes[0], sources: 2 }];
+		expect(run(two(true), both).uptime).toBeGreaterThan(90);
+		expect(run(two(false), both).uptime).toBe(0);
+
+		// Trays saved apart, one of them waiting in the Merge, meet again after a restore.
+		const whole: LiveFloorSetup = { ...feed, start: gather('merge') };
+		for (const stop of [1203.5, 1850.25]) {
+			const half = LiveFloor.replay(whole, [], stop);
+			const resumed = LiveFloor.restore(whole, JSON.parse(JSON.stringify(half.checkpoint())));
+			resumed.advanceTo(3000);
+			expect(outcome(resumed.world)).toEqual(outcome(joined.live.world));
+		}
+	});
 });

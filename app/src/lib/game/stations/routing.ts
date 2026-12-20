@@ -44,13 +44,13 @@ export function send(k: Kernel, cable: InstalledHop, at: number, message: (cable
 /**
  * Sends a query from `source` to the store that should answer it. `cache` names the cache the answer fills,
  * and `aside` the cable the caller fills it over when the cache does not fetch for itself. `direct` narrows the
- * machines `source` may use to those one Call is cabled to.
+ * machines `source` may use to those one Call is cabled to, and `chooser` stands in for `source` when picking among them.
  */
 export function routeStore(k: Kernel, t: Trace, source: Machine, at: number, cache?: string, aside?: InstalledHop,
-	direct = targets(k, source)) {
+	direct = targets(k, source), chooser = source) {
 	const reachable = stores(k, source, direct);
 	k.advanceRecords(at);
-	const db = k.records.target(source, reachable, k.board, t.kind, t.key, t.id, { dataset: t.expectedDataset, version: t.expected });
+	const db = k.records.target(chooser, reachable, k.board, t.kind, t.key, t.id, { dataset: t.expectedDataset, version: t.expected });
 	if (!db) {
 		const missed = cache ? k.graph.machine(cache) : undefined;
 		const reason = t.kind === 'edit' && reachable.some(n => n.kind === 'replica') ? 'Read-only replica. No connected writer.'

@@ -10,9 +10,6 @@ export type ProgramTrace = Trace & {
 	readonly packInputs?: readonly Trace[];
 	/** A refused tray stays on the deck only while the Pack clears it. */
 	readonly packRefusal?: { readonly clearAt: number; readonly until: number };
-	readonly mergeLane?: 0 | 1;
-	readonly parkedAtMerge?: boolean;
-	readonly mergeInputs?: readonly Trace[];
 	/** A write kept in two places: when the local copy committed, and when the far copy's acknowledgement came back. */
 	readonly pair?: { readonly local?: number; readonly ack?: number };
 	/** When the request's result was settled, if before the walk's end. */
@@ -676,7 +673,9 @@ export function gridMotion(trace: ProgramTrace, now: number, stride: Point, grid
 	const step = steps[i], previous = steps[i - 1], next = steps[i + 1];
 	const previousBlock = previous && grid?.[previous.index];
 	const fork = previous?.out !== undefined && i === 1 && isSplitter(previousBlock) ? previous.out : undefined;
-	if (!next && (trace.parkedAtPack || trace.parkedAtMerge)) {
+	// A tray rolls into its Merge lane as it arrives and sits there, whether or not the other has come yet.
+	const seated = !next && !trace.stop && step.merge?.lane !== undefined;
+	if (!next && (trace.parkedAtPack || trace.parkedAtMerge || seated)) {
 		const load = trace.parkedAtPack ? lineToDie(trace, step.index, 0, stride)
 			: step.merge?.lane === undefined ? undefined
 				: seatMerge(laneLoad(trace, step.index), grid?.[step.index]?.direction ?? 0, step.merge.lane, stride);
