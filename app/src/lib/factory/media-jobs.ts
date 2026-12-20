@@ -22,6 +22,7 @@ export interface MediaJob extends Delivery {
 }
 type Queue = BrokerQueue<MediaJob>;
 type Slot = WorkerSlot<MediaJob, Queue>;
+interface SavedSlot { node: string; index: number; queue: string; job: number; started: number; due: number }
 
 /** Transcoding slots per capacity level of a worker machine: FFmpeg runs one job per core. */
 export const slotsPerLevel = 2;
@@ -39,6 +40,8 @@ export class MediaJobs {
 	private readonly queues = new Map<string, Queue>();
 	private slots = new WorkerSlots<MediaJob, Queue>();
 	private signature = '';
+	/** Saved slots waiting for `sync` to rebuild the workers they belong to. */
+	private resuming?: SavedSlot[];
 
 	/** `allocate` hands out request ids, for the requests that carry finished work to storage. */
 	constructor(readonly allocate: () => number, private readonly pickup?: (job: MediaJob, slot: number, at: number) => void) {}
@@ -78,6 +81,39 @@ export class MediaJobs {
 			const from = sources(worker).map(queue => this.queue(queue.id));
 			if (from.length) this.slots.add(worker.id, from, worker.level * (worker.slots ?? slotsPerLevel));
 		}
+		const resuming = this.resuming;
+		this.resuming = undefined;
+		if (!resuming) return;
+		// A restored floor has the workers it was saved with: each job under way goes back on the slot it had.
+		for (const saved of resuming) {
+			const owner = this.queues.get(saved.queue);
+			const job = owner?.jobs.find(job => job.id === saved.job && job.state === 'working');
+			if (!owner || !job) continue;
+			const slot = this.slots.slots.find(slot => slot.node === saved.node && slot.index === saved.index && !slot.job);
+			if (!slot) { owner.fail(job, 0); continue; }
+			slot.job = job;
+			slot.owner = owner;
+			slot.started = saved.started;
+			slot.due = saved.due;
+		}
+	}
+
+	/** Every queue's jobs and every slot's work under way, as plain data for a checkpoint. A job is saved once, in its queue. */
+	save() {
+		const names = new Map<Queue, string>();
+		for (const [id, queue] of this.queues) names.set(queue, id);
+		const slots: SavedSlot[] = [];
+		for (const slot of this.slots.slots) if (slot.job && slot.owner)
+			slots.push({ node: slot.node, index: slot.index, queue: names.get(slot.owner) ?? '', job: slot.job.id, started: slot.started, due: slot.due });
+		return { queues: [...this.queues].map(([id, queue]) => ({ id, jobs: queue.jobs })), slots };
+	}
+	/** Takes back what `save` gave. The slots are filled by the next `sync`, which knows the workers. */
+	restore(saved?: ReturnType<MediaJobs['save']>) {
+		this.queues.clear();
+		this.slots = new WorkerSlots<MediaJob, Queue>();
+		this.signature = '';
+		for (const { id, jobs } of saved?.queues ?? []) this.queue(id).jobs.push(...jobs);
+		this.resuming = saved?.slots;
 	}
 
 	/** Starts queued jobs on free slots. `start` returns how long each one takes and is told which slot took it. */

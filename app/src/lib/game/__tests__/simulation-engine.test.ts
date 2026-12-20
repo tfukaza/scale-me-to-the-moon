@@ -772,6 +772,48 @@ describe('live service', () => {
 		stalled.advanceTo(1500);
 		expect(stalled.world.meters.value('uptime')).toBe(0);
 	});
+	it('saves the jobs in a queue, the work on each slot, the views an event log holds and the row locks', () => {
+		const start: FloorRecord = {
+			buildings: [
+				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+				{ id: 'app', type: 'nodejs', at: { u: 6, v: 0 }, settings: { level: 4 }, modules: servingLayout('app', 4, 4) },
+				{ id: 'db', type: 'postgresql', at: { u: 12, v: -6 }, settings: { level: 4 } },
+				{ id: 's3', type: 's3', at: { u: 20, v: -6 } },
+				{ id: 'queue', type: 'rabbitmq', at: { u: 12, v: 0 } },
+				{ id: 'worker', type: 'ffmpeg', at: { u: 18, v: 0 } },
+				{ id: 'log', type: 'kafka', at: { u: 12, v: 6 } },
+				{ id: 'counts', type: 'clickhouse', at: { u: 18, v: 6 } },
+			],
+			cables: [['modem', 'app'], ['app', 'db'], ['app', 's3'], ['app', 'queue'], ['app', 'log'], ['queue', 'worker'], ['worker', 's3'], ['log', 'counts']]
+				.map(([from, to], i) => ({ id: 'c' + i, type: 'cable' as const, from, to })),
+		};
+		const { board: _board, ...rest } = setup();
+		const media: LiveFloorSetup = {
+			...rest, start, timeline: { events: [] },
+			classes: [
+				{ id: 'view', label: 'Views', op: 'view', perSecond: 60, sizeMB: 0, hot: 0.8, keys: 40, promiseMs: 200 },
+				{ id: 'upload', label: 'Uploads', op: 'upload', perSecond: 6, sizeMB: 120, hot: 0, keys: 100, promiseMs: 1000 },
+			],
+		};
+		const whole = LiveFloor.open(media);
+		whole.advanceTo(6000);
+		expect(whole.world.meters.value('uptime')).toBeGreaterThan(50);
+		// Saved with uploads queued and transcoding and a batch of views waiting for its second to end.
+		const half = LiveFloor.replay(media, [], 2345.5);
+		expect(half.world.meters.value('backlog')).toBeGreaterThan(0);
+		const resumed = LiveFloor.restore(media, JSON.parse(JSON.stringify(half.checkpoint())));
+		resumed.advanceTo(6000);
+		expect(outcome(resumed.world)).toEqual(outcome(whole.world));
+		// The same views straight to the database line up for their video's row, and that waiting is saved too.
+		const locked: LiveFloorSetup = { ...media, start: { ...start, cables: start.cables.filter(c => c.to !== 'log') } };
+		const direct = LiveFloor.open(locked);
+		direct.advanceTo(6000);
+		const paused = LiveFloor.replay(locked, [], 2345.5);
+		const went = LiveFloor.restore(locked, JSON.parse(JSON.stringify(paused.checkpoint())));
+		went.advanceTo(6000);
+		expect(outcome(went.world)).toEqual(outcome(direct.world));
+		expect(direct.world.meters.value('p95') ?? Infinity).toBeGreaterThan(whole.world.meters.value('p95') ?? Infinity);
+	});
 	it('lets modules express a cache-aside read: each Call asks only the machine it is cabled to and leaves by found or miss', () => {
 		const at = (type: string, col: number, row: number, direction: 'up' | 'right' | 'down' | 'left') =>
 			({ id: 'app/' + col + ',' + row, type, cell: { col, row }, direction });

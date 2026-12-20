@@ -256,6 +256,8 @@ export class Factory {
 			lastDeadlineRead: this.lastDeadlineRead,
 			surges: this.surges.checkpoint(),
 			forks: [...this.forks],
+			jobs: this.jobs.save(),
+			views: this.views.save(clock.now),
 		});
 	}
 	restore(data: ReturnType<Factory['checkpoint']> & { versions?: [number,number][]; headlines?: [number,string][] }) {
@@ -328,6 +330,8 @@ export class Factory {
 		}
 		this.surges.restore(data.surges);
 		this.forks = new Map(data.forks ?? []);
+		this.jobs.restore(data.jobs);
+		this.views.restore(data.views);
 		this.history = Array.isArray(data.history) ? data.history.slice(-60) : [];
 		if (!data.successfulResponseHistory)
 			this.history = this.history.map(sample => ({ ...sample, latency: null }));

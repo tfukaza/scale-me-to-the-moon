@@ -66,4 +66,18 @@ export class ViewCounts {
 
 	/** Views `log` holds that no batch has carried yet. */
 	held(log: string) { return this.pending.get(log)?.count ?? 0; }
+
+	/** What each log holds and which rows are locked at `at`, as plain data for a checkpoint. */
+	save(at: number) {
+		return {
+			pending: [...this.pending].map(([log, p]) => ({ log, count: p.count, oldest: p.oldest, keys: [...p.keys], flushing: p.flushing })),
+			rows: this.rows.save(at),
+		};
+	}
+	restore(saved?: ReturnType<ViewCounts['save']>) {
+		this.pending.clear();
+		for (const p of saved?.pending ?? [])
+			this.pending.set(p.log, { count: p.count, oldest: p.oldest, keys: new Set(p.keys), flushing: p.flushing });
+		this.rows.restore(saved?.rows);
+	}
 }

@@ -51,4 +51,15 @@ export class LockReservations {
 
 	/** When `lock` is next free, or 0 if nobody has taken it. */
 	freeAt(lock: string) { return this.free.get(lock) ?? 0; }
+
+	/** The locks still held at `at`, for a checkpoint. One that is free again needs no memory. */
+	save(at: number): [string, number][] {
+		const held: [string, number][] = [];
+		for (const entry of this.free) if (entry[1] > at) held.push(entry);
+		return held;
+	}
+	restore(held: readonly (readonly [string, number])[] = []) {
+		this.free.clear();
+		for (const [lock, free] of held) this.free.set(lock, free);
+	}
 }
