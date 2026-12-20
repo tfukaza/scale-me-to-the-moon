@@ -96,7 +96,7 @@ export const modules: Entry[] = stock.map(([kind, name, description]) => {
 		name,
 		description,
 		group: 'Modules',
-		family: kind === 'read' ? 'Node.js · 1 × 3 edge' : 'Node.js · 1 × 1',
+		family: kind === 'read' ? 'Server platform · 1 × 3 edge' : 'Server platform · 1 × 1',
 		source: 'app/src/lib/pallet/works/grid-floor.ts',
 		play: kind === 'pack' ? undefined
 			: kind === 'splitter' || kind === 'merge' ? undefined
@@ -131,7 +131,7 @@ export const modules: Entry[] = stock.map(([kind, name, description]) => {
 });
 
 modules.push({
-	id: 'module-joint', name: 'Conveyor joint', family: 'Node.js', group: 'Modules',
+	id: 'module-joint', name: 'Conveyor joint', family: 'Server platform', group: 'Modules',
 	description: 'Two nickel shoes bridge a working connection. A crossbar caps an outlet where a pallet cannot continue.',
 	source: 'tools/art/lunar/module-grid.js', art: [moduleArt],
 	play: undefined,

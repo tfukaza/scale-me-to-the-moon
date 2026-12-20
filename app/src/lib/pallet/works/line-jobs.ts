@@ -271,7 +271,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 					schedule(time, pump);
 				};
 				if (gate !== undefined) run.arrival('1', String(gate), via, time => {
-					const routed = tape.record(time, gate, 'copy', w.key, label + ' · Forward to Node.js ' + pad, 1);
+					const routed = tape.record(time, gate, 'copy', w.key, label + ' · Forward to Server platform ' + pad, 1);
 					identify(routed, job, source);
 					if (routed) { routed.departed = at; routed.gate = 'forward'; }
 					run.arrival(String(gate), String(pad), time + messageHopMs, receive, miss(gate, pad, time));

@@ -18,7 +18,7 @@ export function read(storage: Pick<Storage, 'getItem'>, slot: SaveSlot = false) 
 			data.builds &&
 			typeof data.builds === 'object'
 		) {
-			return data as { last: string; completed: unknown[]; builds: Record<string, unknown>; layouts?: Record<string, unknown>; roofs?: Record<string, unknown> };
+			return data as { last: string; completed: unknown[]; builds: Record<string, unknown>; layouts?: Record<string, unknown>; roofs?: Record<string, unknown>; graphs?: Record<string, unknown> };
 		}
 	} catch {
 		// An unreadable browser save should never block the first board.

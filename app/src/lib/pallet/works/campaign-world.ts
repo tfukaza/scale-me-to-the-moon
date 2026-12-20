@@ -38,30 +38,30 @@ function padIds(pads: readonly Pad[]) {
 export function campaignWorld(
 	pads: readonly Pad[],
 	bases: readonly Foundation[],
-	{ standing = () => true, wires = [], roof }: {
+	{ standing = () => true, wires = [], roofs }: {
 		standing?: (pad: number) => boolean;
 		wires?: readonly (readonly [number, number])[];
-		/** The roof program and the pads that run it. */
-		roof?: Pick<GridProgram, 'grid' | 'width'> & { readonly hosts: readonly number[] };
+		/** Each platform's modules by pad. */
+		roofs?: ReadonlyMap<number, Pick<GridProgram, 'grid' | 'width'>>;
 	} = {},
 ): CampaignWorld {
 	const ids = padIds(pads);
 	const floor = new Floor();
-	const roofGrid = roof && { cols: roof.width, rows: roof.grid.length / roof.width };
 	const buildings = pads.slice(0, bases.length).map((pad, i) => {
 		const { u, v, z, tiles, depth } = bases[i];
+		const roof = roofs?.get(i);
 		return Floor.building(padType(pad), { u, v, z }, ids[i], {
 			role: pad.kind, size: depth === undefined ? { tiles } : { tiles, depth },
-			grid: roof?.hosts.includes(i) ? roofGrid : undefined,
+			grid: roof && { cols: roof.width, rows: roof.grid.length / roof.width },
 		});
 	});
-	for (const i of roof?.hosts ?? []) {
+	for (const [i, roof] of roofs ?? []) {
 		const host = buildings[i];
 		if (!(host instanceof Platform)) continue;
-		for (const [cell, block] of roof!.grid.entries()) {
+		for (const [cell, block] of roof.grid.entries()) {
 			if (!block) continue;
 			host.mount(host.id + '/' + cell, block.kind,
-				{ col: cell % roof!.width, row: Math.floor(cell / roof!.width) }, facing[block.direction]);
+				{ col: cell % roof.width, row: Math.floor(cell / roof.width) }, facing[block.direction]);
 		}
 	}
 	for (const [i, building] of buildings.entries()) if (standing(i)) floor.add(building);

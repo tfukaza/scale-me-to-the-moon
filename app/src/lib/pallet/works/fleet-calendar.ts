@@ -74,7 +74,7 @@ const workers = pin(
 	4,
 	'workers',
 	'Worker share',
-	'Split ready capacity between Celery and Node.js. Ingress gets what remains. Compare accepted and published work.',
+	'Split ready capacity between Celery and the server platform. Ingress gets what remains. Compare accepted and published work.',
 	positions([30, 40, 50, 60, 70], '%'),
 );
 const buy = pin(
@@ -86,7 +86,7 @@ const buy = pin(
 );
 const batch = deck(
 	['client', 'Intake'],
-	['app', 'Node.js', 'nodejs'],
+	['app', 'Server platform', 'nodejs'],
 	['worker', 'Rentals', 'node-cloud'],
 	['store', 'Billing', 'terminal'],
 	['worker', 'Celery', 'celery'],
@@ -125,7 +125,7 @@ export const calendarCards: CalendarCard[] = [
 		'Doors on day four',
 		'Nova needs two hosts normally and six on days four and five. Each host has space for two app Pods. Rent enough for the opening without exhausting the weekly grant.',
 		'A warm host saves six hours. Check how many Pods were already serving when the rush began. A spare machine alone cannot answer a request.',
-		deck(['client', 'Tickets'], ['app', 'Node.js', 'nodejs'], ['worker', 'Rentals', 'node-cloud'], ['store', 'Billing', 'terminal']),
+		deck(['client', 'Tickets'], ['app', 'Server platform', 'nodejs'], ['worker', 'Rentals', 'node-cloud'], ['store', 'Billing', 'terminal']),
 		[
 			capacity,
 			lead,
@@ -292,7 +292,7 @@ class LotLedger {
 			if (shipment)
 				mark.input = {
 					label: 'Intake',
-					text: amount(row.accepted) + ' lots accepted by Node.js. Each part represents a full lot.',
+					text: amount(row.accepted) + ' lots accepted by the server platform. Each part represents a full lot.',
 					order: inspectOrder(wanted, wanted.slice(0, Math.floor(row.accepted + 1e-8))).order,
 				};
 			if (row.accepted + 1e-8 < row.demand && !this.slip.focus.has('service')) {

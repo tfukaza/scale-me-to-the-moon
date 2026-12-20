@@ -8,12 +8,13 @@
 	import type { Snippet } from 'svelte';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import type { Glyph } from '$lib/factory/pixel-glyphs';
+	import { dragWindow } from './kit/drag-window';
 
 	let {
 		dialog = $bindable(), body = $bindable(), open, title, subtitle, icon, titleTarget, titleHelp, monitorEvidence, result = false,
-		size = 'standard', fillHeight = false, height, position = 'center', compactHeader = false, inspection = false, tone = 'neutral', closeLabel = 'Close',
+		size = 'standard', fillHeight = false, height, position = 'center', compactHeader = false, inspection = false, modeless = false, tone = 'neutral', closeLabel = 'Close',
 		closeTarget, dismiss, onclose, backdropEffect, toolbar, children, footer, dismissOnBackdrop = true, dimBackdrop = true,
-		frameBackdrop = false, floatingGuide = false, guide, guideAction = () => {},
+		frameBackdrop = false, floatingGuide = false, guide, guideAction = () => {}, remember = true,
 	}: {
 		dialog?: HTMLDialogElement;
 		body?: HTMLDivElement;
@@ -31,6 +32,8 @@
 		position?: 'center' | 'corner';
 		compactHeader?: boolean;
 		inspection?: boolean;
+		/** Open without blocking the floor, but keep the regular window layout. */
+		modeless?: boolean;
 		tone?: 'neutral' | 'live' | 'success' | 'warning';
 		closeLabel?: string;
 		closeTarget?: string;
@@ -46,6 +49,8 @@
 		guide?: TutorialMessage | null;
 		floatingGuide?: boolean;
 		guideAction?: (action: TutorialAction) => void;
+		/** False opens the window at its default position every time instead of where it was dragged. */
+		remember?: boolean;
 	} = $props();
 
 	const titleId = $props.id();
@@ -57,7 +62,7 @@
 	});
 	$effect(() => {
 		if (open === undefined || !dialog) return;
-		const modal = !inspection || narrow.current;
+		const modal = !(inspection || modeless) || narrow.current;
 		if (open) {
 			const focus = dialog.contains(document.activeElement) ? document.activeElement : null;
 			if (dialog.open && dialog.matches(':modal') !== modal) {
@@ -76,8 +81,9 @@
 
 <dialog
 	bind:this={dialog}
+	{@attach dragWindow({ handle: '.window-frame > .title-bar', key: () => icon + ':' + title, remember })}
 	class="game-window window desktop-panel desktop-window" class:fill-height={fillHeight || !!height} class:clear-backdrop={!dimBackdrop}
-	class:frame-backdrop={frameBackdrop} class:inspection class:compact-header={compactHeader || inspection}
+	class:frame-backdrop={frameBackdrop} class:inspection class:modeless class:compact-header={compactHeader || inspection}
 	style:--window-height={height}
 	data-size={size}
 	data-position={position}
@@ -227,6 +233,8 @@
 		--window-width: 390px;
 		--window-height: min(72dvh, calc(100dvh - var(--dock-clearance, 106px) - 24px));
 	}
+	/* A modeless window is not in the top layer: center it over the floor itself. */
+	.modeless { position: fixed; z-index: 8; inset: 0; margin: auto; height: fit-content; }
 	.inspection { font: var(--game-label); }
 	.compact-header header { padding-block: 0; gap: 3px; }
 	.compact-header h2 { font: 15px/1.25 var(--lunar-pixel); }

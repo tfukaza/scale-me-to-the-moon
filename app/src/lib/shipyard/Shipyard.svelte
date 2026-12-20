@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { dragWindow } from '$lib/ui/kit/drag-window';
 	import { fabricBranches } from '../pallet/works/cable-key';
 	import { itinerary } from './cable-run';
 	import PodTemplate from './PodTemplate.svelte';
@@ -87,6 +88,8 @@
 	let canvas: HTMLCanvasElement;
 	let rail = $state(0);
 	let brief = $state(false);
+	// × on the mission window hides it behind a one-line key that restores it.
+	let missionHidden = $state(false);
 	let pocket = $state(false);
 	let footerHeight = $state(0);
 	let art = $state.raw<Awaited<ReturnType<typeof loadArt>>>();
@@ -980,7 +983,12 @@
 		/>
 	{:else}
 		<header class="desktop-panel" class:besideMission>
-			<div class="mission window desktop-frame">
+			{#if missionHidden}
+				<button class="mission-reopen desktop-panel" title="Show the mission" onclick={() => (missionHidden = false)}
+					><PixelIcon name="Crosshair" />{goal}/{total} · {job.name}</button
+				>
+			{:else}
+			<div class="mission window desktop-frame" {@attach dragWindow({ key: 'shipyard-mission' })}>
 				<div class="row title-bar game-titlebar">
 					<button aria-label="Previous goal" disabled={!onprevious} onclick={onprevious}
 						><PixelIcon name="ChevronLeft" /></button
@@ -997,6 +1005,9 @@
 					</h1>
 					<button aria-label="Next goal" disabled={!onnext} onclick={onnext}
 						><PixelIcon name="ChevronRight" /></button
+					>
+					<button class="window-close" aria-label="Hide mission" title="Hide mission" onclick={() => { brief = false; missionHidden = true; }}
+						><PixelIcon name="X" size={14} /></button
 					>
 				</div>
 				{#if trip}
@@ -1037,6 +1048,7 @@
 					</div>
 				{/if}
 			</div>
+			{/if}
 			<div class="readings console window desktop-frame">
 				<b
 					>{#if finished}<small class="peak">Peak</small>{/if}{(finished

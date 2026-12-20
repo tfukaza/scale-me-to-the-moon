@@ -9,9 +9,9 @@ import { bench, fit, type Feed, type Goal, type LineCard, type StationPlan, type
 
 const desks = bench(
 	['client', 'Readers'],
-	['app', 'Node.js', 'nodejs'],
+	['app', 'Server platform', 'nodejs'],
 	['queue', 'RabbitMQ', 'rabbitmq'],
-	['worker', 'Node.js worker', 'nodejs'],
+	['worker', 'Server platform worker', 'nodejs'],
 	['store', 'PostgreSQL', 'postgresql'],
 );
 const readList = fit(
@@ -108,9 +108,9 @@ function edition(
 		pads: cache
 			? bench(
 					['client', 'Readers'],
-					['app', 'Node.js', 'nodejs'],
+					['app', 'Server platform', 'nodejs'],
 					['queue', 'RabbitMQ', 'rabbitmq'],
-					['worker', 'Node.js worker', 'nodejs'],
+					['worker', 'Server platform worker', 'nodejs'],
 					['store', 'SQL + Redis'],
 				)
 			: desks,

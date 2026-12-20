@@ -1,8 +1,9 @@
-import { roofWidth, roofTiles, origin, intake, reply, belt, roofGrid, fork, lookupGrid } from '../../game/resources/node-program';
+import { roofWidth, roofTiles, origin, intake, reply, belt, roofGrid, fork, lookupGrid, defaultRoof } from '../../game/resources/node-program';
 import type { Direction } from '../../game/resources/module-grid';
 import { programPins, programSockets } from './roof-program';
 import { profileGoal, type Scenario } from './scenario';
-import type { Line, OrderCard } from './types';
+import type { Build, Line, OrderCard } from './types';
+import { emptyBuild } from './build-graph';
 import { kitPath, packPath, type KitCard } from './kit-path';
 import { tableProgram } from './table-program';
 import { depotRounds } from './depot-orders';
@@ -38,95 +39,87 @@ const local = profile(kitPath, 'guestbook');
 const handoff = kitPath.extra!.get(local)!;
 const launch = profile(kitPath, 'catalog');
 const bell = profile(kitPath, 'catalog', 2);
-const servicePads = handoff.pads.map((pad, i) => i === 3 ? { ...pad, routesFrom: 1 } : pad);
 const lanes = launch.sockets[0];
-// The launch dock stands on the starting platform. The player builds the
-// Node.js platform and the shared server, and wires the dock to Node.js.
-// A second platform is reached only through the load balancer.
+// The launch dock stands on the starting platform. The player places any
+// number of Node.js platforms, PostgreSQL servers and load balancers and
+// runs fibers between them. Wiring alone decides the request path: the dock
+// feeds a load balancer or one Node.js, the balancer takes turns between the
+// platforms wired to it, and a platform wired to PostgreSQL shares its rows.
+// A platform without that fiber needs a SQLite file fitted on it.
+const palette: KitCard['palette'] = [
+	{ type: 'nodejs', kind: 'app', name: 'Server platform' },
+	{ type: 'postgresql', kind: 'store', name: 'PostgreSQL' },
+	{ type: 'nginx', kind: 'app', name: 'Load balancer' },
+];
 const serviceParts: KitCard['sockets'] = [
 	{
-		pad: 0, jack: 1, construction: 'target', title: 'Outbound',
-		help: 'Connect the launch dock to Node.js. Without this fiber no request reaches the app.',
-		options: ['Loose', 'Fiber'], parts: [{ inlet: false }, { inlet: true }],
-	},
-	{
-		pad: 4, jack: 3, construction: 'both', title: 'Node.js 2',
-		help: 'A second Node.js platform runs the same roof program on its own CPU, with its own local file. Only the load balancer sends it requests.',
-		options: ['Loose', 'Fiber'], parts: [{ apps: 1 }, { apps: 2 }],
-	},
-	local.sockets[0],
-	{
-		...lanes, jack: 1, construction: 'source', dialLabel: true,
-		help: 'One fiber rents the shared server for both platforms. Each lane adds 3 credits. Removing the fiber ends the lease.',
-		options: ['Released', ...lanes.options],
-		parts: [{ db: false, disks: 1 }, ...lanes.parts.map(part => ({ ...part, db: true }))],
-	},
-	launch.sockets[1],
-	{
-		pad: 0, jack: 4, construction: 'target', title: 'Load balancer',
-		help: 'With this fiber the dock sends every request to the load balancer. It takes turns between the Node.js platforms wired to it.',
-		options: ['Loose', 'Fiber'], parts: [{ balanced: false }, { balanced: true }],
-	},
-	{
-		pad: 4, jack: 1, construction: 'both', title: 'Balanced',
-		help: 'Lets the load balancer send requests to the first Node.js platform too.',
-		options: ['Loose', 'Fiber'], parts: [{ balancedFirst: false }, { balancedFirst: true }],
+		...lanes, building: 'postgresql', dialLabel: true,
+		help: 'Each lane runs one query at a time and adds 3 credits. Every rented PostgreSQL server pays for its lanes.',
 	},
 ];
+// Every server platform carries its own modules (`PlacedBuilding.roof`), so
+// the card has no shared program sockets. `roof` keeps the module speed.
 const roof = { offset: serviceParts.length, width: roofWidth, speed: 4 };
-const shop = {
-	pads: servicePads, sockets: [...serviceParts, ...programSockets(1, roofTiles)],
-	roof, fixed: { api: 2 }, links: undefined,
+const shop = { pads: [handoff.pads[0]], palette, sockets: serviceParts, roof, fixed: { api: 2 }, links: undefined };
+// A platform that sends every tray to its Call: In → Belt → Call, with a
+// Reply under each return well.
+const served = roofGrid({ 1: origin, 4: { kind: 'in', direction: 0 }, 5: belt(3), 6: reply, 7: reply });
+// Starting constructions. Buildings with a null site are seated by the floor.
+// Host order is placement order: the first platform is host 1 in an outage.
+const dock = { id: 0, type: 'dock', site: { x: 0, y: 0 } } as const;
+const node = (id: number) => ({ id, type: 'nodejs', site: null, size: defaultRoof, roof: served, sqlite: true } as const);
+const balancedPair: Build = {
+	buildings: [dock, node(1), node(2), { id: 3, type: 'nginx', site: null }],
+	cables: [{ a: 0, b: 3 }, { a: 3, b: 1 }, { a: 3, b: 2 }],
 };
-function serviceStart(equipment: number[], empty: Direction = 3) {
-	const grid = roofGrid({
-		1: origin, 4: { kind: 'in', direction: 0 },
-		5: { kind: 'filter', direction: 0, found: 3, miss: empty }, 6: reply, 7: reply,
-	});
-	return [...equipment, ...programPins(grid)];
-}
+const sharedRows: Build = {
+	buildings: [...balancedPair.buildings, { id: 4, type: 'postgresql', site: null }],
+	cables: [...balancedPair.cables, { a: 1, b: 4 }, { a: 2, b: 4 }],
+};
 // Keep kit 1 for Rae. Each later crew asks for a different unedited kit.
 // Packing regenerates the stamps and shelf contents for these new IDs.
-function busyDay(batch: KitCard, start: number[], promise: string, brief: string) {
+function busyDay(batch: KitCard, settings: number[], promise: string, brief: string, budget = 14) {
 	const requests = [
 		...local.load.requests,
 		...batch.load.requests.map(r => ({ ...r, key: r.key + 1, at: r.at + 250 })),
 	];
 	return packPath({
-		...batch, ...shop, start: serviceStart(start), promise, brief,
+		...batch, ...shop, start: settings, startBuild: sharedRows, promise, brief,
 		load: { ...handoff.load, outages: undefined, requests },
 		callers: [...local.load.requests.map(() => rae),
 			...requests.slice(local.load.requests.length).map(({ key }, i) => ({
 				id: 'crew-' + i, name: 'Crew ' + (i + 1), subject: 'kit ' + (key + 1),
 			}))],
-		check: [{ metric: 'good', target: requests.length }, ...batch.check.slice(1)],
+		check: [{ metric: 'good', target: requests.length }, { metric: 'budget', target: budget, max: true }],
 	});
 }
 const service = scenario('kit-service', 'Learn the Basics',
 	'New to Scale Me to the Moon? This tutorial teaches the basics of the game: build a small backend, run it and make sure every rocket crew gets the right parts.',
 	kitPath, [
 		{ followup: 'Save the nozzle. Return two matching copies.', card: {
-			...nozzle, ...shop, callers: nozzle.load.requests.map(() => rae), fixed: { api: 2 }, load: { ...nozzle.load, double: 3, balancer: 4 },
+			...nozzle, ...shop, callers: nozzle.load.requests.map(() => rae), fixed: { api: 2 }, load: nozzle.load,
 			title: 'The night shift', promise: '3 trips · 80 ms each · no rental',
-			brief: 'Node.js starts with its own SQLite file. One loaded tray brings a nozzle. Two empty trays request copies. Which trays reach Call before Reply?',
+			brief: 'Place a server platform, run a fiber from the launch dock and fit its modules. Fit SQLite so the platform has a local file. One loaded tray brings a nozzle and two empty trays request copies. Every tray must reach Call before Reply.',
 			lesson: 'One local file held the new nozzle for both pickups. The receipt confirmed the save. The copies showed which revision the crew could actually read.',
-			start: serviceStart([0, 0, 1, 0, 0, 0, 0], 0), check: [{ metric: 'good', target: 3 }, { metric: 'rent', target: 0, max: true }],
+			start: [0], startBuild: emptyBuild(),
+			check: [{ metric: 'good', target: 3 }, { metric: 'rent', target: 0, max: true }],
 		} },
 		{ followup: 'A rolling deploy. Save on one platform, pick up on the other.', card: {
-			...handoff, ...shop, callers: handoff.load.requests.map(() => rae), start: serviceStart([1, 1, 1, 0, 0, 1, 1]), promise: 'Save on one · read on the other · 70 ms each · 11 cr',
-			brief: 'Both Node.js platforms start with fins. A rolling deploy restarts Node.js 2 until 60 ms, so Node.js takes the save. Node.js then restarts at 70 ms, so the pickup, 90 ms later, must go to Node.js 2. Return the new part within 70 ms per trip. The platforms cost 8 credits together, plus 3 per disk lane. Spend at most 11.',
+			...handoff, ...shop, callers: handoff.load.requests.map(() => rae), start: [0], startBuild: balancedPair,
+			promise: 'Save on one · read on the other · 70 ms each · 11 cr',
+			brief: 'Both server platforms start with fins. A rolling deploy restarts Server platform 2 until 60 ms, so Server platform takes the save. Server platform then restarts at 70 ms, so the pickup, 90 ms later, must go to Server platform 2. Return the new part within 70 ms per trip. The platforms cost 8 credits together, plus 3 per disk lane. Spend at most 11.',
 			check: [{ metric: 'good', target: 2 }, { metric: 'budget', target: 11, max: true }],
 		} },
-		{ followup: 'After pickup, 12 crews arrive 15 ms apart.', card: busyDay(launch, [1, 1, 0, 1, 0, 1, 1],
+		{ followup: 'After pickup, 12 crews arrive 15 ms apart.', card: busyDay(launch, [0],
 			'14 trips · 90 ms each · 14 cr',
 			'Repeat the save and the pickup on the second platform. Then twelve crews order different kits 15 ms apart. Serve all 14 trips within 90 ms each. The hosts cost 8 credits together and each disk lane costs 3. Spend at most 14.') },
-		{ followup: 'After pickup, 20 crews arrive together.', card: busyDay(bell, [1, 1, 0, 2, 0, 1, 1],
-			'22 trips · 350 ms each · 14 cr',
-			'Keep the handoff working. Then twenty crews arrive together. Serve every trip within 350 ms using the same 14 credits. Compare the wait for a connection with the time each query spends on disk.') },
-	], 'kit-service-roof');
+		{ followup: 'After pickup, 20 crews arrive together.', card: busyDay(bell, [1],
+			'22 trips · 350 ms each · 16 cr',
+			'Keep the handoff working. Then twenty crews arrive together. Serve every trip within 350 ms and spend at most 16 credits. Each server platform costs 4 and each disk lane 3. Watch where the trays wait: on a platform, or on disk?', 16) },
+	], 'kit-service-platforms');
 
 const depot = scenario('blueprint-depot', 'The blueprint depot',
-	'Find the newest cones that fit a pilot’s engine. Decide what PostgreSQL should return and what Node.js can check on the belt.',
+	'Find the newest cones that fit a pilot’s engine. Decide what PostgreSQL should return and what the server platform can check on the belt.',
 	tableProgram, depotRounds, 'blueprint-depot-roof');
 
 const press = repairsLab.cards[0];
@@ -233,7 +226,7 @@ const exhibit = scenario('museum-tickets', 'The museum’s launch tickets',
 		{ followup: 'Six scans request the same fins.', card: {
 			...tickets, ...printDesk, callers: visitors, start: [0, 0, 0, ...direct],
 			promise: '6 scans · 75 ms each · 1 origin read',
-			brief: 'Sol and five friends scan the same fins ticket. Count trips to PostgreSQL. On the Node.js roof, a Call can ask the cache. Found returns a copy. Miss returns the empty ticket. Fetching the original after a miss fills the shelf.',
+			brief: 'Sol and five friends scan the same fins ticket. Count trips to PostgreSQL. On the server platform, a Call can ask the cache. Found returns a copy. Miss returns the empty ticket. Fetching the original after a miss fills the shelf.',
 			lesson: 'Sol paid for a shelf check and an origin read. The next five visitors could take copies from the shelf. Even the first visitor had to get her kit on time.',
 		} },
 		{ followup: 'Save a nozzle at 155 ms. Read it at 207 ms.', card: {
@@ -266,7 +259,7 @@ const encoders = premiere.sockets.slice(1);
 const producer = { offset: encoders.length, width: roofWidth, speed: 4, options: { broker: true } };
 const studio = {
 	roof: producer,
-	pads: [{ kind: 'app', name: 'Node.js', type: 'nodejs' as const }, ...premiere.pads.slice(1)],
+	pads: [{ kind: 'app', name: 'Server platform', type: 'nodejs' as const }, ...premiere.pads.slice(1)],
 	links: [[0, 1], [1, 2], [1, 3]],
 	fixed: { discipline: 'strict' },
 	sockets: [...encoders, ...programSockets<StationPlan>(0, roofTiles, undefined, producer.options)],

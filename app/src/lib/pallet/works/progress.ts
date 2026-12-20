@@ -4,6 +4,8 @@ import { tileOwners } from '../../game/resources/module-grid';
 import { passes } from './playback';
 import { validLayout, type Layout } from './construction';
 import type { Shift } from './catalog';
+import type { Build } from './types';
+import { layoutOf, validBuild } from './build-graph';
 import { loadable as loadableYard, valid as validYard } from '../../shipyard/layout';
 import { read, saveKey, type SaveSlot } from './save-slot';
 
@@ -13,6 +15,8 @@ interface Progress {
 	last: string;
 	completed: string[];
 	builds: Map<string, readonly number[]>;
+	/** Palette cards: the free-form construction beside its setting and roof pins. */
+	graphs: Map<string, Build>;
 }
 
 /** Saved builds have no timestamps. If the last goal was retired, resume
@@ -41,6 +45,7 @@ export function resume(
 	const layouts = new Map<string, Layout>();
 	const roofs = new Map<string, RoofSize>();
 	const builds = new Map<string, readonly number[]>();
+	const graphs = new Map<string, Build>();
 	const completed: string[] = [];
 	const cleared = new Set(data?.completed);
 	let last = boards[0].key;
@@ -50,6 +55,11 @@ export function resume(
 		if (!roof && cleared.has(board.key)) completed.push(board.key);
 		const saved = data?.builds[board.key];
 		if (!Array.isArray(saved)) continue;
+		// A palette card keeps its construction separately. Without a valid
+		// one, the pins belong to an older installation: drop the save.
+		const graph = data?.graphs?.[board.key];
+		const built = board.card.palette ? (validBuild(board.card, graph) ? graph : undefined) : undefined;
+		if (board.card.palette && !built) continue;
 		if (board.card.shipyard) {
 			if (loadableYard(saved)) builds.set(board.key, saved);
 			continue;
@@ -76,16 +86,18 @@ export function resume(
 				roofs.set(board.key, size);
 			}
 			builds.set(board.key, pins);
+			if (built) graphs.set(board.key, built);
+			const measured = () => built && board.measureBuild ? board.measureBuild(built, pins) : board.measure(pins);
 			if (roof && cleared.has(board.key) &&
-				(size || saved.length === start.length || board.measure(pins).checks.every(passes)))
+				(size || saved.length === start.length || measured().checks.every(passes)))
 				completed.push(board.key);
-			const layout = data?.layouts?.[board.key];
-			if (validLayout(layout, board.card.pads.length)) layouts.set(board.key, layout);
+			const layout = built ? layoutOf(built) : data?.layouts?.[board.key];
+			if (validLayout(layout, built ? built.buildings.length : board.card.pads.length)) layouts.set(board.key, layout);
 		}
 	}
 	if (slot === 'scenarios' && data?.last && data.last !== last && builds.size)
 		last = continuation(boards, builds, completed) ?? last;
-	return { last, completed, builds, layouts, roofs };
+	return { last, completed, builds, graphs, layouts, roofs };
 }
 
 // Keep only fitted parts and cleared keys. Playback, traffic and undo history
@@ -99,12 +111,15 @@ export function record(
 	slot: SaveSlot = false,
 	layout?: Layout,
 	roofSize?: RoofSize,
+	/** Required with `pins` on a palette card; its sites replace `layout`. */
+	build?: Build,
 ) {
 	const progress = resume(storage, boards, slot);
 	// Opening a goal updates Continue without committing an inherited
 	// installation. Save a real edit and its foundations as one checkpoint.
-	if (pins && (!board.card.shipyard || validYard(pins))) {
+	if (pins && (!board.card.shipyard || validYard(pins)) && (!board.card.palette || validBuild(board.card, build))) {
 		progress.builds.set(board.key, pins);
+		if (build) progress.graphs.set(board.key, build);
 		if (layout) progress.layouts.set(board.key, layout);
 		if (roofSize) progress.roofs.set(board.key, roofSize);
 		else progress.roofs.delete(board.key);
@@ -118,6 +133,7 @@ export function record(
 			builds: Object.fromEntries(progress.builds),
 			layouts: Object.fromEntries(progress.layouts),
 			roofs: Object.fromEntries(progress.roofs),
+			graphs: Object.fromEntries(progress.graphs),
 		}),
 	);
 	return wins;

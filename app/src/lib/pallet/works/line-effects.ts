@@ -148,7 +148,7 @@ export class Effects {
 
 	blocked(job: Work, at: number, reason: 'full' | 'offline' | 'interrupted' = 'offline') {
 		const text = this.batch.host
-			? job.kind + ' #' + job.key + (reason === 'full' ? ' · Node.js intake full' : ' · host offline')
+			? job.kind + ' #' + job.key + (reason === 'full' ? ' · Server platform intake full' : ' · host offline')
 			: 'Upload #' + job.key + ' never reached the queue';
 		const mark = this.tape.record(at, 0, 'drop', job.key, text);
 		if (mark && this.batch.host) {
@@ -192,7 +192,7 @@ export class Effects {
 				: release
 					? 'release'
 					: 'held';
-		const medium = this.plan.durable ? 'PostgreSQL' : 'Node.js RAM';
+		const medium = this.plan.durable ? 'PostgreSQL' : 'Server platform RAM';
 		const mark = this.tape.record(
 			at,
 			this.plan.durable ? 4 : 0,

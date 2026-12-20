@@ -52,10 +52,12 @@ export interface KitCard extends PathCard {
 	showQuery?: boolean;
 }
 function shelfName(origin: number, load: KitCard['load'], split: boolean) {
-	if (origin === 1) return load.double === undefined ? 'SQLite' : 'SQLite 1';
-	if (origin === load.double) return 'SQLite 2';
+	const hosts = load.hostPads;
+	if (hosts?.includes(origin)) return hosts.length > 1 ? 'SQLite ' + (hosts.indexOf(origin) + 1) : 'SQLite';
+	if (!hosts && origin === 1) return load.double === undefined ? 'SQLite' : 'SQLite 1';
+	if (!hosts && origin === load.double) return 'SQLite 2';
 	if (origin === load.edge) return 'Cache';
-	if (split) return origin === 2 ? 'Owner A' : 'Owner B';
+	if (split) return origin === (load.primary ?? 2) ? 'Owner A' : 'Owner B';
 	return origin === load.secondary ? 'Replica' : 'PostgreSQL';
 }
 function inspect(trial: PacketLine, card: Application<KitCard>) {
@@ -94,7 +96,7 @@ function inspect(trial: PacketLine, card: Application<KitCard>) {
 	}
 	for (const [d, mark] of trial.blocked) {
 		mark.request = request(d);
-		if (mark.routeFault?.kind === 'reply') mark.diagnosis = { pad: mark.pad, summary: 'Reply blocked at Node.js' };
+		if (mark.routeFault?.kind === 'reply') mark.diagnosis = { pad: mark.pad, summary: 'Reply blocked at the server platform' };
 		const missing = inspectOrder(expected(d), []);
 		if (callers.get(d)?.refusal) missing.slip = { ...missing.slip, complete: false };
 		Object.assign(mark, missing);
@@ -263,7 +265,7 @@ function inspect(trial: PacketLine, card: Application<KitCard>) {
 			' ms' +
 			(result.slip.late ? ' · late' : '') +
 			(card.showQuery && query ? ' · ' + query.busy + ' busy at admission · ' + query.serviceMs + ' ms query' : '');
-		if (d.put && card.fixed.copy && origin === 2) {
+		if (d.put && card.fixed.copy && origin === (card.load.primary ?? 2)) {
 			const remote = trial.appliedAtReply.get(d);
 			const stock = remote ? unpack(remote.contents, remote.key, remote.version, 'secondary') : [];
 			mark.input = {
@@ -340,7 +342,7 @@ chapter(
 			title: 'The new nozzle',
 			promise: 'Save once · Return 2 copies · 80 ms each',
 			brief:
-				'A nozzle replaces the fins. Wire the dock, Node.js and PostgreSQL. Fit a Reply after the Call. Return a save receipt and two copies of the new kit within 80 ms each.',
+				'A nozzle replaces the fins. Wire the dock, the server platform and PostgreSQL. Fit a Reply after the Call. Return a save receipt and two copies of the new kit within 80 ms each.',
 			lesson:
 				'A loaded tray changed the row. Two empty trays came back with clones. Saving the kit and returning the receipt are separate operations.',
 		},
@@ -362,7 +364,7 @@ const [catalog] = chapter('catalog', [
 		check: [{ metric: 'good', target: 12 }, counterLease],
 		showQuery: true,
 		brief:
-			'Twelve crews arrive 15 ms apart. Return each kit in 90 ms. You have 14 lease credits. Node.js uses 8 and each PostgreSQL lane costs 3.',
+			'Twelve crews arrive 15 ms apart. Return each kit in 90 ms. You have 14 lease credits. The server platform uses 8 and each PostgreSQL lane costs 3.',
 		lesson:
 			'The first clone still took 32 ms to make. A second lane let the next crew start before it finished. More lanes would exceed the lease.',
 	},
@@ -374,7 +376,7 @@ const [catalog] = chapter('catalog', [
 		check: [{ metric: 'good', target: 20 }, counterLease],
 		showQuery: true,
 		brief:
-			'All 20 crews arrive together. Return each kit in 350 ms. Same 14 credits, 8 for Node.js and 3 per lane. Where does the last tray wait?',
+			'All 20 crews arrive together. Return each kit in 350 ms. Same 14 credits, 8 for the server platform and 3 per lane. Where does the last tray wait?',
 		lesson:
 			'PgBouncer held some trays outside PostgreSQL. Both lanes stayed busy and the last query took 32 ms. A single connection would leave a lane idle.',
 	},
@@ -395,7 +397,7 @@ const [overnight] = chapter(
 			attachment({
 				...base.sockets[0],
 				title: 'Kit storage',
-				help: 'This setting applies to every Node.js host. Each uses its own SQLite file or reaches the same PostgreSQL server over fiber.',
+				help: 'This setting applies to every server platform. Each uses its own SQLite file or reaches the same PostgreSQL server over fiber.',
 			}, 1, 'sqlite'),
 			{ ...base.sockets[1], options: ['Rented', 'Released'] },
 		],
@@ -420,14 +422,14 @@ extra.set(overnight, {
 	...overnight,
 	title: 'The second host',
 	brief:
-		'Both Node.js platforms start with fins. A rolling deploy restarts Node.js 2 until 60 ms, so the first platform takes the save. Then Node.js restarts at 70 ms, so the load balancer sends the pickup to Node.js 2. What will it send back? Run, then compare Last save and Delivery. Each trip has 70 ms. No lease cap.',
+		'Both server platforms start with fins. A rolling deploy restarts Server platform 2 until 60 ms, so the first platform takes the save. Then the first platform restarts at 70 ms, so the load balancer sends the pickup to Server platform 2. What will it send back? Run, then compare Last save and Delivery. Each trip has 70 ms. No lease cap.',
 	lesson:
 		'The first platform saved the nozzle in PostgreSQL. The second could read the same row. Two local files that started alike had no way to share the edit.',
 	pads: [
 		overnight.pads[0],
-		{ kind: 'app', name: 'Node.js', type: 'nodejs' as const },
+		{ kind: 'app', name: 'Server platform', type: 'nodejs' as const },
 		overnight.pads[2],
-		{ kind: 'app', name: 'Node.js 2', type: 'nodejs' as const, settingsFrom: 1 },
+		{ kind: 'app', name: 'Server platform 2', type: 'nodejs' as const, settingsFrom: 1 },
 		balancerPad,
 	],
 	links: [[0, 4], [4, 1], [4, 3]],
@@ -482,7 +484,7 @@ extra.set(edition, packPath({
 	title: 'Two at the gate',
 	promise: '8 kits · 64 ms each · 7 cr',
 	brief: 'Two pallets arrive together, twice. The tray with a receipt needs the new nozzle. Visitors accept either kit. The replica is provided. Budget 3 for disk, 2 per 1× floor and 1 per waiting place. A 2× CPU doubles the floor price.',
-	lesson: 'A replica can split the reads only after Node.js accepts them. A waiting rack or a second floor admitted the pair. The save receipt still needed the primary.',
+	lesson: 'A replica can split the reads only after the server platform accepts them. A waiting rack or a second floor admitted the pair. The save receipt still needed the primary.',
 	sockets: [
 		...edition.sockets,
 		{ ...mount(1, 'api', 'Floors', 'One request per floor. Copies share the same host.',
@@ -548,7 +550,7 @@ chapter(
 				...base.sockets[0],
 				title: 'PostgreSQL B',
 				options: ['Unwired', 'Connect'],
-				help: 'Attach a second independent owner to Node.js.',
+				help: 'Attach a second independent owner to the server platform.',
 			},
 			sorter('writeToB', 'Loaded → B'),
 			sorter('readToB', 'Empty → B'),

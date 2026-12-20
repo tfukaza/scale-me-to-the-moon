@@ -159,7 +159,7 @@ export const yard: Entry[] = [
 		id: 'pod-template',
 		name: 'Pod template',
 		group: 'Compute',
-		family: 'Node.js · 4 × 4',
+		family: 'Server platform · 4 × 4',
 		description:
 			'Fit one read program across a service. Each Pod can keep local copies for opens or prints. Fit a clip to share overlapping reads for the same drawing on one Pod. The tables stay shared.',
 		source: 'app/src/lib/shipyard/template.ts',

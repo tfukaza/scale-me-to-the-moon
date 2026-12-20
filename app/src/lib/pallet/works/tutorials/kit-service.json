@@ -1,0 +1,50 @@
+{
+	"level": "kit-service",
+	"goals": [
+		{
+			"goal": 1,
+			"steps": [
+				{ "when": "remove-tool", "target": "tool.remove",
+					"text": "Click a building or cable to remove it. Pick Remove again to cancel." },
+				{ "when": { "placing": "nodejs" }, "until": { "built": "nodejs" }, "target": "floor.ghost",
+					"text": "Press on the floor and drag out a server platform, at least 3 × 3. Let go to build it." },
+				{ "until": { "built": "nodejs" }, "target": "picker.nodejs",
+					"text": "Rae’s crew sends parts up the crane. A server platform runs the app that answers them. Open Buildings and pick Server platform." },
+				{ "when": { "not": "fiber-tool" }, "until": { "wired": ["dock", "nodejs"] }, "target": "tool.fiber",
+					"text": "Connect the crane to the server platform so requests can reach it. Pick Fiber." },
+				{ "when": { "lead": "none" }, "until": { "wired": ["dock", "nodejs"] }, "target": "building.dock",
+					"text": "Press on Launch dock and pull the fiber onto the server platform." },
+				{ "when": { "lead": "nodejs" }, "until": { "wired": ["dock", "nodejs"] }, "target": "building.dock",
+					"text": "Pull the fiber onto Launch dock, or click it." },
+				{ "until": { "wired": ["dock", "nodejs"] }, "target": "building.nodejs",
+					"text": "Pull the fiber onto the server platform, or click it." },
+				{ "when": "fiber-tool", "target": "tool.fiber",
+					"text": "Pick Fiber again to put it away." },
+				{ "when": { "not": "platform-open" }, "until": { "all": [{ "fitted": { "reply": 2 } }, { "feeds": ["belt", "call"] }, { "fitted": "sqlite" }] }, "target": "building.nodejs",
+					"text": "The platform is empty. Click it to open its settings and fit modules." },
+				{ "when": { "module-tool": "call" }, "until": { "fitted": "call" }, "target": "platform.cell.call",
+					"text": "Click a cell on the back edge. A Call faces out through the edge it stands on." },
+				{ "until": { "fitted": "call" }, "target": "module.call",
+					"text": "A Call saves loaded trays and fetches copies for empty ones. Pick Call." },
+				{ "until": { "fitted": "sqlite" }, "target": "module.sqlite",
+					"text": "The Call needs somewhere to keep the parts. Pick SQLite to fit a local file on the platform’s corner." },
+				{ "when": { "module-tool": "in" }, "until": { "fitted": "in" }, "target": "platform.cell.in",
+					"text": "Fit In on the left edge, one row in front of the Call." },
+				{ "until": { "fitted": "in" }, "target": "module.in",
+					"text": "Requests enter the platform through In. Pick In." },
+				{ "when": { "module-tool": "belt" }, "until": { "feeds": ["belt", "call"] }, "target": "platform.cell.belt",
+					"text": "Press R until the arrow points to the Call, then click the cell in front of it, next to In." },
+				{ "until": { "feeds": ["belt", "call"] }, "target": "module.belt",
+					"text": "A Belt carries each tray from In to the Call. Pick Belt." },
+				{ "when": { "module-tool": "reply" }, "until": { "fitted": { "reply": 2 } }, "target": "platform.cell.reply",
+					"text": "Fit a Reply in front of each of the Call’s two return cells, to its right." },
+				{ "until": { "fitted": { "reply": 2 } }, "target": "module.reply",
+					"text": "The Call sends each result back out through the two cells to its right. Pick Reply." },
+				{ "when": "attempted", "until": "ran", "target": "transport.run",
+					"text": "Run the orders again." },
+				{ "until": "ran", "target": "transport.run",
+					"text": "Run the orders. Watch each tray ride In → Belt → Call → Reply." }
+			]
+		}
+	]
+}

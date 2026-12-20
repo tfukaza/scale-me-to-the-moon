@@ -5,7 +5,7 @@ import type { Fitted, Mark, PodState } from './types';
 
 type Node = InfrastructureFrame['nodes'][number];
 const names: Record<Image, string> = {
-	nodejs: 'Node.js',
+	nodejs: 'Server platform',
 	ffmpeg: 'FFmpeg',
 	otel: 'OTel',
 	postgresql: 'PostgreSQL',

@@ -22,7 +22,7 @@
 	import { failedTicket, ticketName, roofCursor, type FollowRows, type RowWindow, type RoofResize, type ProgramReplay, type ProgramTrace } from './roof-program';
 
 	const desktop = new MediaQuery('(min-width: 960px)');
-	let { openHost, resize, inspector, mounts, trip, ontrip, uplinkFocus, previousLine, stepped, oninspect, onunpin, rowFocus, onrows, reduced, sockets, pins, program, host, time, resetKey, onedit, onalign, onindex, onpick, seek, onservice, oncustomer }: {
+	let { openHost, resize, inspector, mounts, trip, ontrip, uplinkFocus, previousLine, stepped, oninspect, onunpin, rowFocus, onrows, reduced, sockets, pins, program, host, time, resetKey, onedit, onalign, onindex, onpick, seek, onservice, oncustomer, onclose }: {
 		openHost: OpenHost;
 		resize?: RoofResize;
 		mounts?: readonly LineMount[];
@@ -50,6 +50,8 @@
 		seek: (time: number, index?: number) => void;
 		onservice: () => void;
 		oncustomer: (id: string, start: number, submission: number) => void;
+		/** Leaves the roof for the floor. */
+		onclose?: () => void;
 	} = $props();
 	let height = $state(0);
 	const ticketId = $props.id();
@@ -138,7 +140,7 @@
 </script>
 
 <div class="bench" class:clearance={!!program.table || policies} class:policies class:cache class:jobs class:uplink={!!uplink} bind:clientHeight={height}>
-	<ProgramFloor {openHost} {resize} {mounts} {inspector} {reduced} grid={program.grid} width={program.width} options={program.options} storage={program.storage} table={program.table} {onindex} {onpick} traces={host.traces}
+	<ProgramFloor {openHost} {onclose} {resize} {mounts} {inspector} {reduced} grid={host.grid} width={host.width} options={program.options} storage={program.storage} table={program.table} {onindex} {onpick} traces={host.traces}
 		{time} {resetKey} {onedit} {onalign} focus={socket ? trip?.trace : (jobs || pair) && cursor?.step ? cursor.trace : undefined}
 		blockedBy={socket && time >= socket.arrive ? uplink?.blockedBy : undefined} current={socket?.index ?? frame?.reviewed?.review?.index ?? cursor?.step?.index} failed={cursor?.failed}
 		overBudget={spent !== undefined && allowance !== undefined && spent > allowance}

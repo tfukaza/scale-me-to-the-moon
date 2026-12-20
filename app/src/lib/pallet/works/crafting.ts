@@ -68,7 +68,7 @@ const rush: Card = {
 	goal: 1,
 	title: 'Six rockets',
 	cargo: 'models',
-	pads: deck(['client', 'Launch dock'], ['app', 'Node.js', 'nodejs'], ['store', 'PostgreSQL', 'postgresql']),
+	pads: deck(['client', 'Launch dock'], ['app', 'Server platform', 'nodejs'], ['store', 'PostgreSQL', 'postgresql']),
 	sockets,
 	controls: sockets.map((s) => ({
 		kind: 'switch',

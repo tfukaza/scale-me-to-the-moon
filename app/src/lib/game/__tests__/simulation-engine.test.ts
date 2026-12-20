@@ -49,6 +49,7 @@ import { workshopBoards } from '../../pallet/works/workshop-boards';
 import { line } from '../../pallet/works/line';
 import { withServerPool } from '../../pallet/works/line-cards';
 import { messageHopMs } from '../traffic';
+import { connect, emptyBuild, placeBuilding, topology } from '../../pallet/works/build-graph';
 
 it('samples directed link loss independently and resumes its next draw from a checkpoint', () => {
 	const profile = [{ from: 'a', to: 'b', probability: 0.5 }, { from: 'b', to: 'a', probability: 1 }];
@@ -557,6 +558,36 @@ describe('Load balancer', () => {
 	it('is the only way to reach a second host', () => {
 		const direct = new PacketLine(load, route, 1).finish();
 		expect(hosts(direct)).toEqual([1, 1, 1, 1]);
+	});
+	it('derives roles from a placed construction: wired hosts share the work, an unwired host idles', () => {
+		const palette = [{ type: 'nodejs', kind: 'app', name: 'Node.js' }, { type: 'nginx', kind: 'app', name: 'LB' }] as const;
+		let build = emptyBuild();
+		for (const type of ['nginx', 'nodejs', 'nodejs', 'nodejs', 'nodejs'] as const) build = placeBuilding(build, type, null);
+		for (const end of [2, 3, 4, 0]) build = connect(build, 1, end);
+		const plan = topology({ pads: [{ kind: 'client', name: 'Dock' }], palette }, build);
+		const requests = [0, 10, 20, 30, 40, 50].map((at, key) => ({ at, key }));
+		const line = new PacketLine({ ...plan.load, requests }, { ...stockRoute, ...plan.route }, 1).finish();
+		expect(hosts(line)).toEqual([2, 3, 4, 2, 3, 4]);
+		expect(line.marks.some(m => m.pad === 5 || m.from === 5)).toBe(false);
+		expect(plan.buildings.map(b => b.inPath)).toEqual([true, true, true, true, true, false]);
+	});
+	it('runs each host on its own program: a host without an intake stops its requests', () => {
+		const palette = [{ type: 'nodejs', kind: 'app', name: 'Host' }, { type: 'nginx', kind: 'app', name: 'LB' }] as const;
+		let build = emptyBuild();
+		for (const type of ['nginx', 'nodejs', 'nodejs'] as const) build = placeBuilding(build, type, null);
+		for (const end of [2, 3, 0]) build = connect(build, 1, end);
+		const plan = topology({ pads: [{ kind: 'client', name: 'Dock' }], palette }, build);
+		const served = { grid: roofGrid({ 1: { kind: 'read', direction: 3, source: 'storage' }, 4: { kind: 'in', direction: 0 }, 5: belt(3), 6: reply, 7: reply }), width: 4 };
+		const bare = { grid: Array(16).fill(null), width: 4 };
+		const requests = [0, 10, 20, 30].map((at, key) => ({ at, key, put: 1 }));
+		const line = new PacketLine({ ...plan.load, requests }, { ...stockRoute, ...plan.route, programs: [served, bare] }, 1).finish();
+		const stops = (pad: number) => line.traces.filter(t => t.pad === pad).map(t => t.stop);
+		expect(stops(2)).toEqual([undefined, undefined]);
+		expect(stops(3)).toEqual(['no-input', 'no-input']);
+		// Without a fitted local file the same program finds no storage.
+		const bare2 = new PacketLine({ ...plan.load, requests }, { ...stockRoute, ...plan.route, programs: [served, served], localStores: [true, false] }, 1).finish();
+		expect(bare2.traces.filter(t => t.pad === 2).map(t => t.stop)).toEqual([undefined, undefined]);
+		expect(bare2.traces.filter(t => t.pad === 3).every(t => t.stop === 'no-source')).toBe(true);
 	});
 });
 
@@ -2646,6 +2677,7 @@ describe('Placeable floor', () => {
 		expect(floor.cables()).toHaveLength(0);
 	});
 });
+
 
 describe('live service', () => {
 	const setup = (goals: LiveSetup['goals'] = [{ meter: 'uptime', atLeast: 95 }, { meter: 'satisfaction', atLeast: 60 }]): LiveSetup => ({

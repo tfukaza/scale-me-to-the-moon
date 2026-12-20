@@ -35,7 +35,7 @@ const truck: LineCard = {
 	title: 'Shuttle pickup',
 	promise: '7 nozzles ≤ 2.1 s each · 5 tanks ≤ 6.1 s each',
 	brief:
-		'Eight tanks wait. Two urgent nozzles arrive each second from 1 to 5 s. Each Node.js worker finishes one part a second. Get 7 nozzles ready within 2.1 s each and 5 tanks within 6.1 s.',
+		'Eight tanks wait. Two urgent nozzles arrive each second from 1 to 5 s. Each server platform worker finishes one part a second. Get 7 nozzles ready within 2.1 s each and 5 tanks within 6.1 s.',
 	lesson:
 		'Both workers stay busy either way. Weighted turns share them between deadlines. Always picking urgent nozzles leaves tanks behind.',
 	sockets: (['first', 'second', 'third'] as const).map((key, i) => ({
@@ -114,7 +114,7 @@ const clearance: LineCard = {
 	cargo: 'order',
 	title: 'The interrupted pair',
 	brief:
-		'Tank means stock. Solar array means payment. Match both receipts by order. Node.js restarts at 5 s. Ship four pairs by 11 s.',
+		'Tank means stock. Solar array means payment. Match both receipts by order. The server platform restarts at 5 s. Ship four pairs by 11 s.',
 	lesson:
 		'A gate can join receipts by order in either arrival order. Durable storage lets a receipt from before the restart meet its partner afterward.',
 	sockets: [
@@ -132,7 +132,7 @@ const clearance: LineCard = {
 		},
 		{
 			...confirm.sockets[1],
-			help: 'Node.js loses its RAM at restart. PostgreSQL keeps each receipt and takes 50 ms per save.',
+			help: 'The server platform loses its RAM at restart. PostgreSQL keeps each receipt and takes 50 ms per save.',
 		},
 	],
 	start: [3, 0],

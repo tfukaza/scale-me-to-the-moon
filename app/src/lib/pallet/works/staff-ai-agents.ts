@@ -106,7 +106,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 		const kind = requests[key - 1].kind;
 		paid.set(key, (paid.get(key) ?? 0) + tokens);
 		spend[kind] += tokens;
-		const host = work.pad === 1 ? 'Node.js' : 'Celery';
+		const host = work.pad === 1 ? 'Server platform' : 'Celery';
 		work.diagnosis = {
 			pad: work.pad,
 			summary: host + ' · ' + jobLabels[kind] + ' jobs · ' + spend[kind] + ' tokens',
@@ -173,7 +173,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 			transfer(client, visit);
 			if (!read && !sql) {
 				const log = jobs[key - 1];
-				if (arrived < at) log.record({ kind: 'queued', at: arrived, pad: visit.pad, text: 'Waiting for Node.js' });
+				if (arrived < at) log.record({ kind: 'queued', at: arrived, pad: visit.pad, text: 'Waiting for the server platform' });
 				log.record({ kind: 'work', at, pad: visit.pad, mark: visit, text: 'Registering ID' });
 			}
 			if (sql && read) {
@@ -210,9 +210,9 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				queue = dock.mark({
 					key, at: ready, until: ready + wait, pad: 1, op: 'wait', stage: 'Queued', request, hostVisit,
 					order: request.order, kitPart,
-					text: label + ' · Node.js queue ' + wait + ' ms',
+					text: label + ' · Server platform queue ' + wait + ' ms',
 				});
-				jobs[key - 1].record({ kind: 'queued', at: ready, pad: 1, mark: queue, text: 'Waiting for Node.js' });
+				jobs[key - 1].record({ kind: 'queued', at: ready, pad: 1, mark: queue, text: 'Waiting for the server platform' });
 			}
 			if (at >= duration) return;
 			const work = dock.mark({
@@ -221,7 +221,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				text: label + ' · CPU ' + (until - at) + ' ms · ' + refundModel.tokensPerBatch + ' tokens',
 			});
 			recordWork({ job: key, processor: 'local', phase: 'batch', step: batch, mark: work, queue,
-				from: at, until, tokens: refundModel.tokensPerBatch }, 'Node.js batch ' + batch);
+				from: at, until, tokens: refundModel.tokensPerBatch }, 'Server platform batch ' + batch);
 		},
 		ack(key, at, departed) {
 			const request = dock.request(key);
@@ -546,7 +546,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 			jobs[key - 1].record({ kind: 'saved', at, pad: 4, mark: m, work, text: 'Result saved' });
 			m.deliverySummary = request.address + ' · saved in ' + elapsed + ' ms';
 			const serial = kind === 'review' && !s.parallel;
-			const path = serial ? 'Checks in order' : local ? 'Node.js' : 'Celery';
+			const path = serial ? 'Checks in order' : local ? 'Server platform' : 'Celery';
 			const denied = refusals.get(key);
 			const blocked = denied?.count ?? 0;
 			if (denied?.first.order) m.input = {
@@ -658,7 +658,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 		if (recovery) recovery.unmeasured = 'No recovery';
 	}
 	const bill = receipt.checks.find(c => c.name === 'Lease ($/hr)');
-	if (bill) bill.bill = { text: s.cpu + '× Node.js · ' + slotSources.length + ' worker slots' + (s.context ? ' · Redis' : '') };
+	if (bill) bill.bill = { text: s.cpu + '× Server platform · ' + slotSources.length + ' worker slots' + (s.context ? ' · Redis' : '') };
 	if (retries.length) {
 		for (const m of receipt.marks) if (m.pad === 2 || m.from === 2) retries.push(m);
 		retries.sort((a, b) => a.at - b.at);

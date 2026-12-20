@@ -1,5 +1,6 @@
 <script lang="ts">
 	import RoofGrip from '$lib/factory/RoofGrip.svelte';
+	import { dragWindow } from '$lib/ui/kit/drag-window';
 	import { roofGripPoint } from '$lib/factory/roof-grip';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { arrowHeight, arrowWidth, drawArrow, inletX } from './route-sprites';
@@ -28,6 +29,8 @@
 	}
 	interface Props {
 		openHost?: OpenHost;
+		/** Leaves the roof for the floor. The editor's × falls back to this once nothing is selected. */
+		onclose?: () => void;
 		resize?: RoofResize;
 		mounts?: readonly LineMount[];
 		inspector?: Snippet;
@@ -63,7 +66,7 @@
 		aside?: Snippet<[dismissTools: () => void, fieldKey: Snippet, labels: boolean]>;
 	}
 	let {
-		openHost, resize, mounts, inspector, reduced = false, grid, width, traces, time, onedit, storage, options, table, onindex, onpick, queryFrame, labels = true, current, focus, blockedBy, failed = false,
+		openHost, onclose, resize, mounts, inspector, reduced = false, grid, width, traces, time, onedit, storage, options, table, onindex, onpick, queryFrame, labels = true, current, focus, blockedBy, failed = false,
 		maxHeight, resetKey, onready, onalign, tools, patterns = [], aside, onshipment, activity, overBudget, inspectingRow,
 	}: Props = $props();
 	const kit = $derived(storage !== undefined);
@@ -107,7 +110,7 @@
 		})) : []),
 	]);
 	const roofTools: Tool[] = $derived([
-		{ label: 'Intake', block: { kind: 'in', direction: 0 }, tip: 'Fit one entrance on the edge of the roof.' },
+		{ label: 'Intake', block: { kind: 'in', direction: 0 }, tip: 'Fit one entrance on the edge of the platform.' },
 		{ label: callLabel, block: { kind: 'read', source: 'storage', direction: 3 },
 			tip: query ? 'Send a prepared query to Postgres and route the reply.'
 				: options?.broker ? 'Send a job to RabbitMQ.' : options?.cache ? 'Each Call asks one building.' : 'Loaded trays save. Empty trays fetch a copy.' },
@@ -121,7 +124,7 @@
 		{ label: 'Belt', block: { kind: 'turn', direction: 0 }, tip: 'Drag a belt path or tap a fitted belt to turn it.' },
 		{ label: 'Reply', block: { kind: 'reply', direction: 0 },
 			tip: options?.broker ? 'Return the queue receipt.' : 'Return the receipt or clone to the pilot.' },
-		{ label: 'Remove', block: null, tip: 'Lift a module off the roof.' },
+		{ label: 'Remove', block: null, tip: 'Lift a module off the platform.' },
 	]);
 	const stock = $derived(tools ?? roofTools);
 	let picked = $state(-1);
@@ -294,7 +297,7 @@
 			return callLabel + ' · ' + service(router.source);
 		}
 		if (desktop.current && picked >= 0) return stock[picked].label;
-		return policies ? 'Conveyor' : 'Node.js roof';
+		return policies ? 'Conveyor' : 'Server platform';
 	});
 	let hover = $state(-1);
 	// The workshop preview has its own Labels switch. Campaign normally
@@ -488,6 +491,20 @@
 		selected = selectedSeat = picked = -1;
 		keyInHand = false;
 		outlet = undefined;
+	}
+	// The editor's ×: close what it is showing first, then the roof itself.
+	// An always-open roof hides the tray until a cell is picked or the
+	// reopen key is pressed.
+	let trayClosed = $state(false);
+	const closeLabel = $derived(inspector ? 'Close parts' : selected >= 0 || selectedSeat >= 0 || picked >= 0 ? 'Done' : onclose ? 'Back to the floor' : 'Hide tools');
+	$effect(() => {
+		if (inspector || selected >= 0 || selectedSeat >= 0 || picked >= 0) trayClosed = false;
+	});
+	function closeEditor(restoreFocus: boolean) {
+		if (inspector && openHost?.dismiss) openHost.dismiss();
+		else if (selected >= 0 || selectedSeat >= 0 || picked >= 0) closeFitting(restoreFocus);
+		else if (onclose) onclose();
+		else trayClosed = true;
 	}
 	function closeFitting(restoreFocus: boolean) {
 		const socket = selectedSeat;
@@ -1025,7 +1042,7 @@
 				</div>
 			</div>
 			{#snippet zoom()}
-				{@const action = closeUp ? 'Fit platform' : 'Zoom in on roof'}
+				{@const action = closeUp ? 'Fit platform' : 'Zoom in on platform'}
 				<button class="zoom desktop-panel" aria-label={action} title={action}
 					onclick={() => closeUp = !closeUp}>
 					{#if desktop.current}<PixelIcon name={closeUp ? 'Scan' : 'ZoomIn'} size={18} />
@@ -1075,13 +1092,10 @@
 		</div>
 		{#if kit}
 			<div class="window editor desktop-panel desktop-window game-keys" class:catalog={!!query || !!options}
-				{@attach policies || sql ? observeRack : undefined}>
-				{#if inspector}
-					{@render inspector()}
-				{:else}
+				hidden={trayClosed} {@attach policies || sql ? observeRack : undefined} {@attach dragWindow({ key: 'program-editor' })}>
 					<div class="title-bar heading game-titlebar" data-tool-cue data-tool-group>
 						<span>{editorTitle}</span>
-						{#if switchboard}
+						{#if switchboard && !inspector}
 							<HelpTip text="Choose an exit in each diagram. Both can share a belt. Click an inlet to pick on the floor.">
 								{#snippet target(id)}
 									<button class="help" aria-label="Filter help" aria-describedby={id}>?</button>
@@ -1101,12 +1115,18 @@
 						{:else if labels}
 							<button aria-pressed={showLabels} onclick={() => showLabels = !showLabels}>Labels</button>
 						{/if}
-						{#if switchboard}
+						{#if switchboard && !inspector}
 							<button class="symbol" data-roof-fitting-done aria-label="Done" title="Done · Esc" onclick={e => closeFitting(!e.detail)}>
 								<PixelIcon name="Check" size={18} />
 							</button>
 						{/if}
+						<button class="symbol window-close" aria-label={closeLabel} title={closeLabel} onclick={e => closeEditor(!e.detail)}>
+							<PixelIcon name="X" size={16} />
+						</button>
 					</div>
+				{#if inspector}
+					{@render inspector()}
+				{:else}
 					{@render controls()}
 				{/if}
 				{@render toolRack()}
@@ -1114,6 +1134,11 @@
 					{@render aside?.(deselect, fieldKey, allLabels)}
 				{/if}
 			</div>
+			{#if trayClosed}
+				<button class="tray-reopen desktop-panel" onclick={() => (trayClosed = false)}>
+					<PixelIcon name="Cpu" size={16} /> {editorTitle}
+				</button>
+			{/if}
 		{:else}
 			{@render controls()}
 			{@render aside?.(deselect, fieldKey, allLabels)}
@@ -1375,6 +1400,8 @@
 		--icon-unit: max(var(--physical-pixel), round(down, 0.6px, var(--physical-pixel)));
 	}
 	.heading { display: flex; align-items: center; gap: var(--ui-seam); }
+	.editor[hidden] { display: none; }
+	.tray-reopen { display: flex; align-items: center; gap: 4px; justify-self: start; align-self: start; }
 	.heading > span { margin-right: auto; }
 	.heading button:is(.help, .rotate, .symbol) { display: grid; place-items: center; width: 30px; padding: 0; }
 	.heading .rotate :global(svg) { transform: scaleX(-1); }

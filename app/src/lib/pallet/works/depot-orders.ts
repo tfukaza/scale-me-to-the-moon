@@ -13,7 +13,7 @@ const query = {
 const roof = { offset: 1, width: roofWidth, speed: 4, query };
 const equipment = {
 	id: 'blueprint-depot', goal: 1, cargo: 'order', roof, indexPin: 0, kind: 'engine', part: 0, packetMs: 3.5,
-	pads: [{ kind: 'client', name: 'Crews' }, { kind: 'app', name: 'Node.js', type: 'nodejs' as const }, { kind: 'store', name: 'PostgreSQL', type: 'postgresql' as const }],
+	pads: [{ kind: 'client', name: 'Crews' }, { kind: 'app', name: 'Server platform', type: 'nodejs' as const }, { kind: 'store', name: 'PostgreSQL', type: 'postgresql' as const }],
 	links: [[0, 1], [1, 2]],
 	sockets: [{
 		pad: 2, title: 'Ordered index', options: ['Scan', 'Tank', 'Nozzle'], dial: true, dialLabel: true,
@@ -66,7 +66,7 @@ function updates(deadline: number): TableVisit[] {
 export const depotRounds: { card: TableCard; followup?: string }[] = [
 	{ followup: 'Find teal cones. Any nozzle fits.', card: {
 		...equipment, title: 'A dozen cones', promise: 'Newest 3 · Standard tank · 60 ms',
-		brief: 'Sol needs three teal cones for a Standard tank. Any nozzle fits. Tap Query Builder on the roof to choose which rows ride the lift.',
+		brief: 'Sol needs three teal cones for a Standard tank. Any nozzle fits. Tap Query Builder on the platform to choose which rows ride the lift.',
 		lesson: 'Reply can reject a wrong tank, but each reject already traveled over the cable. Matching an extra part can also hide a plan Sol wanted.',
 		rows: opening, visits: [lookup(opening, 'Sol', 0, 60, 3, tanks[0])], target: 1, start: starting(0, '*', 0),
 	} },

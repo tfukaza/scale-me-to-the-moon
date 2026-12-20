@@ -6,9 +6,9 @@ import type { Line } from './types';
 export const names = ['Nose cone', 'Fins', 'Nozzle', 'Capsule', 'Fuel tank', 'Solar array'];
 const pads = bench(
 	['client', 'Launch dock'],
-	['app', 'Node.js', 'nodejs'],
+	['app', 'Server platform', 'nodejs'],
 	['queue', 'RabbitMQ', 'rabbitmq'],
-	['worker', 'Node.js worker', 'nodejs'],
+	['worker', 'Server platform worker', 'nodejs'],
 	['store', 'PostgreSQL', 'postgresql'],
 	['cache', 'CDN'],
 );

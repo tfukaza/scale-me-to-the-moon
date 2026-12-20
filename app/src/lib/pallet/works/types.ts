@@ -73,6 +73,10 @@ interface SocketBase {
 	podDial?: boolean;
 	/** The setting alone does not identify this control. */
 	dialLabel?: boolean;
+	/** On a palette card: the building type this control sits on. The setting
+	 * is shared by every building of that type, and the derived card seats it
+	 * on the first one (`pad` is -1 while none stands). */
+	building?: BuildingType;
 }
 export interface Socket extends SocketBase, Partial<ControlKinds> {}
 const kindSet: Record<ControlKind, true> = {
@@ -127,6 +131,38 @@ export interface OrderCard {
 	/** Optional on-machine controls in socket order. */
 	controls?: readonly FloorControl[];
 	start: readonly number[]; // socket positions or the starting construction grid
+	/** Building types the player may place, any number of each. A card with a
+	 * palette is built on the fly: its `pads` hold only the dock (pad 0), and
+	 * its sockets are type-level settings plus the roof program. */
+	palette?: readonly PaletteEntry[];
+	/** The starting construction of a palette card. Defaults to the dock alone. */
+	startBuild?: Build;
+}
+/** One building type in a scenario's palette (RollerCoaster Tycoon style). */
+export interface PaletteEntry {
+	readonly type: BuildingType;
+	readonly kind: Machine;
+	/** Base name. Later buildings of the type are numbered: "Node.js 2". */
+	readonly name: string;
+}
+/** One placed building. Building 0 is always the card's dock. A null site is
+ * seated by the floor on the first free lot. */
+export interface PlacedBuilding {
+	readonly id: number;
+	readonly type: BuildingType | 'dock';
+	readonly site: import('./construction').Site;
+	/** A platform's surface in cells across and deep, one cell per floor tile. */
+	readonly size?: import('../../game/resources/node-program').RoofSize;
+	/** The modules on a platform's surface, row by row, `size.width` across. */
+	readonly roof?: import('../../game/resources/module-grid').Grid;
+	/** A local SQLite file fitted on the platform's corner. */
+	readonly sqlite?: boolean;
+}
+/** A free-form construction: buildings in placement order and the fibers
+ * between them, by building id. */
+export interface Build {
+	readonly buildings: readonly PlacedBuilding[];
+	readonly cables: readonly { readonly a: number; readonly b: number }[];
 }
 export interface Check {
 	/** Optional physical counter that also belongs on the machine. */
@@ -193,7 +229,7 @@ export interface Receipt {
 }
 /** Keep discriminated unions intact when removing the curriculum and initial build. */
 export type Application<T> = T extends OrderCard
-	? Omit<T, 'id' | 'goal' | 'title' | 'brief' | 'promise' | 'lesson' | 'start'>
+	? Omit<T, 'id' | 'goal' | 'title' | 'brief' | 'promise' | 'lesson' | 'start' | 'startBuild'>
 	: never;
 
 export interface Line<T extends OrderCard = OrderCard> {

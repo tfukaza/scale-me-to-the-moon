@@ -33,13 +33,13 @@ const outages = hosts.map((card, i) =>
 		showQuery: true,
 		brief: i
 			? 'Now 12 crews arrive 10 ms apart. Clone every kit in 100 ms through each outage. Share PostgreSQL across hosts. Spend 28 credits at most, 2 per CPU and 3 per disk lane.'
-			: 'Each Node.js platform goes offline in turn. Serve five kits in 95 ms each in every run. A worker needs 30 ms before PostgreSQL. Spend 7 credits, 2 per CPU and 3 per disk lane.',
+			: 'Each server platform goes offline in turn. Serve five kits in 95 ms each in every run. A worker needs 30 ms before PostgreSQL. Spend 7 credits, 2 per CPU and 3 per disk lane.',
 		lesson: i
 			? 'Surviving workers still share PostgreSQL. Compare the slowest wave with the disk wait. An idle CPU cannot shorten a queue on the disk.'
 			: 'A second worker on the first platform disappears with it. A worker on another platform can reach the same kits during maintenance.',
 		load: { ...card.load, hostPads },
 		limit: i ? 100 : 95,
-		pads: [...card.pads, { name: 'Node.js 3', kind: 'app', type: 'nodejs' as const }],
+		pads: [...card.pads, { name: 'Server platform 3', kind: 'app', type: 'nodejs' as const }],
 		links: [...(card.links ?? []), [4, 5]],
 		aisles: [[0], [4], [1, 3], [5, 2]],
 		sockets: platformTools,
@@ -82,7 +82,7 @@ const fittings = [
 		0,
 		'sendSlots',
 		'Send buffer',
-		'Includes the pallet being sent. Each space here costs one credit. A dropped pallet never reaches Node.js.',
+		'Includes the pallet being sent. Each space here costs one credit. A dropped pallet never reaches the server platform.',
 		['2 places', 2],
 		['4 places', 4],
 		['8 places', 8],
@@ -93,13 +93,13 @@ const ports = uplink.map((card, i) =>
 		...card,
 		title: ['The launch uplink', 'Eight together', 'A smaller grant'][i],
 		brief: [
-			'Ten loaded pallets arrive 12 ms apart. Get a save receipt for each within 85 ms. Watch the send buffer at the dock and the waiting rack at Node.js.',
+			'Ten loaded pallets arrive 12 ms apart. Get a save receipt for each within 85 ms. Watch the send buffer at the dock and the waiting rack at the server platform.',
 			'Eight loaded pallets arrive together. Save all eight in 150 ms. The sender must hold them before transmission. How many wait for a worker?',
 			'Same eight at once, same 150 ms. Spend at most 23 credits. Disk costs 3, CPUs 2 each, every buffer or rack space 1. The 24, 12 and 6 ms ports cost 2, 4 and 8.',
 		][i],
 		lesson: [
 			'The adapter sends one kit at a time. A faster adapter can move the wait from the dock to a busy worker.',
-			'A send buffer kept the burst at the dock. At Node.js either a free worker or a rack position lets a pallet enter.',
+			'A send buffer kept the burst at the dock. At the server platform either a free worker or a rack position lets a pallet enter.',
 			'The receiver can trade waiting space for parallel workers. A faster port still needs space for the entire burst at the sender.',
 		][i],
 		sockets: fittings,
@@ -175,7 +175,7 @@ const diagnosis = base('on-call').map((card, i) =>
 				: 'Follow a late clone back to the longest wait.'),
 		lesson: i
 			? 'The workers had cycles to spare. A second disk lane cleared the new backlog without paying for both upgrades.'
-			: 'PostgreSQL had gaps between lookups. A second worker let Node.js hand off the next pallet sooner.',
+			: 'PostgreSQL had gaps between lookups. A second worker let the server platform hand off the next pallet sooner.',
 		showQuery: true,
 	}),
 );

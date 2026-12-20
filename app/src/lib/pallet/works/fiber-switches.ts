@@ -43,8 +43,8 @@ export function toggleSwitch(layout: Layout, { owner, bay, fabric }: FiberSwitch
 export function switchSites(play: Playback, layout: Layout, positions: readonly Point[], camera: WorkshopCamera) {
 	const installed: FiberSwitch[] = [];
 	const choices: FiberSwitch[] = [];
+	// A fixed site has edges to keep clear; the open floor has none.
 	const site = play.shift.card.site;
-	if (!site) return { installed, choices };
 	const feeds = new Map<number, number[]>();
 	for (const [i, s] of play.shift.card.sockets.entries()) {
 		if (s.jack === undefined || !play.pins[i] || play.flights.cuts.has(cableKey(s.jack, s.pad))) continue;
@@ -81,7 +81,7 @@ export function switchSites(play: Playback, layout: Layout, positions: readonly 
 			for (let bay = 0; bay < 4; bay++) {
 				const s = fitting(owner, bay, peers, fabric);
 				const edge = fabric ? 60 : 48;
-				if (s.x < edge || s.x > site.width - edge || s.y < 64 || s.y > site.height - 42) continue;
+				if (site && (s.x < edge || s.x > site.width - edge || s.y < 64 || s.y > site.height - 42)) continue;
 				if (positions.some(p => Math.abs(p.x - s.x) < 88 && Math.abs(p.y - s.y) < 135)) continue;
 				if (installed.some(p => Math.abs(p.x - s.x) < (p.fabric || fabric ? 106 : 72) &&
 					Math.abs(p.y - s.y) < (p.fabric || fabric ? 75 : 58))) continue;

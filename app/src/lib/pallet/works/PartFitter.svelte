@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { dragWindow } from '$lib/ui/kit/drag-window';
+	import TitleBar from '$lib/ui/kit/TitleBar.svelte';
 	import HelpTip from '$lib/ui/HelpTip.svelte';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import { hasJack } from './construction';
@@ -113,13 +115,18 @@
 </script>
 
 <section class="window fitter desktop-panel desktop-window game-keys" class:inline={integrated}
-	class:stamps={!!socket?.podGauge || !!readers || projector !== undefined} bind:this={bench}>
+	class:stamps={!!socket?.podGauge || !!readers || projector !== undefined} bind:this={bench}
+	{@attach integrated ? undefined : dragWindow({ key: 'parts' })}>
 	{#if cue}<WorkshopCue {cue} ready={!!art && opened} />{/if}
+	{#if !integrated}
+		<TitleBar title={card.pads[selected].name + (receipt.fitted?.[selected]?.offline ? ' · Offline' : '')}
+			onclose={closeParts} closeLabel="Close parts" closeClass="close" />
+	{/if}
 	<div class="row">
-		<strong>{card.pads[selected].name}{receipt.fitted?.[selected]?.offline ? ' · Offline' : ''}</strong>
+		{#if integrated}<strong>{card.pads[selected].name}{receipt.fitted?.[selected]?.offline ? ' · Offline' : ''}</strong>{/if}
 		{#if receipt.program}
 			{@const roof = receipt.program.hosts.findIndex(host => host.pad === selected)}
-			{#if !integrated && roof >= 0}<button onclick={() => viewFloor(roof)}>Edit roof</button>{/if}
+			{#if !integrated && roof >= 0}<button onclick={() => viewFloor(roof)}>Edit platform</button>{/if}
 		{/if}
 		{#if operations && building && hasJack(card, receipt.fitted, selected, layout)}
 			<button onclick={() => { const pad = selected; chooseTool('fiber'); linkSlot = pad; }}>Fiber</button>
@@ -135,7 +142,7 @@
 		{#if socket || bay}<button class:chosen={info} aria-pressed={info} aria-label="How it works"
 				title="How it works" onclick={() => (info = !info)}>?</button
 			>{/if}
-		<button class="close" aria-label="Close parts" title="Close parts" onclick={closeParts}><PixelIcon name="X" size={16} /></button>
+		{#if integrated}<button class="close" aria-label="Close parts" title="Close parts" onclick={closeParts}><PixelIcon name="X" size={16} /></button>{/if}
 	</div>
 	{#if keyedTable?.pad === selected}
 		<table class="keyed-table">
@@ -305,6 +312,7 @@
 	.rack {
 		justify-content: space-between;
 	}
+	.row:empty { display: none; }
 	button {
 		font: var(--game-label);
 		background: var(--lunar-raised);

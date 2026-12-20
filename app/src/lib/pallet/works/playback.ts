@@ -24,7 +24,8 @@ import type { Joint } from '../../game/packet-mark';
 import type { Shift } from './catalog';
 import { ReplayPace } from './replay-pace';
 import { EncoderTrace } from './encoder';
-import type { Receipt, Mark, Check, Machine, Fitted, PodState } from './types';
+import type { Build, Receipt, Mark, Check, Machine, Fitted, PodState } from './types';
+import { deriveCard, emptyBuild, topology, type Topology } from './build-graph';
 import { Intake, spillDuration, type IntakeStay } from '../progress';
 import { DockTrace } from './dock-trace';
 import { FleetTrace } from './fleet-trace';
@@ -129,7 +130,8 @@ function connections(
 	// A stopped reader still has physical links. Only its observed
 	// deliveries can light them.
 	for (const [from, to] of shift.card.links ?? []) {
-		if (receipt.fitted?.[from]?.offline || receipt.fitted?.[to]?.offline) continue;
+		// A placed fiber stands whether or not it carries traffic.
+		if (!shift.card.palette && (receipt.fitted?.[from]?.offline || receipt.fitted?.[to]?.offline)) continue;
 		connect(from, to);
 	}
 	for (const [pad, equipment] of (receipt.fitted ?? []).entries()) {
@@ -771,11 +773,32 @@ export class Playback {
 		}
 		return this.resultBox;
 	}
+	/** The shift this run measured. On a palette card its `card` is the
+	 * fixed-shape card the build stands for (derived pads, links, sockets). */
+	readonly shift: Shift;
+	/** The compiled goal this run belongs to, whatever was built on it. */
+	readonly source: Shift;
+	/** The construction a palette card was measured with. */
+	readonly build?: Build;
+	/** Request-path roles and per-building and per-cable status of `build`. */
+	readonly topology?: Topology;
 	constructor(
-		readonly shift: Shift,
+		base: Shift,
 		saved: readonly number[],
 		readonly roofSize?: RoofSize,
+		build?: Build,
 	) {
+		// A palette card always stands on a construction: the given one, else its start.
+		const built = base.card.palette ? build ?? base.card.startBuild ?? emptyBuild() : undefined;
+		const measureBuild = base.measureBuild;
+		const shift: Shift = built && measureBuild ? {
+			...base, card: deriveCard(base.card, built),
+			measure: (pins, seed, size) => measureBuild(built, pins, seed, size),
+		} : base;
+		this.shift = shift;
+		this.source = base;
+		this.build = built;
+		this.topology = built && topology(this.shift.card, built);
 		this.card = roofInstallation(shift.card, roofSize);
 		const pins = (this.pins = saved);
 		const r = (this.receipt = orderCaptions(shift.measure(pins, undefined, roofSize)));

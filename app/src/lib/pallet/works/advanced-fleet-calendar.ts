@@ -60,7 +60,7 @@ const workers = pin(
 	1,
 	'workers',
 	'FFmpeg share',
-	'Give FFmpeg this percentage of ready capacity. Node.js takes the remainder. Track accepted work and published work separately.',
+	'Give FFmpeg this percentage of ready capacity. The server platform takes the remainder. Track accepted work and published work separately.',
 	positions([50, 65, 70, 80, 90], '%'),
 );
 const lead = pin(
@@ -86,7 +86,7 @@ const purchase = pin(
 );
 const workforce = deck(
 	['client', 'Crews'],
-	['app', 'Node.js', 'nodejs'],
+	['app', 'Server platform', 'nodejs'],
 	['worker', 'Rentals', 'node-cloud'],
 	['store', 'Billing', 'terminal'],
 	['queue', 'RabbitMQ', 'rabbitmq'],

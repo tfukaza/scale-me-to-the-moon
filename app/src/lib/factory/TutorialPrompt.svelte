@@ -179,9 +179,9 @@
 		width: max-content;
 		max-width: min(290px, calc(100vw - 20px));
 		padding: 9px 12px;
-		background: var(--lunar-inset);
-		border: 1px solid var(--lunar-sand);
-		color: var(--lunar-light);
+		background: var(--tooltip-paper);
+		border: 1px solid #222;
+		color: #000;
 		font: 14px/1.35 var(--lunar-pixel);
 		pointer-events: none;
 	}
@@ -198,7 +198,7 @@
 		position: absolute;
 		top: 100%;
 		left: calc(var(--tip) - 6px);
-		width:12px; height:6px; background:var(--lunar-sand);
+		width:12px; height:6px; background:#222;
 		clip-path:polygon(0 0,100% 0,100% 2px,10px 2px,10px 4px,8px 4px,8px 100%,4px 100%,4px 4px,2px 4px,2px 2px,0 2px);
 	}
 	.prompt.inline { position:static; width:auto; max-width:none; margin:8px 0; border-color:var(--lunar-rim); }

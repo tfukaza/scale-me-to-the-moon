@@ -95,7 +95,7 @@ const tape = [
 		positions([5, 8, 11, 16, 23], ' s'),
 	),
 ];
-const pads = deck(['client', 'Readers'], ['app', 'Node.js', 'nodejs'], ['store', 'Old disks'], ['store', 'New disk']);
+const pads = deck(['client', 'Readers'], ['app', 'Server platform', 'nodejs'], ['store', 'Old disks'], ['store', 'New disk']);
 const movement: GrowthCard['targets'] = [['moved', 'Keys moved', limits.moved, true]];
 const balanced: GrowthCard['targets'] = [...movement, ['spread', 'Load spread', limits.spread, true]];
 function liveTargets(sources: number): GrowthCard['targets'] {

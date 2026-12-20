@@ -36,7 +36,7 @@ export const upperScenarios: Scenario[] = [
 				source: 'video-site/5',
 				title: 'Two power cuts',
 				followup: 'A power drill takes A offline at 6–12 s and B at 16–22 s.',
-				brief: 'A loses Node.js, PostgreSQL and Redis at 6–12 s. B follows at 16–22 s. Keep the launch count within 10 s of events and leave at most five builds unfinished.',
+				brief: 'A loses the server platform, PostgreSQL and Redis at 6–12 s. B follows at 16–22 s. Keep the launch count within 10 s of events and leave at most five builds unfinished.',
 			},
 			{
 				source: 'video-site/6',
@@ -132,7 +132,7 @@ export const upperScenarios: Scenario[] = [
 			{
 				source: 'agent-platform/1',
 				title: 'Checks and disputes',
-				followup: 'Check cone, nozzle and tank. Can Node.js handle the fins before the capsule arrives?',
+				followup: 'Check cone, nozzle and tank. Can the server platform handle the fins before the capsule arrives?',
 				brief: 'Each wave brings a review, an urgent capsule and two routine fin jobs. Collect cone, nozzle and tank checks before tool use and publication. Allow 950 ms for support and 1,650 ms for reviews.',
 			},
 			{

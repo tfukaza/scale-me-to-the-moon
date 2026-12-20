@@ -35,7 +35,7 @@ export const buildings = {
 	cron: building({ name: 'Cron', category: 'Compute', roles: ['cron'], footprint: small, art: 'cron', instrument: true }),
 
 	// Application hosts
-	nodejs: building({ name: 'Node.js', category: 'Compute', roles: ['app', 'worker'], footprint: large, art: 'nodejs',
+	nodejs: building({ name: 'Server platform', category: 'Compute', roles: ['app', 'worker'], footprint: large, art: 'nodejs',
 		badge: 'nodejs', roof: nodeRoof, inputs: ['http', 'job'], outputs: ['http', 'query', 'event', 'job', 'record'],
 		shop: { kind: 'app', price: 8, tier: 'New Grad' } }),
 	'api-host': building({ name: 'Node.js API', category: 'Compute', roles: ['app', 'worker'], footprint: large, art: 'api-host' }),

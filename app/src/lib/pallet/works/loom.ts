@@ -79,10 +79,12 @@ export function loom(
 		readonly footprints?: readonly Foundation[];
 		readonly fixedJacks?: ReadonlyMap<number, readonly FixedJack[]>;
 		readonly frontIntakes?: ReadonlySet<number>;
+		/** Seat each jack on the wall facing its peer, at the point closest to it. */
+		readonly nearest?: boolean;
 	},
 ) {
 	if (!pairs.length) return [];
-	const { trunkPoints, fixedJacks, footprints, frontIntakes } = mounts ?? {};
+	const { trunkPoints, fixedJacks, footprints, frontIntakes, nearest } = mounts ?? {};
 	const switchStart = coords.length - switches.length;
 	// The router measures a tile in topology units. Its bends and the
 	// machines share the same projection even with an odd-sized field.
@@ -115,6 +117,24 @@ export function loom(
 		centres[j].x > centres[i].x && centres[j].y > centres[i].y &&
 		neighbors[j].some(k => (coords[k].x - coords[j].x) * (coords[i].x - coords[j].x) < 0)
 		? Math.sign(coords[i].x - coords[j].x) : 0;
+	// The pair of walls with the widest gap between them faces each other:
+	// a lead from one to the other is the shortest run across the floor.
+	const facing = (i: number, j: number): Side => {
+		const du = centres[j].x - centres[i].x, dv = centres[j].y - centres[i].y;
+		const gapX = Math.abs(du) - radius(i, 'right') - radius(j, 'right');
+		const gapY = Math.abs(dv) - radius(i, 'top') - radius(j, 'top');
+		if (gapX >= gapY) return du >= 0 ? 'right' : 'left';
+		return dv >= 0 ? 'bottom' : 'top';
+	};
+	// Along the wall, aim at the middle of the stretch the two walls share,
+	// or at the corner nearest the peer when they don't overlap.
+	const closest = (i: number, j: number, side: Side) => {
+		const axis = side === 'right' || side === 'left' ? 'y' : 'x';
+		const a = centres[i][axis], b = centres[j][axis];
+		const ra = along(i, side), rb = along(j, side);
+		const lo = Math.max(a - ra, b - rb), hi = Math.min(a + ra, b + rb);
+		return (lo <= hi ? (lo + hi) / 2 : b > a ? a + ra : a - ra) - a;
+	};
 	const preferredSide = (i: number, j: number) => {
 		const a = centres[i], b = centres[j];
 		const du = b.x - a.x, dv = b.y - a.y;
@@ -123,6 +143,7 @@ export function loom(
 		// Seat receiving leads on the visible loading walls. A column
 		// can snap sideways by one tile when the camera changes width.
 		if (frontIntakes?.has(i)) return coords[j].x < coords[i].x - 2 * halfTile.x ? 'bottom' : 'right';
+		if (nearest && i < switchStart && j < switchStart) return facing(i, j);
 		// Facing the left and right banks separately avoids crossing their
 		// leads on the longer wall of a shallow platform.
 		if (i === unfolded?.pad) return pickRim(a, radius(i), b).side;
@@ -193,7 +214,18 @@ export function loom(
 		const inlet = receivers?.[i] && side === 'bottom' && span < 2;
 		// A deep lead comes around the nearby machines. Give it the front
 		// socket so it doesn't cross a shallower lead at the loading wall.
-		const jackOffset = (slot: number) => loading
+		// Closest seats keep the peers' order and stay a half-tile apart.
+		const seats = nearest && i < switchStart && span < 2 * wallReach + 1 ? peers.map(k => closest(i, k, side)) : undefined;
+		if (seats) {
+			const limit = wallReach * pitch;
+			for (let k = 0; k < seats.length; k++) {
+				seats[k] = Math.max(-limit, Math.min(limit, pitch * Math.round(seats[k] / pitch)));
+				if (k) seats[k] = Math.max(seats[k], seats[k - 1] + pitch);
+			}
+			for (let k = seats.length - 1; k >= 0; k--)
+				seats[k] = Math.min(seats[k], k === seats.length - 1 ? limit : seats[k + 1] - pitch);
+		}
+		const jackOffset = (slot: number) => seats ? seats[slot] : loading
 			? pitch * (span ? wallReach - Math.round((2 * wallReach * slot) / span) : -1)
 			: inlet
 			? pitch * (1 + slot)
@@ -220,7 +252,7 @@ export function loom(
 		const port = fixed ?? { side, offset };
 		// Rounding the first corner immediately would put the curved
 		// strand back under the receiver. Stay straight past the tray lip.
-		let length = inlet ? (4 - slot) * pitch : pitch;
+		let length = inlet && !seats ? (4 - slot) * pitch : pitch;
 		let lead = rimPoint(a, radius(i, side) + length, port, along(i, side));
 		while (length > pitch && (!inside(screen(lead)) ||
 			centres.some((_, k) => k !== i && pointInside(lead, boundsFor(k), pitch)))) {

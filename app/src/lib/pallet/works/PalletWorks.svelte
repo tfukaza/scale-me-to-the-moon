@@ -1,5 +1,7 @@
 <script lang="ts">
 	import PartFitter from './PartFitter.svelte';
+	import TitleBar from '$lib/ui/kit/TitleBar.svelte';
+	import { dragWindow } from '$lib/ui/kit/drag-window';
 	import BriefPanel from './BriefPanel.svelte';
 	import ChapterMenu from './ChapterMenu.svelte';
 	import TransportBar from './TransportBar.svelte';
@@ -35,9 +37,15 @@
 	import VaultTarget from './VaultTarget.svelte';
 	import { postgresPads, vaultRoofHeight } from '../vault-mounts';
 	import { fiberPitchLimit } from './cable-key';
+	import { padAt, pullCable, type CablePull } from './cable-pull';
+	import CableLead from './CableLead.svelte';
+	import { playCue } from '$lib/audio/cues';
 	import { fabricBranches, switchSites, toggleSwitch, type FiberSwitch } from './fiber-switches';
 	import ConstructionTools from './ConstructionTools.svelte';
-	import { foundations, inventory, dismantle, erect, expandFloor, sitePlan, roofClearance, fitPads, withHeadroom, hasJack, sharedFiber, wireSlot, type CutHandle, type Floor, type Layout, type Tool } from './construction';
+	import { foundations, inventory, dismantle, erect, expandFloor, sitePlan, roofClearance, fitPads, withHeadroom, hasJack, sharedFiber, wireSlot, wired, lots, nearest, placing, type CutHandle, type Floor, type Layout, type Tool } from './construction';
+	import { clearModule, connect as wireBuild, disconnect as unwireBuild, fitModule, layoutOf, padOf, placeBuilding, platformRoofs, removeBuilding, resizePlatform, setRoof, setSqlite, withSites } from './build-graph';
+	import type { Build } from './types';
+	import type { BuildingType } from '../../game/placeables/catalog';
 	import { driveHeadroom } from './owner-floor';
 	import { groundOffset } from '$lib/render/workshop-camera';
 	import { taskArt, instrumentPlate, timerCase, timerReader } from './task-machine';
@@ -65,6 +73,10 @@
 	import OwnerShelf from './OwnerShelf.svelte';
 	import { programPins, rowWindow, type FollowRows, type RowWindow } from './roof-program';
 	import type { Grid } from '../../game/resources/module-grid';
+	import PlatformWindow from './PlatformWindow.svelte';
+	import PlatformCells from './PlatformCells.svelte';
+	import { platformModules, seated, type ModuleChoice } from './platform-modules';
+	import { Platform } from '../../game/placeables/entities';
 	import { resizeProgram, validRoof, type RoofSize } from '../../game/resources/node-program';
 	import { needsRoofUpgrade, upgradePrograms } from '../../game/resources/roof-upgrade';
 	import type { LocalBay } from './local-bay';
@@ -144,6 +156,8 @@
 	let restored = $state(false);
 	let memory = new Map<string, readonly number[]>();
 	let roofSizes = new Map<string, RoofSize>();
+	// Palette cards: the free-form construction saved beside each goal's pins.
+	let graphs = new Map<string, Build>();
 	const clock = new PaceClock();
 	let field = $state<HTMLDivElement>()!;
 	let canvas = $state<HTMLCanvasElement>()!;
@@ -303,6 +317,8 @@
 	}
 	let bench = $state<HTMLElement>();
 	let baseFloor = $state.raw<Floor>(geometry(1024, 800, 1, 3));
+	// Palette cards: the shared home of every building, before footprint snapping.
+	let spareHome = $state.raw<Point>({ x: 0, y: 0 });
 	// svelte-ignore non_reactive_update handlers read the current value when they run
 	let layouts = new Map<string, Layout>();
 	let layout = $state.raw<Layout>([]);
@@ -312,8 +328,63 @@
 	const roofRepair = $derived(!!play.receipt.program && needsRoofUpgrade(play.receipt.program.grid, play.receipt.program.width));
 	const floor = $derived(sitePlan(baseFloor, layout, play.card.pads, {
 		roofSize: play.roofSize, hosts: play.receipt.program?.hosts.map(host => host.pad), wires: play.wires,
-		program: play.receipt.program,
+		program: play.receipt.program, roofs: play.build && platformRoofs(play.build),
 	}));
+	// A palette building without a site (a goal's starting construction) is
+	// seated on the free lot nearest the shared home, one at a time.
+	$effect(() => {
+		if (!campaign || !play.build || layout.length !== card.pads.length || baseFloor.positions.length !== card.pads.length) return;
+		const i = layout.findIndex((site, k) => k > 0 && site === null);
+		if (i < 0) return;
+		const open = untrack(() => {
+			const roomy = lots(baseFloor, floor, i, false, layout, 3);
+			return roomy.length ? roomy : lots(baseFloor, floor, i, false, layout);
+		});
+		const home = baseFloor.positions[i];
+		layout = layout.with(i, open.length ? nearest(open, home.x, home.y).by : { x: 0, y: 0 });
+	});
+	// Placing a palette type: the run with one more building of it, unsited,
+	// so the ghost, its lattice and its lots use the ordinary placement flow.
+	const previews = new WeakMap<Playback, Map<string, Playback>>();
+	function previewOf(type: string) {
+		const build = play.build;
+		if (!build) return;
+		let cache = previews.get(play);
+		if (!cache) previews.set(play, cache = new Map());
+		let preview = cache.get(type);
+		if (!preview) cache.set(type, preview = new Playback(shift, play.pins, play.roofSize,
+			placeBuilding(withSites(build, layout), type as BuildingType, null)));
+		return preview;
+	}
+	const placement = $derived.by(() => {
+		const type = placing(tool);
+		const preview = type && building ? previewOf(type) : undefined;
+		if (!preview || baseFloor.positions.length !== card.pads.length) return;
+		const pad = card.pads.length;
+		const base = fitPads({ ...baseFloor, positions: [...baseFloor.positions, spareHome] },
+			[...(baseFloor.tiles ?? card.pads.map(p => buildingTiles(p))), buildingTiles(preview.card.pads[pad])]);
+		const sites = [...layout, null];
+		const plan = sitePlan(base, sites, preview.card.pads, { wires: play.wires, roofs: preview.build && platformRoofs(preview.build) });
+		return { play: preview, base, layout: sites as Layout, floor: plan, pad };
+	});
+	// A platform being sized: the build with it standing at `by`, drawn alone
+	// as the ghost. The run depends only on the size, so it is cached by size.
+	const sizedRuns = new WeakMap<Playback, Map<string, Playback>>();
+	function sizedPreview(by: Point, size: RoofSize) {
+		const type = placing(tool), build = play.build;
+		if (!type || !build || baseFloor.positions.length !== card.pads.length) return;
+		let cache = sizedRuns.get(play);
+		if (!cache) sizedRuns.set(play, cache = new Map());
+		const key = type + ' ' + size.width + 'x' + size.height;
+		let preview = cache.get(key);
+		if (!preview) cache.set(key, preview = new Playback(shift, play.pins, play.roofSize,
+			placeBuilding(withSites(build, layout), type as BuildingType, null, size)));
+		const pad = card.pads.length;
+		const base = fitPads({ ...baseFloor, positions: [...baseFloor.positions, spareHome] },
+			[...(baseFloor.tiles ?? card.pads.map(p => buildingTiles(p))), buildingTiles(preview.card.pads[pad])]);
+		const plan = sitePlan(base, [...layout, by], preview.card.pads, { wires: play.wires, roofs: preview.build && platformRoofs(preview.build) });
+		return { play: preview, plan, pad };
+	}
 	let ownerDrag = $state.raw<Move>();
 	let yardAim = $state.raw<YardAim>();
 	let workerAim = $state<WorkSide>();
@@ -381,7 +452,7 @@
 	const width = $derived(alignedSpan(split ? 160 : 316, unit)),
 		height = $derived(alignedSpan(split ? 104 * play.drawerRows : 104, unit));
 	const lesson = $derived(campaignLesson(play.shift));
-	let shift = $derived(play.shift),
+	let shift = $derived(play.source),
 		card = $derived(play.card),
 		dockPad = $derived(modemPad(card.pads)),
 		receipt = $derived(play.receipt);
@@ -413,7 +484,10 @@
 	const projector = $derived(pressLine?.terminal);
 	let workerLine = $state<HTMLElement>();
 	let dispatchPane = $state<HTMLElement>();
+	// × on an order window hides it until the Orders key reveals it again.
+	let ordersHidden = $state(false);
 	async function revealOrders() {
+		ordersHidden = false;
 		if (dispatchPane && selected >= 0) {
 			clearTool();
 			await tick();
@@ -569,22 +643,110 @@
 		if (integrated) focusParts(pad);
 		else revealStation(pad);
 	}
+	// A server platform's window: its modules, armed one at a time and fitted
+	// on the platform on the floor, and its size.
+	let platformId = $state(-1);
+	let platformTab = $state<'modules' | 'platform'>('modules');
+	let moduleArm = $state.raw<ModuleChoice>();
+	let moduleTurn = $state(0);
+	let platformIssue = $state('');
+	const moduleChoices = $derived(platformModules(shift.card.roof?.options));
+	const openPlatform = $derived.by(() => {
+		const build = play.build;
+		if (!build || platformId < 0) return;
+		const pad = padOf(build, platformId);
+		const b = build.buildings[pad];
+		const entity = floor.world.buildings[pad];
+		if (!b?.size || !b.roof || layout[pad] === null) return;
+		return { pad, building: b, size: b.size, grid: b.roof, entity: entity instanceof Platform ? entity : undefined };
+	});
+	$effect(() => {
+		if (platformId >= 0 && !openPlatform) untrack(() => closePlatform());
+	});
+	function showPlatform(pad: number) {
+		const b = play.build?.buildings[pad];
+		if (!b?.roof) return false;
+		clearTool();
+		platformId = b.id;
+		platformTab = 'modules';
+		platformIssue = '';
+		return true;
+	}
+	function closePlatform() {
+		platformId = -1;
+		moduleArm = undefined;
+		platformIssue = '';
+	}
+	function armModule(choice?: ModuleChoice) {
+		const keep = platformId;
+		clearTool();
+		platformId = keep;
+		moduleArm = choice;
+		moduleTurn = 0;
+		platformIssue = '';
+	}
+	function fitCell(cell: number, issue: string) {
+		const open = openPlatform, choice = moduleArm, build = play.build;
+		if (!open || !choice || !build) return;
+		platformIssue = issue;
+		if (issue) return;
+		const next = choice.block
+			? fitModule(build, platformId, cell, seated(choice.block, cell, open.size.width, open.grid, moduleTurn))
+			: { build: clearModule(build, platformId, cell), issue: '' };
+		platformIssue = next.issue;
+		if (next.build !== build) rebuild(play.pins, layout, next.build);
+		// The module stays armed for the next cell.
+		moduleArm = choice;
+	}
+	function fitSqlite(fitted: boolean) {
+		if (!play.build || !openPlatform) return;
+		platformIssue = '';
+		rebuild(play.pins, layout, setSqlite(play.build, platformId, fitted));
+	}
+	function resizeOpenPlatform(size: RoofSize) {
+		if (!play.build || !openPlatform) return;
+		const next = resizePlatform(play.build, platformId, size);
+		const clash = next.issue || roofClearance(floor, [openPlatform.pad], size);
+		platformIssue = clash;
+		if (!clash && next.build !== play.build) rebuild(play.pins, layout, next.build);
+	}
+	function watchPlatform() {
+		const pad = openPlatform?.pad;
+		const roof = receipt.program?.hosts.findIndex(host => host.pad === pad) ?? -1;
+		closePlatform();
+		if (roof >= 0) viewFloor(roof);
+	}
+	function removePlatform() {
+		const pad = openPlatform?.pad;
+		if (pad === undefined || !play.build) return;
+		closePlatform();
+		rebuild(play.pins, layout.filter((_, k) => k !== pad), removeBuilding(play.build, play.build.buildings[pad].id));
+	}
 	function fitProgram(grid: Grid) {
 		const installed = receipt.program;
 		if (!installed) return;
+		// A platform in a build keeps its own modules.
+		if (play.build && roofHost) {
+			const { build } = setRoof(play.build, play.build.buildings[roofHost.pad].id, grid);
+			if (build !== play.build) rebuild(play.pins, layout, build);
+			return;
+		}
 		const pins = [...play.pins.slice(0, installed.offset), ...programPins(grid, installed.table?.query, installed.options)];
 		if (pins.some((pin, index) => pin !== play.pins[index])) restart(pins, layout);
 	}
 	function planRoof(size: RoofSize) {
 		const installed = receipt.program;
 		if (!installed || !validRoof(size)) return { issue: 'Use at least three whole tiles per side.' };
-		const from = { width: installed.width, height: installed.grid.length / installed.width };
-		const issue = roofClearance(floor, installed.hosts.map(host => host.pad), size);
+		// A platform in a build resizes alone; a shared program resizes every host.
+		const own = play.build && roofHost;
+		const surface = own ? roofHost : installed;
+		const from = { width: surface.width, height: surface.grid.length / surface.width };
+		const issue = roofClearance(floor, own ? [roofHost.pad] : installed.hosts.map(host => host.pad), size);
 		if (issue) return { issue };
-		const grid = resizeProgram(installed.grid, from, size);
+		const grid = resizeProgram(surface.grid, from, size);
 		if (typeof grid === 'number') {
 			const clipped = grid % from.width >= size.width || Math.floor(grid / from.width) >= size.height;
-			const kind = installed.grid[grid]?.kind;
+			const kind = surface.grid[grid]?.kind;
 			const label = kind === 'read' ? (installed.table ? 'SQL' : 'Call')
 				: kind === 'turn' ? 'Belt' : kind ? kind[0].toUpperCase() + kind.slice(1) : 'Module';
 			return { issue: label + ' at socket ' + (grid + 1) + (clipped ? ' would be cut off.' : ' needs an outer edge.'), index: grid };
@@ -593,6 +755,11 @@
 	}
 	function resizeRoof(size: RoofSize, commit: boolean) {
 		const result = planRoof(size);
+		if (commit && result.grid && play.build && roofHost) {
+			const { build } = resizePlatform(play.build, play.build.buildings[roofHost.pad].id, size);
+			if (build !== play.build) rebuild(play.pins, layout, build);
+			return result;
+		}
 		if (commit && result.grid && receipt.program) {
 			const { offset, table, options } = receipt.program;
 			const pins = [...play.pins.slice(0, offset), ...programPins(result.grid, table?.query, options)];
@@ -602,7 +769,7 @@
 	}
 	function refitSavedRoof() {
 		const installed = play.receipt.program;
-		if (!installed || !roofRepair) return;
+		if (!installed || !roofRepair || play.build) return;
 		const initial = { width: installed.width, height: installed.grid.length / installed.width };
 		const hosts = installed.hosts.map(host => host.pad);
 		const { programs, size, blocked } = upgradePrograms({ roof: installed.grid }, initial,
@@ -610,7 +777,7 @@
 		if (blocked.length || !programs.roof) return;
 		const pins = [...play.pins.slice(0, installed.offset),
 			...programPins(programs.roof, installed.table?.query, installed.options)];
-		const next = new Playback(shift, pins, size);
+		const next = new Playback(shift, pins, size, play.build && withSites(play.build, layout));
 		install(next, 0, layout);
 		if (campaign) saveBuild();
 	}
@@ -625,11 +792,10 @@
 		time = $state(0),
 		speed = $state(1),
 		at = $state(-1);
-	let source = $state(-1);
 	let linkSlot = $state(-1);
 	let details = $state(false);
 	let info = $state(false);
-	const building = $derived(!!campaign && card.sockets.some((s) => s.jack !== undefined));
+	const building = $derived(!!campaign && (!!card.palette || card.sockets.some((s) => s.jack !== undefined)));
 	// A campaign build floor is an open canvas. The stage fills the screen
 	// and the player pans across a board larger than the view.
 	const openFloor = $derived(building && !card.site);
@@ -649,6 +815,9 @@
 	}
 	function panFloor(e: PointerEvent) {
 		if (!openFloor || e.button !== 0 || !(e.target instanceof HTMLCanvasElement) || e.target.parentElement !== field) return;
+		// A press on a building's deck pulls a cable out of it, and a tap opens it.
+		const under = padAt(e, { field, camera: floor.camera, bases: standing }, canPull);
+		if (under >= 0 && startPull(e, under, () => openMachine(under, false))) return;
 		const start = { x: e.clientX, y: e.clientY, pan };
 		let moved = false;
 		const stage = e.currentTarget as HTMLElement;
@@ -748,11 +917,36 @@
 		hint = $state(''),
 		reduced = $state(false);
 	const fiberSlot = (a: number, b: number) => wireSlot(card, a, b, receipt.fitted);
+	let pull = $state<CablePull>();
+	// The building a cable is being pulled from.
+	const source = $derived(pull ? pull.from : -1);
 	const candidate = $derived.by((): [number, number] | undefined => {
-		const start = wiring ? linkSlot : source;
-		if (start < 0 || hover < 0 || fiberSlot(start, hover) < 0 || !layout[start] || !layout[hover]) return;
-		return [Math.min(start, hover), Math.max(start, hover)];
+		const start = pull ? pull.from : wiring ? linkSlot : source;
+		const end = pull ? pull.to : hover;
+		if (start < 0 || end < 0 || fiberSlot(start, end) < 0 || !layout[start] || !layout[end]) return;
+		return [Math.min(start, end), Math.max(start, end)];
 	});
+	// Press on a building and pull a cable out of it, with or without Fiber armed.
+	const canPull = (i: number) => !running && !bundling && (tool === undefined || wiring) && hasJack(card, receipt.fitted, i, layout);
+	const standing = $derived(floor.bases.map((b, k) => layout[k] ? b : undefined));
+	function startPull(e: PointerEvent, i: number, tap?: () => void) {
+		if (!canPull(i)) return false;
+		pullCable(e, i, {
+			field, camera: floor.camera, bases: standing, tap,
+			accepts: k => !!layout[k] && fiberSlot(i, k) >= 0,
+			update: next => { pull = next; },
+			release: (a, b) => {
+				if (b < 0) {
+					if (wiring) linkSlot = -1;
+					return;
+				}
+				const index = fiberSlot(a, b);
+				playCue(wired(card, play.pins, index) ? 'unplug' : 'connect');
+				connect(a, b);
+			},
+		});
+		return true;
+	}
 	const fiberGroup = $derived.by(() => {
 		const index = cutting >= 0 ? cutting : candidate ? fiberSlot(...candidate) : -1;
 		if (index < 0) return;
@@ -1070,6 +1264,7 @@
 			ran: benchmark === receipt,
 			attempted: !!benchmark,
 			receipt, inspectedTable: inspectedTableFor === shift.key,
+			build: play.build, platformOpen: !!openPlatform, moduleArm: moduleArm?.id,
 		});
 		if (selected >= 0 && !tip.fitting) {
 			if (fixedApplication(selected)) return;
@@ -1621,11 +1816,15 @@
 		if (!field) return;
 		camera();
 		// The dock sits outside the field. Keep the same framing during playback.
-		const roomPlan = geometry(
+		// A palette card grows as the player builds. Lay its floor out once,
+		// for the dock and one host, and give every building the same home so
+		// a site (offset from that home) never moves when the count changes.
+		const palette = !!card.palette;
+		let roomPlan = geometry(
 			viewWidth(),
 			innerHeight,
 			devicePixelRatio || 1,
-			card.pads.length,
+			palette ? 3 : card.pads.length,
 			dockPad >= 0 && card.cargo !== 'order',
 			!!campaign,
 			!!campaign && !!card.controls,
@@ -1642,11 +1841,12 @@
 			card.pads.some(p => p.type === 'volume-bay') ? receipt.fitted : undefined,
 			owners,
 		);
+		if (palette) roomPlan = { ...roomPlan, positions: [...card.pads, undefined].map((_, i) => roomPlan.positions[Math.min(i, 1)]) };
 		const fitted = withHeadroom(roomPlan, play.stations.map((s, i) =>
 			s.schedule?.kind === 'rentals' || s.schedule?.kind === 'depot' ? 152 :
 			play.receipt.fitted?.[i]?.batches ? groundOffset + vaultRoofHeight + 48 : driveHeadroom(s.diskBank)));
-		const placed = fitPads(fitted, card.pads.map((p, i) => receipt.scale && i === 2 ? 9 :
-			platformPads.has(i) ? 4 : buildingTiles(p)));
+		const placed = fitPads(fitted, [...card.pads.map((p, i) => receipt.scale && i === 2 ? 9 :
+			platformPads.has(i) ? 4 : buildingTiles(p)), ...(palette ? [4] : [])]);
 		if (openFloor) {
 			// Half a screen of open space on every side of the registered floor.
 			const view = field.parentElement!;
@@ -1663,23 +1863,32 @@
 				panTo(view.clientWidth / 2 - span('x') * unit, view.clientHeight / 2 - span('y') * unit);
 			} else panTo(pan.x, pan.y);
 		} else baseFloor = placed;
+		if (palette) {
+			// Keep the shared home for the next building; the floor itself has one entry per pad.
+			const count = card.pads.length;
+			spareHome = baseFloor.positions[count];
+			baseFloor = { ...baseFloor, positions: baseFloor.positions.slice(0, count),
+				tiles: baseFloor.tiles?.slice(0, count), headroom: baseFloor.headroom?.slice(0, count) };
+		}
 		if (following >= 0) void tick().then(() => {
 			if (following >= 0 && !deckOpen) visit(following);
 		});
 	}
 	function saveBuild(visitOnly = false) {
 		if (!campaign) return;
-		saveCheckpoint(shift, visitOnly ? undefined : play.pins, building ? layout : undefined, play.roofSize);
+		const built = play.build && withSites(play.build, layout);
+		saveCheckpoint(shift, visitOnly ? undefined : play.pins, building ? layout : undefined, play.roofSize, built);
 	}
-	function saveCheckpoint(board: Shift, pins?: readonly number[], sites?: Layout, size?: RoofSize) {
+	function saveCheckpoint(board: Shift, pins?: readonly number[], sites?: Layout, size?: RoofSize, built?: Build) {
 		if (pins) {
 			memory.set(board.key, pins);
+			if (built) graphs.set(board.key, built);
 			if (size) roofSizes.set(board.key, size);
 			else roofSizes.delete(board.key);
 			if (sites) layouts.set(board.key, sites);
 		}
 		try {
-			completed = record(localStorage, board, pins, completed, campaign, 'scenarios', sites, size);
+			completed = record(localStorage, board, pins, completed, campaign, 'scenarios', sites, size, built);
 			stored = true;
 		} catch {
 			stored = false;
@@ -1828,11 +2037,16 @@
 		projection = undefined;
 		// The original comparison bench has no construction tray. Keep
 		// every machine accessible there even with all fibers unplugged.
-		layout = campaign ? foundations(p.card, p.pins, sites) : p.shift.card.pads.map(() => ({ x: 0, y: 0 }));
+		layout = !campaign ? p.shift.card.pads.map(() => ({ x: 0, y: 0 }))
+			: p.build ? (sites.length === p.card.pads.length ? sites : layoutOf(p.build))
+			: foundations(p.card, p.pins, sites);
+		const regrow = !!p.build && p.card.pads.length !== play.card.pads.length;
 		const roofChanged = play.roofSize?.width !== p.roofSize?.width || play.roofSize?.height !== p.roofSize?.height;
 		const heightsChanged = p.shift.card.sockets.some((s, i) => s.coreSizes && p.pins[i] !== play.pins[i]);
 		stepped = false;
 		play = p;
+		// A palette build grew or shrank: lay out a floor entry per building.
+		if (regrow && field) resize();
 		pinTrip(oldTrip && {
 			ticket: nextTrip ?? oldTrip.ticket, missing: !nextTrip, back: p.uplink?.refit(oldTrip.back),
 		});
@@ -1946,20 +2160,26 @@
 		const continuing = advancing && shift.card.id === s.card.id;
 		// A chapter can have a second bench with different equipment. Keep
 		// each build on its own bench when moving between successive goals.
-		const compatible = (from?: Shift) =>
-			from?.card.id === s.card.id &&
-			s.card.sockets.length === from.card.sockets.length &&
-			s.card.sockets.every((v, i) => v === from.card.sockets[i]);
+		// Compare the compiled goals: a palette run's own card is derived from its build.
+		const compatible = (from?: Shift) => {
+			const board = from && (shifts.find(x => x.key === from.key) ?? from);
+			return board?.card.id === s.card.id &&
+				s.card.sockets.length === board.card.sockets.length &&
+				s.card.sockets.every((v, i) => v === board.card.sockets[i]);
+		};
 		const carriedFrom = priorGoal && priorGoal !== s ? priorGoal
 			: continuing && compatible(shift) ? shift : undefined;
 		const carried = carriedFrom === shift ? play.pins : carriedFrom && memory.get(carriedFrom.key);
 		const carriedRoof = carriedFrom === shift ? play.roofSize : carriedFrom && roofSizes.get(carriedFrom.key);
 		const remembered = memory.get(s.key);
+		const carriedBuild = carriedFrom === shift ? play.build && withSites(play.build, layout)
+			: carriedFrom && graphs.get(carriedFrom.key);
 		// Continue at the same physical bench when the next brief carries
 		// this installation. A different set of hosts gets its own entry view.
 		const sameBench = continuing && compatible(shift) ? roofIndex : undefined;
 		install(new Playback(s, remembered ?? carried ?? s.card.start,
-			remembered ? roofSizes.get(s.key) : carried ? carriedRoof : undefined), 0,
+			remembered ? roofSizes.get(s.key) : carried ? carriedRoof : undefined,
+			remembered ? graphs.get(s.key) : carried ? carriedBuild : undefined), 0,
 			layouts.get(priorGoal?.key ?? s.key) ?? (carried && compatible(shift) ? layout : []));
 		if (sameBench === -1 || (sameBench !== undefined && play.receipt.program?.hosts[sameBench]))
 			roofIndex = sameBench;
@@ -1976,7 +2196,9 @@
 		undoCount = history.length;
 		previous = benchmark;
 		clearTool();
-		install(new Playback(shift, pins, size), 0, sites, 'edit');
+		// Starting over returns a palette card to its starting construction.
+		const built = pins === card.start ? undefined : play.build && withSites(play.build, sites.length ? sites : layout);
+		install(new Playback(shift, pins, size, built), 0, sites, 'edit');
 		selected = slot = -1;
 	}
 	function place(index: number, value: number) {
@@ -1987,12 +2209,13 @@
 		selected = slot = linkSlot = -1;
 	}
 	function clearTool() {
+		moduleArm = undefined;
 		spot = undefined;
 		pointBlade(-1, -1);
 		projection = undefined;
 		following = -1;
 		tool = undefined;
-		selected = slot = linkSlot = hover = source = cutting = -1;
+		selected = slot = linkSlot = hover = cutting = -1;
 		hint = '';
 	}
 	function chooseTool(next: Tool) {
@@ -2000,16 +2223,41 @@
 		clearTool();
 		if (!cancel) tool = next;
 	}
-	function put(i: number, by: Point) {
+	function put(i: number, by: Point, size?: RoofSize) {
+		const type = placing(tool);
+		if (type && play.build) {
+			// Place another building of the armed type. The tool stays armed.
+			if (i !== card.pads.length) return;
+			rebuild(play.pins, [...layout, by], placeBuilding(play.build, type as BuildingType, null, size));
+			return;
+		}
 		if (layout[i] || tool !== i) return;
 		clearTool();
 		rebuild(erect(card, play.pins, i), layout.with(i, by));
 	}
 	function cut(index: number) {
 		clearTool();
+		const pair = play.build ? card.links?.[index] : undefined;
+		if (play.build && pair) {
+			const ids = play.build.buildings;
+			rebuild(play.pins, layout, unwireBuild(play.build, ids[pair[0]].id, ids[pair[1]].id));
+			return;
+		}
 		place(index, 0);
 	}
 	function connect(a: number, b: number) {
+		if (play.build) {
+			// A fiber can join any two standing buildings; a second run removes it.
+			if (a === b || !layout[a] || !layout[b]) {
+				hint = 'Choose a different building';
+				return;
+			}
+			const ids = play.build.buildings, x = ids[a].id, y = ids[b].id;
+			const linked = play.build.cables.some(c => (c.a === x && c.b === y) || (c.a === y && c.b === x));
+			clearTool();
+			rebuild(play.pins, layout, linked ? unwireBuild(play.build, x, y) : wireBuild(play.build, x, y));
+			return;
+		}
 		const index = fiberSlot(a, b);
 		if (index < 0 || !layout[a] || !layout[b]) {
 			hint = 'No matching sockets';
@@ -2069,11 +2317,14 @@
 		if (tool === 'remove') {
 			if (movable.has(i)) {
 				clearTool();
-				rebuild(dismantle(card, play.pins, i), layout.with(i, null));
+				if (play.build) rebuild(play.pins, layout.filter((_, k) => k !== i), removeBuilding(play.build, play.build.buildings[i].id));
+				else rebuild(dismantle(card, play.pins, i), layout.with(i, null));
 			}
 			return;
 		}
 		if (tool !== undefined) return;
+		// A server platform in a build opens its own window.
+		if (!integrated && showPlatform(i)) return;
 		spot = undefined;
 		if (minimum && !readers && receipt.fitted?.[i]?.host && !operable[i].length && !details)
 			return revealStamps();
@@ -2099,9 +2350,9 @@
 		rebuild(pins);
 	}
 	// A move between bays is one edit, including when the CPUs trade places.
-	function rebuild(pins: readonly number[], sites = layout) {
+	function rebuild(pins: readonly number[], sites = layout, build = play.build) {
 		if (running) seekFloor(clock.playhead);
-		const fresh = new Playback(shift, pins, play.roofSize);
+		const fresh = new Playback(shift, pins, play.roofSize, build && withSites(build, sites));
 		history.push({ play, layout });
 		if (history.length > 32) history.shift();
 		undoCount = history.length;
@@ -2181,19 +2432,9 @@
 		selected = slot = -1;
 		running = true;
 	}
-	function grab(event: DragEvent, i: number) {
-		event.dataTransfer?.setData('application/x-factory-lead', String(i));
-		source = i;
-	}
 	function drop(event: DragEvent, i: number) {
 		event.preventDefault();
 		hover = -1;
-		const cable = event.dataTransfer?.getData('application/x-factory-lead');
-		if (cable) {
-			source = -1;
-			connect(Number(cable), i);
-			return;
-		}
 		const raw = event.dataTransfer?.getData('application/x-factory-part');
 		if (!raw || selected < 0) return;
 		if (i !== selected) {
@@ -2278,6 +2519,7 @@
 			const data = resume(localStorage, campaign, 'scenarios');
 			completed = data.completed;
 			memory = data.builds;
+			graphs = data.graphs;
 			roofSizes = data.roofs;
 			layouts = data.layouts;
 			if (!id) recent = campaign.find((s) => s.key === data.last);
@@ -2293,7 +2535,7 @@
 		const pins = memory.get(from.key) ?? initial.card.start;
 		if (initial.card.shipyard && Shipyard) enterYard(initial, initial.card.shipyard, pins);
 		else {
-			install(new Playback(initial, pins, roofSizes.get(from.key)), 0, layouts.get(from.key) ?? []);
+			install(new Playback(initial, pins, roofSizes.get(from.key), graphs.get(from.key)), 0, layouts.get(from.key) ?? []);
 			const installed = play;
 			void tick().then(() => { if (play === installed && roofRepair) { resize(); refitSavedRoof(); } });
 		}
@@ -2399,11 +2641,23 @@
 <svelte:window
 	onkeydown={(e) => {
 		if (yard || e.target instanceof HTMLSelectElement) return;
+		const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+		if (moduleArm && !typing && !e.repeat && (e.key === 'r' || e.key === 'R')) {
+			moduleTurn++;
+			return;
+		}
+		if (e.key === 'Escape' && moduleArm) {
+			moduleArm = undefined;
+			platformIssue = '';
+			return;
+		}
 		if (e.key === 'Escape' && !panel) {
 			if (showGoals) showGoals = false;
+			else if (platformId >= 0) closePlatform();
 			else if (magnify) zoomPacket();
 			else if (fleetPanel) closeFleet();
 			else if (selected >= 0) closeParts();
+			else if (tool === undefined && roofIndex >= 0 && !integrated) viewFloor(-1);
 			else clearTool();
 		}
 		if (!panel && !e.repeat && e.key === 'Alt') {
@@ -2440,7 +2694,7 @@
 		{dispatchPane} {end} {followingJob} {iconControls} {items} {lesson} {logEntry} {magnify}
 		{missingDock} {play} {projector} {readerFocus} {receipt} {reset} {roofRepair}
 		{rowFocus} {running} {time} {tracingAddress} {track} {undoCount} {watched} {watchingHours}
-		{watchRead} {watchUntil} {workerLine} {clearTool} {customers} {finish} {receipts}
+		{watchRead} {watchUntil} {workerLine} {ordersHidden} {clearTool} {customers} {finish} {receipts}
 		{refitSavedRoof} {restart} {revealOrders} {seekFloor} {toggle} {undo} {zoomPacket} bind:details
 		bind:panel bind:speed
 	/>
@@ -2537,31 +2791,6 @@
 	{#if campaign}
 		<div class="transport desktop-panel game-keys">{@render transport()}</div>
 	{/if}
-	{#if hasDeck && !magnify && (podDeck || receipt.program?.hosts.some(host => layout[host.pad] !== null))}
-		<div class="views desktop-panel" role="group" aria-label="View service or edit the installation">
-			{#if !campaign && (receipt.program || (podDeck && deckOpen))}
-				<button class="goalJump" bind:this={goalJump} onclick={() => field.closest('main')?.scrollTo(0, 0)}>↑ Goal</button>
-			{/if}
-			{#snippet view(label: string, icon: import('$lib/factory/pixel-glyphs').Glyph, index: number, active: boolean, badge = '')}
-				<HelpTip hold text={label}>
-					{#snippet target(id)}
-						<button aria-label={label} aria-describedby={id} aria-pressed={active} onclick={() => viewFloor(index)}>
-							<PixelIcon name={icon} size={18} />{details || (active && !iconControls.current) ? label : badge}
-						</button>
-					{/snippet}
-				</HelpTip>
-			{/snippet}
-			{@render view('Service floor', 'Workflow', -1, !deckOpen)}
-			{#if podDeck}
-				{@render view('Pod deck', 'Boxes', 0, deckOpen)}
-			{/if}
-			{#each receipt.program?.hosts ?? [] as host, i}
-				{@const name = card.pads[host.pad].name}
-				<!-- An unbuilt host has no roof to open. -->
-				{#if layout[host.pad] !== null}{@render view(name + ' roof', 'Layers3', i, i === roofIndex, (receipt.program?.hosts.length ?? 0) > 1 ? name.replace(/^Node.js /, '') : '')}{/if}
-			{/each}
-		</div>
-	{/if}
 	{#if podDeck && deckOpen}
 		<div class="roof">
 			<ClusterDeck {play} {art} {time} {reduced} onalign={alignRoof} onindex={place}
@@ -2580,7 +2809,8 @@
 				{rowFocus} onrows={followRows}
 				{trip} {uplinkFocus} {previousLine} {stepped} mounts={integrated ? mounts : undefined}
 				oninspect={inspectTrip} onunpin={() => seek(time)} ontrip={followTrip} onservice={followService}
-				oncustomer={visitCustomer} onedit={fitProgram} onalign={alignRoof} {seek} onindex={place} />
+				oncustomer={visitCustomer} onedit={fitProgram} onalign={alignRoof} {seek} onindex={place}
+				onclose={integrated ? undefined : () => viewFloor(-1)} />
 		</div>
 	{/if}
 	<!-- Dragging empty floor pans the view. Every control on it is its own button. -->
@@ -2712,13 +2942,13 @@
 						class:localHost={!!play.bays[i]}
 
 						class:remove={removing}
-						class:origin={wiring && linkSlot === i}
+						class:origin={(wiring && linkSlot === i) || pull?.from === i}
 						disabled={tool !== undefined && !endpoint && !removing && linkSlot !== i}
 						class:mountedHost
 						class:miss={faultPad === i}
 						class:bladeHost={bladeHost === i}
 						class:destination={endpoint || removing}
-						class:here={endpoint || removing || fiberGroup?.members.has(i) || linkSlot === i ||
+						class:here={endpoint || removing || fiberGroup?.members.has(i) || linkSlot === i || pull?.to === i ||
 							selected === i ||
 							hover === i ||
 							(source >= 0 && fiberSlot(source, i) >= 0)}
@@ -2735,7 +2965,7 @@
 							(removing ? ' · Remove' : tool === 'fabric' ? ' · Attach fabric' : tool === 'switch' ? ' · Bundle fibers' : !tool && fixedApplication(i) ? ' · Application' : wiring || (card.site && !details) ? ' · Fiber' : fixed
 									? ' · Inspect'
 									: ' · Fit parts')}
-						title={pick ? (waiting ? 'Tap a carton or select the next waiting order' : 'Find next arrival') : leads?.[i] || pods?.reason || undefined}
+						title={pick ? (waiting ? 'Tap a carton or select the next waiting order' : 'Find next arrival') : leads?.[i] || pods?.reason || play.topology?.buildings[i]?.reason || undefined}
 						aria-pressed={selected === i || linkSlot === i}
 						onmouseenter={() => { hover = i; }}
 						onmouseleave={() => { if (hover === i) hover = -1; }}
@@ -2751,9 +2981,12 @@
 								)) + 'px'}
 						onclick={(e) => screen && proof ? project() : pick ? followWindow(pick.sorter(time, cartons?.select(canvas, e))) :
 							canResume ? toggle() : openMachine(i, e.detail === 0)}
-						draggable={!canResume && !running && !bundling && hasJack(card, receipt.fitted, i)}
-						ondragstart={(event) => grab(event, i)}
-						ondragend={() => (source = -1)}
+						ondblclick={() => {
+							// Double-clicking an app host opens its roof, like Edit roof in its fitter.
+							const roof = receipt.program?.hosts.findIndex(host => host.pad === i) ?? -1;
+							if (!integrated && !tool && roof >= 0 && layout[i] !== null) viewFloor(roof);
+						}}
+						onpointerdown={(e) => { if (!canResume) startPull(e, i); }}
 						ondragover={(e) => {
 							e.preventDefault();
 							hover = i;
@@ -3250,15 +3483,38 @@
 					></button>
 				{/if}
 				{#if building && !running && !details && !magnify && !panel && selected < 0}
-					<ConstructionTools {ghosts} switches={fittings.installed} {fitSwitch} wireOwner={focus} {floor} base={baseFloor} {play} {art} {layout} {field} {tool}
-						start={linkSlot} fiberHint={fiberGroup?.hint} choose={chooseTool} {put} {cut} {cuts} bind:cutting platforms={platformPads} />
+					<ConstructionTools {ghosts} switches={fittings.installed} {fitSwitch} wireOwner={focus} floor={placement?.floor ?? floor}
+						base={placement?.base ?? baseFloor} play={placement?.play ?? play} {art} layout={placement?.layout ?? layout} {field} {tool}
+						start={linkSlot} fiberHint={fiberGroup?.hint} choose={chooseTool} {put} {cut} {cuts} bind:cutting platforms={platformPads} tutorial={!!cue}
+						placing={placement?.pad} previewOf={play.build ? previewOf : undefined} {sizedPreview} />
+					{#if moduleArm && openPlatform?.entity}
+						<PlatformCells camera={floor.camera} unit={floor.unit} board={floor.b} platform={openPlatform.entity}
+							grid={openPlatform.grid} width={openPlatform.size.width} name={moduleArm.name} block={moduleArm.block}
+							quarter={moduleTurn} onfit={fitCell} />
+					{/if}
+					{#if play.topology && !details && !magnify}
+						<!-- A fiber that carries nothing says why where it crosses the floor. -->
+						{#each play.topology.cables as cable (cable.a + '/' + cable.b)}
+							{@const a = floor.positions[padOf(play.build!, cable.a)]}
+							{@const b = floor.positions[padOf(play.build!, cable.b)]}
+							{#if !cable.carries && a && b}
+								<span class="idle-fiber" role="note" title={cable.reason} aria-label={cable.reason}
+									style:left={(a.x + b.x) / 2 * floor.unit + 'px'} style:top={((a.y + b.y) / 2 - groundOffset) * floor.unit + 'px'}>?</span>
+							{/if}
+						{/each}
+					{/if}
+				{/if}
+				{#if pull && pull.to < 0 && floor.positions[pull.from]}
+					{@const p = floor.positions[pull.from]}
+					<CableLead from={{ x: p.x * floor.unit, y: (p.y - groundOffset) * floor.unit }} to={pull} />
 				{/if}
 			{:else}<span class="loading">{hint || 'Fitting machines…'}</span>{/if}
 		</div>
 	</div>
 	{#if receipt.calendar && fleetChange && fleetPanel && !magnify}
 		<section class="window fleet-pane desktop-panel desktop-window" tabindex="-1" bind:this={fleetPane}
-			aria-label={card.pads[fleetPad]?.name ?? 'Crew orders'}>
+			aria-label={card.pads[fleetPad]?.name ?? 'Crew orders'} {@attach dragWindow({ key: 'crew-orders' })}>
+			<TitleBar title={card.pads[fleetPad]?.name ?? 'Crew orders'} icon="Users" onclose={closeFleet} />
 			{#key fleetPanel}
 				<FleetPlan selected={fleetPanel} calendar={receipt.calendar} {forecast} {selectForecast}
 					sockets={card.sockets} slots={play.pinsByPad[fleetPad] ?? []} pins={play.pins}
@@ -3267,8 +3523,9 @@
 		</section>
 	{/if}
 	{#if play.dispatch && !magnify && !deckOpen}
-		<section class="window dispatch-strip desktop-panel desktop-window" hidden={selected >= 0} bind:this={dispatchPane} aria-label="Order routes"
-			style:--unit={floor.unit + 'px'}>
+		<section class="window dispatch-strip desktop-panel desktop-window" hidden={selected >= 0 || ordersHidden} bind:this={dispatchPane} aria-label="Order routes"
+			style:--unit={floor.unit + 'px'} {@attach dragWindow({ key: 'order-routes' })}>
+			<TitleBar title="Order routes" icon="Route" onclose={() => (ordersHidden = true)} closeLabel="Hide order routes" />
 			{#key shift}
 				<DispatchBoard {play} {art} {time} {layout} {previous} focus={dispatchFocus} missing={missingDispatch}
 					selected={dispatchLane} onselect={selectLane} onindex={place} onwatch={followWindow}
@@ -3276,8 +3533,9 @@
 			{/key}
 		</section>
 	{:else if owners && !magnify && !deckOpen}
-		<section class="window dispatch-strip desktop-panel desktop-window" hidden={selected >= 0} bind:this={dispatchPane}
-			aria-label="Blueprint routes" style:--unit={floor.unit + 'px'}>
+		<section class="window dispatch-strip desktop-panel desktop-window" hidden={selected >= 0 || ordersHidden} bind:this={dispatchPane}
+			aria-label="Blueprint routes" style:--unit={floor.unit + 'px'} {@attach dragWindow({ key: 'blueprint-routes' })}>
+			<TitleBar title="Blueprint routes" icon="Route" onclose={() => (ordersHidden = true)} closeLabel="Hide blueprint routes" />
 			{#key shift}
 				<OwnerOrders {play} {time} {previous} focus={watchRead} missing={missingRead} onwatch={followRead}
 					seek={seekFloor} locate={revealShelves} clear={clearRead} />
@@ -3287,7 +3545,9 @@
 	{#if pressLine && play.assembly && !magnify && !deckOpen && selected < 0}
 		{@const pods = podState(pressLine.controller)}
 		{@const host = reservationAt(pressLine.rack)}
-		<section class="window assembly-controls desktop-panel desktop-window" aria-label="Worker line" bind:this={workerLine}>
+		<section class="window assembly-controls desktop-panel desktop-window" aria-label="Worker line" bind:this={workerLine}
+			hidden={ordersHidden} {@attach dragWindow({ key: 'worker-line' })}>
+			<TitleBar title="Worker line" icon="Workflow" onclose={() => (ordersHidden = true)} closeLabel="Hide worker line" />
 			{#if spot}<SlotDetail {spot} {time} inspect={inspectHost} onreader={followWindow} />{/if}
 			<div class="row">
 				{#if projection}
@@ -3346,6 +3606,11 @@
 			onreader={followWindow} onindex={place} seek={seekFloor} inspect={inspectHost} />
 	{/if}
 	{#if !integrated && selected >= 0}{@render fitting()}{/if}
+	{#if openPlatform}
+		<PlatformWindow name={card.pads[openPlatform.pad]?.name ?? 'Server platform'} pad={openPlatform.pad} size={openPlatform.size}
+			grid={openPlatform.grid} modules={moduleChoices} armed={moduleArm?.id} bind:tab={platformTab} issue={platformIssue}
+			sqlite={!!openPlatform.building.sqlite} onsqlite={fitSqlite} onarm={armModule} onresize={resizeOpenPlatform} onwatch={watchPlatform} onremove={removePlatform} onclose={closePlatform} />
+	{/if}
 	{#snippet fitting()}
 		<PartFitter
 			{aiming} {art} {at} {bay} {building} {card} {contacts} {control} {cue} {dispatches}
@@ -3411,7 +3676,7 @@
 			</ClientInspector>
 		{/if}
 	</GameWindow>
-	<GameWindow title={shift.chapter} icon={lesson ? 'BookOpen' : 'Crosshair'} open={panel === 'intro'} {dismiss}
+	<GameWindow title={shift.chapter} icon={lesson ? 'BookOpen' : 'Crosshair'} open={panel === 'intro'} remember={false} {dismiss}
 		closeLabel={lesson ? 'Start the tutorial' : 'Start'} dismissOnBackdrop={false}>
 		{#if panel === 'intro'}
 			<div class="intro">
@@ -3495,7 +3760,7 @@
 	</GameWindow>
 	{#if !card.site}
 		<GameWindow title={play.passed ? 'Goal passed' : 'Goal missed'} icon={play.passed ? 'Check' : 'X'}
-			tone={play.passed ? 'success' : 'warning'} open={panel === 'result'} {dismiss} closeLabel="Close result">
+			tone={play.passed ? 'success' : 'warning'} open={panel === 'result'} remember={false} {dismiss} closeLabel="Close result">
 			{#if panel === 'result' && end}
 				{@render verdict()}
 				<div class="row result-actions">
@@ -4097,10 +4362,6 @@
 		background: transparent;
 		border-color: transparent;
 	}
-	.workbench .game-keys button:is(.chosen, [aria-pressed=true]) {
-		background: var(--desktop-title);
-		color: white;
-	}
 	.workbench .controls { margin-block: var(--ui-gap); }
 	.workbench .transport {
 		display: flex;
@@ -4222,44 +4483,6 @@
 		flex-wrap: wrap;
 		gap: 3px;
 	}
-	.views {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: center;
-		gap: 2px;
-		margin: var(--desktop-gap) auto 0;
-		z-index: 1;
-	}
-	.views button {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		gap: 5px;
-		font: var(--game-label);
-		background: var(--lunar-panel);
-		padding: 0 8px;
-		min-height: 36px;
-		border: 2px solid;
-		border-color: var(--desktop-bevel);
-	}
-	.views .goalJump { display: none; }
-	.views button[aria-pressed] { min-width: 44px; }
-	@media (min-width: 560px) and (max-width: 959px) and (max-height: 520px) {
-		.views .goalJump { display: block; }
-		.views:has(.goalJump) {
-			max-width: 100%; flex-wrap: nowrap; justify-content: safe center;
-			overflow-x: auto; white-space: nowrap; flex-shrink: 0;
-		}
-	}
-	.views button[aria-pressed=true] {
-		border-color: var(--desktop-pressed);
-		color: var(--lunar-night);
-		background: var(--lunar-sand);
-	}
-	.views button[aria-pressed=true]:focus-visible {
-		outline: 2px solid var(--lunar-light);
-		outline-offset: 2px;
-	}
 	.roof {
 		width: min(calc(100% - 2 * var(--desktop-gap)), 1360px);
 		margin: auto;
@@ -4277,18 +4500,9 @@
 	}
 	.programming .field { visibility: hidden; }
 	@media (min-width: 960px) {
-		.views {
-			position: absolute;
-			top: var(--desktop-gap);
-			right: var(--desktop-gap);
-			margin: 0;
-		}
 		.flight.programming .console.compact { position: absolute; }
 		.flight.programming .roof { padding-top: 36px; }
 
-	}
-	@media (max-width: 500px) {
-		.views button { padding: 4px 6px; font-size: 12px; }
 	}
 	.flight .console {
 		flex: none;
@@ -4376,14 +4590,11 @@
 		height: 100%;
 		background: var(--lunar-panel);
 	}
-	.flight .transport button:enabled:hover,
-	.views button[aria-pressed=false]:hover {
+	.flight .transport button:enabled:hover {
 		background: var(--lunar-inset);
 		color: var(--desktop-title);
 	}
-	.flight .transport button:active,
-	.views button:active,
-	.flight .compact header button:active { border-color: var(--desktop-pressed); }
+	.flight .transport button:active,.flight .compact header button:active { border-color: var(--desktop-pressed); }
 	@media (min-width: 960px) and (pointer: fine) {
 		.flight .compact header {
 			padding: var(--ui-seam) var(--ui-seam) var(--ui-seam) var(--ui-gap);
@@ -4397,12 +4608,6 @@
 		}
 		.flight .compact header button.people {
 			padding-inline: var(--ui-seam);
-		}
-		.flight .views button {
-			min-width: var(--ui-tool-size);
-			min-height: var(--ui-key-height);
-			padding: var(--ui-key-padding);
-			gap: var(--ui-gap);
 		}
 		.flight { --dock: var(--ui-bar-height); }
 		.flight::before { height: var(--ui-bar-height); }
@@ -4500,6 +4705,13 @@
 	.cut-slot > span { padding-block: 8px; }
 	.cut-slot > span:has(+ .live-cuts) { visibility: hidden; }
 	.live-cuts { display: flex; align-items: center; gap: 6px; }
+	.idle-fiber {
+		position: absolute; z-index: 2; transform: translate(-50%, -50%);
+		width: 16px; height: 16px; display: grid; place-items: center;
+		font: var(--game-label); font-size: 11px; line-height: 1;
+		color: var(--lunar-sand); background: var(--lunar-panel);
+		border: 1px solid var(--lunar-edge); cursor: help;
+	}
 	.live-cuts > span { padding-inline: 8px; }
 	.expanse .logbook { display: flex; align-items: center; }
 	/* A neighbouring disabled label must never intercept a fiber tap.
@@ -4560,17 +4772,10 @@
 	.flight.overlay > :global(.prompt[data-tool-cue]:not(.floating)) {
 		position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 6;
 		width: max-content; max-width: min(420px, calc(100vw - 32px));
-		border: 1px solid #222; background: var(--desktop-paper);
+		border: 1px solid #222; background: var(--tooltip-paper);
 	}
 	.flight.overlay > :global(.prompt[data-tool-cue]:not(.floating) > span) {
 		padding: 6px 9px; color: var(--lunar-light); font-size: 14px;
-	}
-	.flight.overlay .views {
-		position: fixed;
-		top: var(--desktop-gap);
-		right: var(--desktop-gap);
-		margin: 0;
-		z-index: 4;
 	}
 	.flight.overlay .controls {
 		position: fixed;

@@ -73,7 +73,7 @@ const farm: Installation = {
 		{ kind: 'client', name: 'Crews' },
 		{ kind: 'queue', name: 'RabbitMQ', type: 'rabbitmq' as const },
 		{ kind: 'worker', name: 'Render host', type: 'node-server' as const },
-		{ kind: 'app', name: 'Node.js', type: 'nodejs' as const },
+		{ kind: 'app', name: 'Server platform', type: 'nodejs' as const },
 		{ kind: 'cron', name: 'Exports', controlHost: 3 },
 		{ kind: 'store', name: 'OTel', type: 'otel' as const, controlHost: 3 },
 		{ kind: 'app', name: 'Kubernetes Job', type: 'kube-service' as const },
@@ -183,7 +183,7 @@ const release: Installation = {
 	templatePads: { main: 1, canary: 3 },
 	// The host accepts reads. The two Deployments only schedule Pods.
 	links: [[0, 2], [1, 2], [3, 2]],
-	pads: deck(['client', 'Crews'], ['app', 'Node.js', 'nodejs'], ['worker', 'Host'], ['app', 'Trial']),
+	pads: deck(['client', 'Crews'], ['app', 'Server platform', 'nodejs'], ['worker', 'Host'], ['app', 'Trial']),
 	hosts: [rack('Host', 2, 0)],
 	hostPads: [2],
 	services: { West: 1 },
@@ -326,7 +326,7 @@ const hybridBase = constructionGoal(clusterById.get('hybrid-migration')!, 0).sta
 const hybrid: Installation = {
 	pads: deck(
 		['client', 'Crews'],
-		['app', 'Node.js', 'nodejs'],
+		['app', 'Server platform', 'nodejs'],
 		['queue', 'RabbitMQ', 'rabbitmq'],
 		['worker', 'H1', 'node-server'],
 		['worker', 'H2', 'node-server'],

@@ -3,7 +3,10 @@
 // the measured run alone decides whether a goal passes.
 import type { Shift } from './catalog';
 import type { Layout, Tool } from './construction';
-import type { Mark, Receipt } from './types';
+import type { Build, Mark, Receipt } from './types';
+import type { Block, Grid } from '../../game/resources/module-grid';
+import { currentStep, validateScript, type Facts, type TutorialScript } from '$lib/ui/kit/tutorial-script';
+import kitService from './tutorials/kit-service.json';
 
 export interface Cue {
 	text: string;
@@ -26,6 +29,12 @@ export interface Bench {
 	attempted: boolean;
 	receipt: Receipt;
 	inspectedTable: boolean;
+	/** A palette card's construction, with each platform's modules. */
+	build?: Build;
+	/** A server platform's window is open. */
+	platformOpen?: boolean;
+	/** The module armed in that window. */
+	moduleArm?: string;
 }
 export interface Lesson extends Shift {
 	topic: string;
@@ -35,55 +44,135 @@ export interface Lesson extends Shift {
 
 type Guide = (bench: Bench, shift: Shift) => Cue;
 
-const cue = (text: string, target?: string): Cue => ({ text, target });
-const pad = (i: number) => '[data-pad="' + i + '"]';
-const run = (text: string) => cue(text, '.transport .play');
+// Tutorial tooltips are data: one JSON script per level (see tutorials/).
+// The script names targets and facts; this file is the one place that maps
+// those names onto the floor's controls and the visible bench.
+const scripts: readonly TutorialScript[] = [kitService as TutorialScript];
 
-/** Place a building: pick it from the build bar, then a spot on the floor. */
-function build(b: Bench, shift: Shift, i: number, why: string): Cue {
-	const name = shift.card.pads[i].name;
-	if (b.tool === i) return cue('Click anywhere on the floor to place ' + name + '. A foundation appears under it.', '[data-foundation="' + i + '"]');
-	return cue(why + ' Pick ' + name + ' from the build bar.', '[data-build="' + i + '"]');
+/** The pad standing for a building type: the dock, or the first of that type. */
+function padOf(shift: Shift, type: string) {
+	if (type === 'dock') return 0;
+	return shift.card.pads.findIndex(p => p.type === type);
 }
+const padTarget = (i: number) => i < 0 ? undefined : '[data-pad="' + i + '"]';
 
-/** Lay a fiber between two pads with the Fiber tool. */
-function wire(b: Bench, shift: Shift, from: number, to: number, why: string): Cue {
-	const names = shift.card.pads.map(p => p.name);
-	if (b.tool !== 'fiber') return cue(why + ' Pick Fiber.', '[data-fiber]');
-	if (b.lead < 0) return cue('Click ' + names[from] + ' to start the fiber.', pad(from));
-	if (b.lead !== from && b.lead !== to) return cue('Click this end again to start over.', pad(b.lead));
-	const end = b.lead === from ? to : from;
-	return cue('Click ' + names[end] + ' to finish the fiber.', pad(end));
+/** Stable target names to the controls that carry them. */
+function target(name: string, b: Bench, shift: Shift): string | undefined {
+	const [group, ...rest] = name.split('.');
+	const arg = rest.join('.');
+	switch (group) {
+		case 'tool': return '[data-ui="tool.' + arg + '"]';
+		// A building is picked in the Buildings window; the cue falls back to
+		// the Buildings key while the window is closed.
+		case 'picker': return '[data-build="' + arg + '"]';
+		case 'floor': return arg === 'ghost' ? '[data-foundation]' : undefined;
+		case 'building': return padTarget(padOf(shift, arg));
+		case 'transport': return arg === 'run' ? '.transport .play' : undefined;
+		case 'roof': {
+			const kind = arg.replace(/^cell\./, '');
+			const at = (b.receipt.program?.grid ?? []).findIndex(block => block?.kind === kind);
+			return at < 0 ? undefined : '[data-cell="' + at + '"]';
+		}
+		case 'platform': {
+			if (arg.startsWith('tab.')) return '[data-ui="platform.tab.' + arg.slice(4) + '"]';
+			// A suggested cell for the armed module on the first platform, in a
+			// layout that fits any platform four or more cells wide.
+			const surface = firstPlatform(b);
+			const role = arg.replace(/^cell\./, '');
+			if (!surface || surface.width < 4) return;
+			const w = surface.width;
+			const cell = ({ call: 1, in: w, belt: w + 1, reply: surface.grid[w + 2] ? w + 3 : w + 2 } as Record<string, number>)[role];
+			return cell === undefined ? undefined : '[data-roof-cell="' + cell + '"]';
+		}
+		case 'module': return '[data-ui="module.' + arg + '"]';
+		case 'filter': return arg === 'empty-to-call'
+			? '[aria-label="Filter destinations"] .diagram[aria-label="Empty"] label:has(canvas.machine) input:not(:checked)'
+			: undefined;
+	}
 }
+const targetGroups = ['tool', 'picker', 'floor', 'building', 'transport', 'roof', 'filter', 'platform', 'module'];
 
-// Learn the Basics, goal 1: build the app host, wire the dock, run, then
-// send empty pickups through Call on the roof.
-const firstServer: Guide = (b, shift) => {
-	const [outbound] = b.pins;
-	if (b.tool === 'remove') return cue('Click a building or cable to remove it. Pick Remove again to cancel.', '[data-remove]');
-	if (!b.layout?.[1]) return build(b, shift, 1, 'Rae’s crew sends parts up the crane. Node.js runs the app that answers them.');
-	if (!outbound) return wire(b, shift, 0, 1, 'Connect the crane to Node.js so requests can reach the app.');
-	if (b.tool === 'fiber') return cue('Pick Fiber again to put it away.', '[data-fiber]');
+const flagNames = ['remove-tool', 'fiber-tool', 'placing', 'ran', 'attempted', 'roof-open', 'filter-fixed', 'platform-open'] as const;
+const keyedNames = ['placing', 'built', 'wired', 'lead', 'cell', 'module-tool', 'fitted', 'feeds'] as const;
+
+/** Module names in scripts, as the window's cards name them. */
+const moduleKinds: Record<string, Block['kind']> = { in: 'in', call: 'read', filter: 'filter', belt: 'turn', reply: 'reply', pack: 'pack' };
+/** The first server platform's surface. */
+function firstPlatform(b: Bench): { grid: Grid; width: number; sqlite: boolean } | undefined {
+	const p = b.build?.buildings.find(x => x.roof && x.size);
+	return p && { grid: p.roof!, width: p.size!.width, sqlite: !!p.sqlite };
+}
+const toward = (i: number, d: number, w: number) => [i + 1, i + w, i - 1, i - w][d];
+
+/** What a script can observe: only the visible bench and the last run. */
+function facts(b: Bench, shift: Shift): Facts {
+	const pads = shift.card.pads;
 	const grid = b.receipt.program?.grid ?? [];
-	const at = grid.findIndex(block => block?.kind === 'filter'), filter = grid[at];
-	const fixed = filter && filter.miss === filter.found;
-	if (!b.ran) return run(b.attempted
-		? 'Run the orders again.'
-		: 'Run the orders. Watch which belt each tray takes on the Node.js roof.');
-	if (fixed) return run('Run again. Both pickups should now bring back the nozzle.');
-	if (!b.deckOpen) return cue('Two pickups came back empty. Open the Node.js roof to see why.', '[aria-label="Node.js roof"]');
-	if (b.cell !== at)
-		return cue('The Filter splits Loaded saves from Empty pickups. Click the Filter.', '[data-cell="' + at + '"]');
-	return cue('Empty pickups skip Call, so nothing is read from SQLite. Send Empty to Call.',
-		'[aria-label="Filter destinations"] .diagram[aria-label="Empty"] label:has(canvas.machine) input:not(:checked)');
-};
+	const filter = grid.find(block => block?.kind === 'filter');
+	const typeOf = (i: number) => i === 0 ? 'dock' : pads[i]?.type;
+	const count = (type: string) => type === 'dock' ? 1 : pads.filter(p => p.type === type).length;
+	const linked = (x: string, y: string) => !!shift.card.links?.some(([i, j]) =>
+		(typeOf(i) === x && typeOf(j) === y) || (typeOf(i) === y && typeOf(j) === x));
+	return {
+		flags: {
+			'remove-tool': b.tool === 'remove',
+			'fiber-tool': b.tool === 'fiber',
+			placing: typeof b.tool === 'string' && b.tool.startsWith('build:'),
+			ran: b.ran,
+			attempted: b.attempted,
+			'roof-open': !!b.deckOpen,
+			'filter-fixed': !!filter && filter.miss === filter.found,
+			'platform-open': !!b.platformOpen,
+		},
+		keyed: {
+			placing: type => b.tool === 'build:' + type,
+			built: arg => typeof arg === 'string' ? count(arg) > 0
+				: Object.entries(arg as Record<string, number>).every(([type, n]) => count(type) >= n),
+			wired: arg => linked(...(arg as [string, string])),
+			lead: arg => arg === 'none' ? b.lead < 0 : b.lead >= 0 && typeOf(b.lead) === arg,
+			cell: kind => b.deckOpen === true && b.cell !== undefined && b.cell >= 0 && grid[b.cell]?.kind === kind,
+			'module-tool': id => b.moduleArm === id,
+			// "fitted": "reply" or { "reply": 2 } on the first platform.
+			fitted: arg => {
+				const surface = firstPlatform(b);
+				const counts = typeof arg === 'string' ? { [arg]: 1 } : arg as Record<string, number>;
+				return !!surface && Object.entries(counts).every(([name, n]) => name === 'sqlite' ? surface.sqlite
+					: surface.grid.filter(block => block?.kind === moduleKinds[name]).length >= n);
+			},
+			// "feeds": ["belt", "call"]: a module of the first kind sends into one of the second.
+			feeds: arg => {
+				const surface = firstPlatform(b);
+				const [from, to] = arg as [string, string];
+				return !!surface && surface.grid.some((block, i) => {
+					if (block?.kind !== moduleKinds[from]) return false;
+					const j = toward(i, block.direction, surface.width);
+					const sameRow = block.direction % 2 === 1 || Math.floor(j / surface.width) === Math.floor(i / surface.width);
+					return sameRow && surface.grid[j]?.kind === moduleKinds[to];
+				});
+			},
+		},
+	};
+}
 
-const guides = new Map<string, Guide>([['kit-service/1', firstServer]]);
+for (const script of scripts) {
+	const problems = validateScript(script, flagNames, keyedNames, name => targetGroups.includes(name.split('.')[0]));
+	if (problems.length) throw new Error('Tutorial script errors:\n' + problems.join('\n'));
+}
+
+function scripted(script: TutorialScript): Guide {
+	return (b, shift) => {
+		const step = currentStep(script, shift.card.goal, facts(b, shift));
+		return step ? { text: step.text, target: step.target && target(step.target, b, shift) } : { text: '' };
+	};
+}
+
+const guides = new Map<string, Guide>(scripts.flatMap(script =>
+	script.goals.map(g => [script.level + '/' + g.goal, scripted(script)] as const)));
 
 function watch(mark?: Mark) {
 	if (mark?.slip && !mark.slip.complete) return mark.deliverySummary ?? mark.text;
 	if (mark?.op === 'reply') return 'A tray reached the crew. Did it carry the right part?';
-	return 'Follow each tray from the crane through Node.js and back.';
+	return 'Follow each tray from the crane through the server platform and back.';
 }
 
 /** A tutorial stage's current goal as a lesson for the floor coach. */

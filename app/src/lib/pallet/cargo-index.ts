@@ -227,7 +227,7 @@ export const cargoIndex: readonly CargoFamily[] = [
 			frames('Slot ' + (i + 1) + ' · ' + (j + 1), [cell], true))),
 	},
 	{
-		name: 'Node.js fittings', shelf: 'Hardware', source: 'local', change: 'Hardware',
+		name: 'Server platform fittings', shelf: 'Hardware', source: 'local', change: 'Hardware',
 		note: 'A brake stops an incoming pallet while the CPU is busy. The badges identify tools mounted on the platform.',
 		samples: [
 			frames('Intake brake', brake, true),

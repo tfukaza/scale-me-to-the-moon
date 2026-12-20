@@ -24,7 +24,7 @@ export function programGallery(program: ProgramReplay, pad: number, marks: reado
 		if (!first || !last) continue;
 		const send = trace.steps.find(step => step.call)?.call;
 		const response = trace.steps.findLast(step => step.call)?.call;
-		const terminal = program.grid[last.index]?.kind;
+		const terminal = host.grid[last.index]?.kind;
 		const delivers = !trace.stop && (terminal === 'reply' || terminal === 'empty');
 		if (!first.returnOnly) {
 			const frame = kitFrame(trace.initial, false, program.options?.broker, trace.stamp);

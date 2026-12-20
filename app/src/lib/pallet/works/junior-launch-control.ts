@@ -21,7 +21,7 @@ const plan: Infrastructure = { ...site.plan, hosts: [h1, { ...h2, purchase: 'on-
 const [copies, spread, power] = site.sockets;
 const [, auto, limit, lease, on, off] = installation('opening-night').sockets;
 const sockets: ClusterCard['sockets'] = [
-	{ ...copies, help: 'Drag across the Node.js stamps to set the minimum. Each Pod needs one host slot and 1 s to start. Once ready, it serves about 88 Sky reads/s.' },
+	{ ...copies, help: 'Drag across the server platform stamps to set the minimum. Each Pod needs one host slot and 1 s to start. Once ready, it serves about 88 Sky reads/s.' },
 	{
 		...spread,
 		options: spread.options.slice(0, 2),

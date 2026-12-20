@@ -93,7 +93,7 @@ export const tableProgram: Line<TableCard> = {
 			review: { box, note: box.deliverySummary + cost, onlyHere: true },
 			program: {
 				grid: program.grid, width: program.width, offset: roof.offset, storage: 'Postgres',
-				hosts: [{ pad: 1, traces: trips.flatMap(t => t.traces).sort((a, b) => a.at - b.at) }],
+				hosts: [{ pad: 1, grid: program.grid, width: program.width, traces: trips.flatMap(t => t.traces).sort((a, b) => a.at - b.at) }],
 				table: {
 					query: roof.query, indexPin, index: pins[indexPin], indexes: card.sockets[indexPin].options,
 					indexPad: card.sockets[indexPin].pad, indexKeys: card.sockets[indexPin].parts.map(p => p.index),

@@ -42,10 +42,10 @@ export const fifthDisk: Scenario = {
 			...planning,
 			title: 'Which stamps move?',
 			promise: 'Move 120–240 blueprints',
-			brief: 'Disk 5 needs at least 120 blueprints. There is time to move 240. Drag a marker around Node.js or tap its disk label. Which stamps can stay where they are? This is a dry run.',
+			brief: 'Disk 5 needs at least 120 blueprints. There is time to move 240. Drag a marker around the server platform or tap its disk label. Which stamps can stay where they are? This is a dry run.',
 			lesson: 'Each orange marker takes a range of stamps for the new disk. Only the blueprints in those ranges need to move.',
 			start: [3, 3, 3, 3, 0, 0, 1, 1],
-		}, 'Drag a marker around Node.js or tap its disk label to give disk 5 a share.'),
+		}, 'Drag a marker around the server platform or tap its disk label to give disk 5 a share.'),
 		goal({
 			...balancing,
 			title: 'Busy neighbors',
@@ -61,7 +61,7 @@ export const fifthDisk: Scenario = {
 			brief: 'A snapshot starts at 1 s. Crews edit a moving blueprint every second. Replay edits after the snapshot arrives, check every version and switch reads by 22 s. Each command runs once.',
 			lesson: 'A snapshot carries the version from when the copy began. Replay catches up with later edits and mirrors new ones. Check the versions before sending readers to the new disk.',
 			start: [1, 1, 1, 1, 0, 0, 1, 1],
-		}, 'Set the copy rate on the old disks, replay and check on disk 5, then switch at Node.js.'),
+		}, 'Set the copy rate on the old disks, replay and check on disk 5, then switch at the server platform.'),
 		goal({
 			...migration,
 			goal: 4,

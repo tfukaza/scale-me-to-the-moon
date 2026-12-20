@@ -9,12 +9,12 @@ import type { Line } from './types';
 // follow the player's installation through all six loads.
 const pads = deck(
 	['client', 'Crews'],
-	['app', 'Node.js', 'nodejs'],
+	['app', 'Server platform', 'nodejs'],
 	['store', 'PostgreSQL', 'postgresql'],
 	['queue', 'RabbitMQ', 'rabbitmq'],
 	['worker', 'FFmpeg + S3', 'encoding-station'],
 	['store', 'Receipts'],
-	['app', 'Node.js 2', 'nodejs'],
+	['app', 'Server platform 2', 'nodejs'],
 	['app', 'Load balancer', 'nginx'],
 );
 pads[6].routesFrom = 1; // Same build policy, independent speed and power.
@@ -24,7 +24,7 @@ const sockets = [
 		0,
 		'edge',
 		'Package copies',
-		'Cloudflare stores finished packages near crews for $5/hr. Cache hits avoid S3 transfer fees. Blueprint requests still reach Node.js.',
+		'Cloudflare stores finished packages near crews for $5/hr. Cache hits avoid S3 transfer fees. Blueprint requests still reach the server platform.',
 		[
 			['Direct', false],
 			['CDN', true],
@@ -33,15 +33,15 @@ const sockets = [
 	pin(
 		1,
 		'app',
-		'Node.js',
-		'Node.js in site A handles both reads and builds. Each level rents more processing power for $8/hr.',
+		'Server platform',
+		'The server platform in site A handles both reads and builds. Each level rents more processing power for $8/hr.',
 		positions([1, 2, 3], '× A'),
 	),
 	wired(7, pin(
 		6,
 		'spare',
-		'Node.js 2',
-		'A second Node.js platform in site B. Fiber from the load balancer starts the $8/hr rental. Each CPU level adds $8/hr. It shares the routes and tools. Without CDN, the NGINX load balancer in site A alternates requests between the platforms for $4/hr.',
+		'Server platform 2',
+		'A second server platform in site B. Fiber from the load balancer starts the $8/hr rental. Each CPU level adds $8/hr. It shares the routes and tools. Without CDN, the NGINX load balancer in site A alternates requests between the platforms for $4/hr.',
 		[['Off', 0], ...positions([1, 2, 3], '× B')],
 	), 'both'),
 	pin(
@@ -76,7 +76,7 @@ const sockets = [
 			3,
 			'queue',
 			'Intake',
-			'Inline builds share the Node.js CPU with reads. The client waits for S3. With RabbitMQ, FFmpeg can finish after the receipt.',
+			'Inline builds share the server platform CPU with reads. The client waits for S3. With RabbitMQ, FFmpeg can finish after the receipt.',
 			[
 				['Inline', false],
 				['Queue', true],
@@ -142,7 +142,7 @@ const levels: Pick<ArchiveCard, 'title' | 'brief' | 'lesson' | 'start' | 'load' 
 		brief:
 			'Three-part packages arrive in waves, 72 in 24 s. A receipt is due in 1 s. Store the finished kits within 10 s and leave at most five accepted builds unfinished at close.',
 		lesson:
-			'Inspect the same package at acknowledgement and storage. Moving work to RabbitMQ can free Node.js, but only active workers drain the queue.',
+			'Inspect the same package at acknowledgement and storage. Moving work to RabbitMQ can free the server platform, but only active workers drain the queue.',
 		start: [0, 1, 0, 0, 0, 0, 0, 0, 0, 0],
 		load: videoActs[1],
 		raw: [0, 4, 2],
@@ -173,7 +173,7 @@ const levels: Pick<ArchiveCard, 'title' | 'brief' | 'lesson' | 'start' | 'load' 
 	{
 		title: 'Two power cuts',
 		brief:
-			'Site A loses Node.js, PostgreSQL and Redis at 6–12 s. B follows at 16–22 s. Background services span both sites, so keep counting stamps within 10 s and leave at most 5 builds unfinished.',
+			'Site A loses the server platform, PostgreSQL and Redis at 6–12 s. B follows at 16–22 s. Background services span both sites, so keep counting stamps within 10 s and leave at most 5 builds unfinished.',
 		lesson:
 			'A spare app needs a working path to a blueprint. During an outage the surviving database can handle more work with a larger replica or help from local copies.',
 		start: [1, 1, 0, 0, 0, 1, 1, 2, 1, 1],

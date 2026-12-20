@@ -207,7 +207,7 @@
 		max-width: min(260px, calc(100vw - 16px));
 		padding: 4px 7px;
 		border: 1px solid #111;
-		background: var(--desktop-paper);
+		background: var(--tooltip-paper);
 		color: #000;
 		font: 13px/1.4 var(--lunar-pixel);
 		white-space: normal;

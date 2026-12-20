@@ -565,7 +565,7 @@
 				{:else if pairing}
 					<strong class="stepNote">{stamp?.text ?? 'Reading the order'}</strong>
 				{:else if card.cargo === 'parts'}
-					<small>Open RabbitMQ or Node.js to choose which parts to copy.</small>
+					<small>Open RabbitMQ or the server platform to choose which parts to copy.</small>
 				{:else if card.cargo === 'order'}
 					<small>Tap a machine marked + to fit parts. Run the line or step through the boxes.</small>
 				{:else}

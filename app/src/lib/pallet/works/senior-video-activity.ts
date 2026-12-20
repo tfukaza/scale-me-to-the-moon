@@ -95,7 +95,7 @@ export class ArchiveActivity {
 		const { balance, app } = this.get(t);
 		if (!balance) return;
 		const forwardAt = app?.input?.departed ?? balance.end;
-		const forward = s.mark(forwardAt, balancerPad, 'copy', t.key, 'Load balancer · forward to ' + (host === 6 ? 'Node.js 2' : 'Node.js'), 0);
+		const forward = s.mark(forwardAt, balancerPad, 'copy', t.key, 'Load balancer · forward to ' + (host === 6 ? 'Server platform 2' : 'Server platform'), 0);
 		forward.gate = 'forward';
 		forward.deliveryId = deliveryId;
 		if (balance.input) forward.departed = balance.input.departed;

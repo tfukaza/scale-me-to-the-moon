@@ -79,7 +79,7 @@ interface Card extends OrderCard {
 const pin = socket<StationSettings>();
 const platform = deck(
 	['client', 'Crews'],
-	['app', 'Node.js', 'nodejs'],
+	['app', 'Server platform', 'nodejs'],
 	['queue', 'RabbitMQ', 'rabbitmq'],
 	['worker', 'Celery', 'celery'],
 	['store', 'PostgreSQL', 'postgresql'],
@@ -100,7 +100,7 @@ const checks = [
 		1,
 		'cpu',
 		'API capacity',
-		'Each Node.js level costs $8/hr. Polls, submissions and local fin jobs share this CPU.',
+		'Each server platform level costs $8/hr. Polls, submissions and local fin jobs share this CPU.',
 		['1×', 1],
 		['2×', 2],
 	),
@@ -125,7 +125,7 @@ const checks = [
 		2,
 		'local',
 		'Fin requests',
-		`Celery uses 600 tokens. Node.js runs ${refundModel.batches} batches of ${refundModel.tokensPerBatch} tokens, ${refundModel.msPerBatch} ms each at 1×. Other requests can run between batches.`,
+		`Celery uses 600 tokens. The server platform runs ${refundModel.batches} batches of ${refundModel.tokensPerBatch} tokens, ${refundModel.msPerBatch} ms each at 1×. Other requests can run between batches.`,
 		['Enqueue', false],
 		['Local', true],
 	), 1, 'celery', 1, { remote: 3, part: 1, name: 'Fin' }),
@@ -193,7 +193,7 @@ const checks = [
 ];
 const gpu = deck(
 	['client', 'Crews'],
-	['app', 'Node.js', 'nodejs'],
+	['app', 'Server platform', 'nodejs'],
 	['queue', 'RabbitMQ A', 'rabbitmq'],
 	['worker', 'GPU A', 'gpu'],
 	['queue', 'RabbitMQ B', 'rabbitmq'],

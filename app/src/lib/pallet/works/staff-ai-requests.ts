@@ -111,7 +111,7 @@ export function runOrders(
 					key,
 					op: 'work',
 					until: at + 44,
-					text: 'Node.js · ' + label,
+					text: 'Server platform · ' + label,
 				});
 			}
 		},
@@ -141,7 +141,7 @@ export function runOrders(
 				},
 				request,
 				stage: 'Processing',
-				text: 'Node.js · ' + request.address,
+				text: 'Server platform · ' + request.address,
 			});
 			if (timing.cache) {
 				const { start, finish, returned, depart } = timing.cache;
@@ -497,7 +497,7 @@ export function runOrders(
 		if (tickets.size) report.streams = [...tickets.values()];
 		const cost = report.checks.find(c => c.name === 'Lease ($/hr)');
 		if (cost) cost.bill = {
-			text: 'Node.js $' + equipment.app.price + ' · ' + slots.length + ' slots × $' + equipment.worker.price + '/hr',
+			text: 'Server platform $' + equipment.app.price + ' · ' + slots.length + ' slots × $' + equipment.worker.price + '/hr',
 		};
 	}
 	return report;

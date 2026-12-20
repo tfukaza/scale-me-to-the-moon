@@ -175,7 +175,7 @@ function pair(
 		};
 	});
 }
-const hosts = deck(['client', 'Tickets'], ['app', 'Node.js', 'nodejs'], ['worker', 'H1', 'node-server'], ['worker', 'H2', 'node-server']);
+const hosts = deck(['client', 'Tickets'], ['app', 'Server platform', 'nodejs'], ['worker', 'H1', 'node-server'], ['worker', 'H2', 'node-server']);
 // Both hosts have a public port and a separate scheduling lead, even while idle.
 const readerPeers = [0, 1] as const;
 export const clusterCards: ClusterCard[] = [

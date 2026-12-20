@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { dragWindow } from '$lib/ui/kit/drag-window';
 	import { onMount, tick } from 'svelte';
 	import { page } from '$app/state';
 	import { replaceState } from '$app/navigation';
@@ -213,7 +214,8 @@
 		<p class="status-bar-field">{group || 'All entities'}</p>
 		<p class="status-bar-field" aria-live="polite">{found.length} of {entries.length} objects</p>
 	</div>
-	<dialog class="window gx-drawer" bind:this={drawer} aria-label="Entity details" onclose={close}>
+	<dialog class="window gx-drawer" bind:this={drawer} aria-label="Entity details" onclose={close}
+		{@attach dragWindow({ key: 'gallery-details' })}>
 		<div class="title-bar">
 			<div class="title-bar-text">{active.name}</div>
 			<div class="title-bar-controls"><button aria-label="Close" onclick={close}></button></div>

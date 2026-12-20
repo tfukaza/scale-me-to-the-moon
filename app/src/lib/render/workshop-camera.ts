@@ -13,6 +13,8 @@ export interface Foundation extends WorldPoint {
 	/** Width in whole tiles. Square bases can omit depth. */
 	readonly tiles: number;
 	readonly depth?: number;
+	/** Lay a one-tile margin of deck around this base even when it has a depth. */
+	readonly margin?: boolean;
 }
 
 interface Bounds { readonly left: number; readonly top: number }

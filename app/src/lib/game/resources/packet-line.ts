@@ -50,6 +50,8 @@ export interface PathLoad {
 	/** Timed outages, such as a restart for a deploy. A host (index in
 	 * dispatch order) takes no new requests while its window is open. */
 	outages?: readonly { host: number; start: number; end: number }[];
+	/** The primary store's pad. Defaults to pad 2 on fixed decks. */
+	primary?: number;
 	secondary?: number;
 	edge?: number;
 }
@@ -95,6 +97,9 @@ export const stopText: Record<Stop, string> = {
 export interface Route {
 	/** A connected local program replaces the fixed application stages. */
 	program?: GridProgram;
+	/** One program per host, in host order, when each platform carries its
+	 * own modules. A host without an entry runs `program`. */
+	programs?: readonly GridProgram[];
 	/** Installed serial CPUs on each host, in execution order. Otherwise
 	 * the configured slots serve independent copies of the same app. */
 	localStages?: readonly ModuleStage[];
@@ -109,6 +114,22 @@ export interface Route {
 	/** Fiber from the load balancer to the first host. Later hosts are
 	 * provisioned through their own balancer fiber. */
 	balancedFirst?: boolean;
+	/** Hosts (dispatch indices) the dock reaches by its own fiber. Without
+	 * this list the dock reaches every live host, or only the first when the
+	 * deck has a load balancer. */
+	direct?: readonly number[];
+	/** Hosts (dispatch indices) wired to the load balancer. Without this list
+	 * the balancer reaches every host after the first, and the first only
+	 * with `balancedFirst`. */
+	behind?: readonly number[];
+	/** Hosts (dispatch indices) with a fiber to the primary store. Without
+	 * this list every host shares the store connection. */
+	dbHosts?: readonly number[];
+	/** Rented stores beside the modeled primary. They cost disk lanes but serve nothing. */
+	spareStores?: number;
+	/** With `embedded`, which hosts (dispatch indices) have a local file fitted.
+	 * Without this list every host has one. A Call on a host without one finds no storage. */
+	localStores?: readonly boolean[];
 	db: boolean;
 	replies: boolean;
 	embedded: boolean;
@@ -235,7 +256,7 @@ export class PacketLine {
 	 * independent invalidation arrives after its acknowledgement. */
 	readonly contacts = new Map<Demand, Mark[]>();
 	private contact(d: Demand, m: Mark) {
-		if (!this.plan.program) return;
+		if (!this.hosts) return;
 		const list = this.contacts.get(d);
 		if (list) list.push(m);
 		else this.contacts.set(d, [m]);
@@ -293,9 +314,15 @@ export class PacketLine {
 		this.processors = this.capacity.map(cpu);
 		const speed = plan.cpuSpeed ?? 1;
 		const stages = speed === 1 ? plan.localStages : plan.localStages?.map(s => ({ serviceMs: s.serviceMs / speed }));
-		if (plan.program) {
-			const program = { ...plan.program, speed: (plan.program.speed ?? 1) * speed };
-			this.hosts = this.capacity.map(() => gridHost(this.run, program));
+		if (plan.program || plan.programs) {
+			const scaled = (p: GridProgram) => ({ ...p, speed: (p.speed ?? 1) * speed });
+			const shared = plan.program && scaled(plan.program);
+			this.hosts = this.capacity.map((_, i) => {
+				const own = plan.programs?.[i];
+				const program = own ? scaled(own) : shared;
+				if (!program) throw new RangeError('Host ' + (i + 1) + ' has no program');
+				return gridHost(this.run, program);
+			});
 		} else if (stages) this.lines = this.capacity.map(() => new ModuleLine(stages));
 		const diskCount = plan.embedded ? Math.max(2, this.capacity.length) : 2;
 		this.disks = Array.from({ length: diskCount }, () => cpu(plan.disks));
@@ -382,7 +409,7 @@ export class PacketLine {
 		return this.load.hostPads?.[i] ?? (i === 1 ? this.load.double! : 1);
 	}
 	private diskPad(i: number) {
-		return this.plan.embedded ? this.appPad(i) : i === 1 ? this.load.secondary! : 2;
+		return this.plan.embedded ? this.appPad(i) : i === 1 ? this.load.secondary! : this.load.primary ?? 2;
 	}
 	/** The two front pockets face the lift. Keep the admission snapshot
 	 * in its existing pocket where possible, even for matching silhouettes. */
@@ -496,9 +523,11 @@ export class PacketLine {
 		const { plan: p } = this;
 		const off = this.restarting(this.now);
 		const live = off.length ? this.ready.filter(i => !off.includes(i)) : this.ready;
-		if (this.load.balancer === undefined) return p.inlet ? live : [];
-		if (this.gate !== undefined) return live.filter(i => i > 0 || p.balancedFirst);
-		return p.inlet ? live.filter(i => i === 0) : [];
+		const { direct, behind } = p;
+		if (this.gate !== undefined) return live.filter(i => behind ? behind.includes(i) : i > 0 || p.balancedFirst);
+		if (!p.inlet) return [];
+		if (direct) return live.filter(i => direct.includes(i));
+		return this.load.balancer === undefined ? live : live.filter(i => i === 0);
 	}
 	/** Hosts inside a timed outage window at this instant. */
 	private restarting(at: number) {
@@ -813,10 +842,17 @@ export class PacketLine {
 		const p = this.plan;
 		if (p.embedded) {
 			const local = this.load.hostPads?.indexOf(pad) ?? (pad === this.load.double ? 1 : 0);
+			if (p.localStores && !p.localStores[local]) {
+				const stopped = this.mark(pad, 'drop', d.key, 'No storage. Fit SQLite on the platform or wire it to PostgreSQL.');
+				stopped.routeFault = { kind: 'unwired', pad };
+				stopped.loss = { kind: 'unsent', at: this.now, from: source };
+				this.rejectCall(d, stopped, call);
+				return;
+			}
 			this.at(this.now, () => this.query(d, pad, source, local, call));
 			return;
 		}
-		if (!p.db) {
+		if (!p.db || (p.dbHosts && !p.dbHosts.includes(this.load.hostPads?.indexOf(pad) ?? -1))) {
 			const stopped = this.mark(pad, 'drop', d.key, 'No database connection.');
 			stopped.routeFault = { kind: 'unwired', pad };
 			stopped.loss = { kind: 'unsent', at: this.now, from: source };
@@ -1239,7 +1275,7 @@ export class PacketLine {
 					this.stats.synced++;
 					const applied = this.stores[1].primary.get(this.address(d));
 					if (applied) this.appliedAtReply.set(d, applied);
-				} else if (source === 2 && this.failed(0)) this.stats.lost++;
+				} else if (source === (this.load.primary ?? 2) && this.failed(0)) this.stats.lost++;
 			}
 			const wrong = d.expect !== undefined && version !== d.expect;
 			const mark = this.mark(

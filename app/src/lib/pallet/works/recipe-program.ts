@@ -129,7 +129,7 @@ export const recipeProgram: Line<RecipeCard> = {
 			program: {
 				grid: program.grid, width: program.width, offset: roof.offset, options: roof.options, storage: 'Postgres', recordPad: 2,
 				hosts: [{
-					pad: 1, tickets,
+					pad: 1, grid: program.grid, width: program.width, tickets,
 					traces: trips.flatMap((t, i) => t.traces.map(trace => ({ ...trace, records: tickets[i].records }))),
 				}],
 			},

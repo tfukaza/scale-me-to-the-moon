@@ -6,6 +6,8 @@
 	--ui-key-height: 34px;
 	--ui-key-padding: var(--ui-gap) var(--ui-inset);
 	--ui-select-arrow: 22px;
+	/* Windows 98 tooltip yellow: every tooltip and callout uses it. */
+	--tooltip-paper: #ffffe1;
 	--ui-tool-size: 39px;
 	--ui-bar-height: 46px;
 	--desktop-face: #c0c0c0;
@@ -139,6 +141,11 @@ label > input:is([type=checkbox], [type=radio]) {
 	color: var(--primary);
 }
 .title-bar .window-close:hover { background: var(--lunar-inset); }
+/* dragWindow marks the title bars that move their window. */
+@media (min-width: 681px) {
+	[data-drag-handle] { cursor: move; touch-action: none; user-select: none; }
+	[data-drag-handle] :is(button, a, input, select, textarea, label, summary) { cursor: default; }
+}
 .game-key, .game-keys button:not(.help-trigger) {
 	min-width: 0;
 	min-height: var(--ui-key-height);
@@ -177,3 +184,38 @@ label > input:is([type=checkbox], [type=radio]) {
 	font: var(--game-label);
 	color: var(--primary);
 }
+
+/* Callout: a paper balloon whose pointer shares its 1px border.
+   Set data-callout and data-side (above, below, left, right) on a
+   positioned element and --pointer to the pointer's offset along that edge.
+   The outer triangle is the border colour; the inner paper triangle sits
+   over the box's own border so the outline runs unbroken into the tip. */
+[data-callout] {
+	--callout-line: #222;
+	--callout-paper: var(--tooltip-paper);
+	border: 1px solid var(--callout-line);
+	background: var(--callout-paper);
+}
+[data-callout][data-side]::before,
+[data-callout][data-side]::after {
+	content: '';
+	position: absolute;
+	width: 0;
+	height: 0;
+	border: solid transparent;
+	pointer-events: none;
+}
+[data-callout][data-side]::before { border-width: 8px; }
+[data-callout][data-side]::after { border-width: 7px; }
+[data-callout]:is([data-side='above'], [data-side='below'])::before { left: calc(var(--pointer) - 8px); }
+[data-callout]:is([data-side='above'], [data-side='below'])::after { left: calc(var(--pointer) - 7px); }
+[data-callout]:is([data-side='left'], [data-side='right'])::before { top: calc(var(--pointer) - 8px); }
+[data-callout]:is([data-side='left'], [data-side='right'])::after { top: calc(var(--pointer) - 7px); }
+[data-callout][data-side='above']::before { top: 100%; border-top-color: var(--callout-line); }
+[data-callout][data-side='above']::after { top: calc(100% - 1px); border-top-color: var(--callout-paper); }
+[data-callout][data-side='below']::before { bottom: 100%; border-bottom-color: var(--callout-line); }
+[data-callout][data-side='below']::after { bottom: calc(100% - 1px); border-bottom-color: var(--callout-paper); }
+[data-callout][data-side='left']::before { left: 100%; border-left-color: var(--callout-line); }
+[data-callout][data-side='left']::after { left: calc(100% - 1px); border-left-color: var(--callout-paper); }
+[data-callout][data-side='right']::before { right: 100%; border-right-color: var(--callout-line); }
+[data-callout][data-side='right']::after { right: calc(100% - 1px); border-right-color: var(--callout-paper); }

@@ -65,7 +65,7 @@ export function intakeFor(
 		}
 		const begin = start + parse;
 		if (process && begin < cut) {
-			const work = tape.record(begin, 0, 'work', key, job.kind + ' #' + key + ' · Node.js', undefined, Math.min(end, cut));
+			const work = tape.record(begin, 0, 'work', key, job.kind + ' #' + key + ' · Server platform', undefined, Math.min(end, cut));
 			if (work) {
 				if (input) work.inFlight = input;
 				work.cpu = lane;

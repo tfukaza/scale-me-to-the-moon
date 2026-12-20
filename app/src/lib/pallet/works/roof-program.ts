@@ -137,7 +137,7 @@ export function programSockets<T = Route>(pad: number, count: number, query?: Qu
 	const options = variants.map(b => b?.kind ?? 'vacant');
 	const parts = variants.map(() => ({}));
 	return Array.from({ length: count }, () => ({
-		pad, programCell: true, title: 'Node.js roof', help: 'Fit a module on the roof.', options, parts,
+		pad, programCell: true, title: 'Server platform', help: 'Fit a module on the platform.', options, parts,
 	}));
 }
 
@@ -308,20 +308,27 @@ export interface ProgramReplay {
 	readonly width: number;
 	readonly offset: number;
 	readonly storage: 'SQLite' | 'Postgres' | 'RabbitMQ' | 'Unwired';
-	readonly hosts: readonly { pad: number; traces: readonly ProgramTrace[]; tickets?: readonly ProgramTrace[] }[];
+	/** Each host's own surface. A shared program gives every host `grid`. */
+	readonly hosts: readonly { pad: number; grid: Grid; width: number; traces: readonly ProgramTrace[]; tickets?: readonly ProgramTrace[] }[];
 }
 
 export type TicketHolder = Pick<ProgramTrace, 'customer' | 'due' | 'expectsRefusal' | 'expectsReplica'>;
 
-export function programReplay(roof: Roof, program: GridProgram, route: Route, run: PacketLine, pads: number[],
-	holders?: ReadonlyMap<Demand, TicketHolder>): ProgramReplay {
+/** `program` is the one program every host runs, or each host's own by pad. */
+export function programReplay(roof: Roof, program: GridProgram | ((pad: number) => GridProgram | undefined), route: Route,
+	run: PacketLine, pads: number[], holders?: ReadonlyMap<Demand, TicketHolder>): ProgramReplay {
 	const traces = roof.options?.cache ? run.traces.map(cacheVisits(run)) : run.traces;
 	const visits = holders?.size ? traces.map((trace, i) => ({ ...trace, ...holders.get(run.traces[i].demand) })) : traces;
+	const of = typeof program === 'function' ? program : () => program;
+	const first = of(pads[0]) ?? { grid: [], width: roof.width };
 	return {
 		...(run.pair && { pair: run.pair }),
-		options: roof.options, offset: roof.offset, grid: program.grid, width: program.width,
+		options: roof.options, offset: roof.offset, grid: first.grid, width: first.width,
 		storage: route.embedded ? 'SQLite' : route.db ? 'Postgres' : 'Unwired',
-		hosts: pads.map(pad => ({ pad, traces: visits.filter((_, i) => run.traces[i].pad === pad) })),
+		hosts: pads.map(pad => {
+			const own = of(pad) ?? first;
+			return { pad, grid: own.grid, width: own.width, traces: visits.filter((_, i) => run.traces[i].pad === pad) };
+		}),
 	};
 }
 

@@ -61,7 +61,7 @@
 <div class="routes">
 	<div class="tools">
 		{#if live && !trace.board.moved}
-			<p>No rows assigned to D{trace.board.fractions.length + 1}. Move a marker at Node.js to try a transfer.</p>
+			<p>No rows assigned to D{trace.board.fractions.length + 1}. Move a marker at the server platform to try a transfer.</p>
 		{:else if live && reading}
 			<p>{reading.copied}/{trace.board.moved} copied · {reading.pending} pending · Rush {live.surge / 1000} s</p>
 			<div class="row">

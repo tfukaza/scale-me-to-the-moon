@@ -332,7 +332,7 @@ export class UplinkTrace {
 		const label = name + ' ' + action + ' · ';
 		if (this.result) {
 			if (result.bufferFull === 'sender') return label + 'Dock full · ' + this.slots + '/' + this.slots;
-			if (result.bufferFull === 'intake') return label + 'Node.js intake full';
+			if (result.bufferFull === 'intake') return label + 'Server platform intake full';
 			if (result.diagnosis) return label + result.diagnosis.summary.replaceAll(' ms', '\u00a0ms');
 			if (result.op === 'drop' || !result.slip?.complete) {
 				const parts = result.order;
@@ -356,7 +356,7 @@ export class UplinkTrace {
 		}
 		if (trace) {
 			if (this.step) return label + this.working(this.step, trace, now);
-			if (trace.entered !== undefined && now >= trace.entered && !trace.steps.length) return label + 'At Node.js';
+			if (trace.entered !== undefined && now >= trace.entered && !trace.steps.length) return label + 'At the server platform';
 			if (trace.entered !== undefined && now >= trace.entered && now < trace.steps[0].arrive)
 				return label + 'Waiting at Intake';
 			if (trace.steps.length && now >= trace.steps.at(-1)!.end) return label + 'Returning to dock';

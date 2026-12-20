@@ -12,7 +12,13 @@ const cues = {
 	scenario: [67, 71, 74, 79, 76, 81, 83, 86],
 	miss: [65, 62],
 	complete: [67, 67],
+	// Pulling a cable: lift the plug, click onto a building, push it home.
+	grab: [74],
+	snap: [86],
+	unplug: [79, 72],
+	drop: [55],
 } as const;
+const quick = new Set<keyof typeof cues>(['select', 'grab', 'snap', 'drop']);
 let lastCue = -Infinity;
 const brushBuffers = new WeakMap<BaseAudioContext, AudioBuffer>();
 
@@ -61,10 +67,10 @@ export function playCue(cue: keyof typeof cues) {
 	const output = effectsOutput();
 	if (!output) return;
 	const now = performance.now();
-	if (cue === 'select' && now - lastCue < 80) return;
+	if (quick.has(cue) && now - lastCue < 80) return;
 	lastCue = now;
 	const start = output.context.currentTime;
-	const short = cue === 'select';
+	const short = quick.has(cue);
 	const win = cue === 'goal' || cue === 'scenario';
 	const spacing = win ? 0.095 : cue === 'connect' ? 0.08 : 0.13;
 	const notes = cues[cue];
@@ -82,4 +88,16 @@ export function playCue(cue: keyof typeof cues) {
 			strike(output, 71, at, 0.9, 0.07, 'sine');
 		}
 	}
+}
+
+let lastPull = -Infinity;
+/** A soft tick while a cable pays out. It climbs as the lead gets longer. */
+export function playPull(length: number) {
+	const output = effectsOutput();
+	if (!output) return;
+	const now = performance.now();
+	if (now - lastPull < 45) return;
+	lastPull = now;
+	brushAttack(output, 0.025);
+	strike(output, 60 + Math.min(24, Math.round(length / 40)), output.context.currentTime, 0.05, 0.022, 'triangle');
 }

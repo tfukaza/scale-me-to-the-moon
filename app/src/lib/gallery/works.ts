@@ -163,10 +163,10 @@ function platform(): Entry {
 	const scale = { screenAt: (t: number) => t, simulatedAt: (t: number) => t };
 	const channels = [serviceChannel(camera, base, receiver, 'top', [stage], new FlightTrace([send], scale), () => true)];
 	return {
-		...label('platform', 'Node.js platform', 'Compute', 'A broad light gray rail marks the edge of every deck. Moving chevrons show which way the belts carry a parcel. The amber window lights while a parcel is on that deck.', 'service-grid', museum),
+		...label('platform', 'Server platform', 'Compute', 'A broad light gray rail marks the edge of every deck. Moving chevrons show which way the belts carry a parcel. The amber window lights while a parcel is on that deck.', 'service-grid', museum),
 		art: [...roofAssets, localArt, kitCargoArt, crateStrip, receiverArt],
 		width: serviceCell.width, height: stackedHeight, frames: span(workMs),
-		variants: ['Node.js · processing lane', 'Service processor · worker', 'Workshop desk server', 'Offline',
+		variants: ['Server platform · processing lane', 'Service processor · worker', 'Workshop desk server', 'Offline',
 			...localMachines.map(([, name]) => 'Local ' + name), 'Load window', 'Reply channel', 'Two stacked floors', 'Three stacked floors'],
 		configurations: [undefined,
 			{ id: 'works-processor', play: undefined, source: 'app/src/lib/pallet/works/service-grid.ts' },
@@ -312,7 +312,7 @@ const diskPhase = (i: number) => Math.min(7, Math.floor(8 * Math.max(0, stroke(i
 
 const storage: Entry[] = [
 	strip(label('queue-shutter', 'Intake shutters', 'Storage',
-		'One amber window opens per waiting request, up to three. PostgreSQL and Node.js use the same shutters at their receiving ports.',
+		'One amber window opens per waiting request, up to three. PostgreSQL and the server platform use the same shutters at their receiving ports.',
 		'../vault', campaign('catalog', 'Twelve different kits')), vaultArt, shutterFrames, i => vault.register[shutterSteps[i]]),
 	database(label('pg', 'PostgreSQL', 'Storage', 'The elephant marks the durable row store. Watch the pickup reach its shelf.', '../vault', kit)),
 	database(label('replica', 'PostgreSQL replica', 'Storage', 'A second row store with a side coupling for copied writes.', '../vault',
@@ -403,7 +403,7 @@ const network: Entry[] = [
 	},
 	{
 		...label('receiver', 'Roof receiver', 'Network',
-			'A fiber can seat on a spare edge of a fixed service deck or on the open programmable roof.', 'roof-receiver', depot),
+			'A fiber can seat on a spare edge of a fixed service deck or on the open programmable platform.', 'roof-receiver', depot),
 		art: [receiverArt], width: 40, height: 40,
 		variants: ['Right wall', 'Near wall', 'Left wall', 'Rear wall'],
 		draw(c, images, _frame, variant = 0) {
@@ -488,7 +488,7 @@ function searchStudy(): Entry {
 		return new SearchTrace(1, marks.sort((a, b) => a.at - b.at));
 	});
 	return {
-		...label('search', 'Elasticsearch reader', 'Storage', 'A slip descends and the indexed part rises. Each result lights its own contact on the way back to Node.js.',
+		...label('search', 'Elasticsearch reader', 'Storage', 'A slip descends and the indexed part rises. Each result lights its own contact on the way back to the server platform.',
 			'search-reader', undefined),
 		art: [searchArt, partArt, cargoArt, fittingArt, gridCargo], width: 160, height: 144, frames: span(detailPace.screenAt(48)),
 		variants: ['Nozzle', 'Four lookups', 'Revised nozzle'],

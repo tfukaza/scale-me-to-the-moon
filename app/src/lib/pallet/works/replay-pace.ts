@@ -426,10 +426,12 @@ export class ReplayPace implements ReplayScale {
 			const stream = targets.push(detail) - 1;
 			const launch = targets.push(detail) - 1;
 			filing = targets.push(440) - 1;
-			const presses = program.grid.flatMap((block, index) => block?.kind === 'pack' ? [index] : []);
-			for (const host of program.hosts) for (const index of presses)
-				for (const { start, end } of packRack(index, host.traces, program.grid).filings)
-					cover(start, end, filing);
+			for (const host of program.hosts) {
+				const presses = host.grid.flatMap((block, index) => block?.kind === 'pack' ? [index] : []);
+				for (const index of presses)
+					for (const { start, end } of packRack(index, host.traces, host.grid).filings)
+						cover(start, end, filing);
+			}
 			for (const host of program.hosts) for (const { steps, at, initial } of host.traces) {
 				// A loaded launch descends from the crew lift before Intake
 				// raises it. Cover the wire, excluding any wait for admission.

@@ -18,7 +18,7 @@ export function jobProducer(run: FiniteRun, program: NonNullable<StationPlan['pr
 	const traces: ProgramTrace[] = [];
 	tape.program = {
 		grid: program.grid, width: program.width, offset: program.offset, options: program.options,
-		storage: 'RabbitMQ', hosts: [{ pad: 0, traces }],
+		storage: 'RabbitMQ', hosts: [{ pad: 0, grid: program.grid, width: program.width, traces }],
 	};
 
 	return (job: Work, id: number, at: number, admit: Admit) => {

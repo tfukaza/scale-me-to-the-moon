@@ -11,7 +11,12 @@ import { modemClearance } from './modem';
  * A null slot is an unbuilt machine. Fixed infrastructure uses its home. */
 export type Site = (Point & { readonly switches?: readonly number[]; readonly fabric?: number }) | null;
 export type Layout = readonly Site[];
-export type Tool = number | 'switch' | 'fabric' | 'fiber' | 'remove' | undefined;
+/** `build:<type>` arms placement of a palette building type. */
+export type Tool = number | 'switch' | 'fabric' | 'fiber' | 'remove' | `build:${string}` | undefined;
+/** The palette type an armed tool places, if any. */
+export function placing(tool: Tool) {
+	return typeof tool === 'string' && tool.startsWith('build:') ? tool.slice(6) : undefined;
+}
 export interface CutHandle {
 	readonly index: number;
 	readonly point: Point;
@@ -67,6 +72,11 @@ export function expandFloor(floor: Floor, cols: number, rows: number): Floor {
 
 export function inventory(card: OrderCard) {
 	const pads = new Set<number>();
+	// Every placed building on a palette card can be removed, except the dock.
+	if (card.palette) {
+		for (let i = 1; i < card.pads.length; i++) pads.add(i);
+		return pads;
+	}
 	for (const { pad, jack, construction } of card.sockets) {
 		if (!construction) continue;
 		if (jack === undefined) {
@@ -147,14 +157,30 @@ function ownsJack(card: OrderCard, fitted: Receipt['fitted'], pad: number, jack:
 	return card.pads[pad]?.routesFrom === jack && !!fitted?.[pad] && !fitted[pad].offline;
 }
 
+// A palette card runs free-form fibers. Its wire indices are installed
+// cables (`links` order); an uninstalled pair a < b encodes as
+// links.length + a * pads + b, so the floor can preview it.
+const links = (card: OrderCard) => card.links ?? [];
+/** Whether a wire index names an installed cable. */
+export function wired(card: OrderCard, pins: readonly number[], index: number) {
+	return card.palette ? index >= 0 && index < links(card).length : !!pins[index];
+}
+
 /** A live copy may start a drag just as it may finish one. */
 export function hasJack(card: OrderCard, fitted: Receipt['fitted'], pad: number, layout?: Layout) {
+	if (card.palette) return pad >= 0 && pad < card.pads.length && (!layout || !!layout[pad]);
 	return card.sockets.some((s) => s.jack !== undefined &&
 		(s.pad === pad || ownsJack(card, fitted, pad, s.jack, s.pad)) &&
 		(!layout || (layout[pad] && layout[s.pad] && layout[s.jack])));
 }
 
 export function wireSlot(card: OrderCard, a: number, b: number, fitted?: Receipt['fitted']) {
+	if (card.palette) {
+		const n = card.pads.length;
+		if (a === b || a < 0 || b < 0 || a >= n || b >= n) return -1;
+		const k = links(card).findIndex(([i, j]) => (i === a && j === b) || (i === b && j === a));
+		return k >= 0 ? k : links(card).length + Math.min(a, b) * n + Math.max(a, b);
+	}
 	return card.sockets.findIndex((s) => s.jack !== undefined && (
 		(s.pad === a && ownsJack(card, fitted, b, s.jack, s.pad)) ||
 		(s.pad === b && ownsJack(card, fitted, a, s.jack, s.pad))
@@ -164,6 +190,14 @@ export function wireSlot(card: OrderCard, a: number, b: number, fitted?: Receipt
 // Use exactly the same endpoints for installed strands and the preview.
 export function wirePairs(card: OrderCard, index: number, fitted: Receipt['fitted']) {
 	const pairs: [number, number][] = [];
+	if (card.palette) {
+		const all = links(card), n = card.pads.length;
+		if (index < 0) return pairs;
+		const [a, b] = index < all.length ? all[index]
+			: [Math.floor((index - all.length) / n), (index - all.length) % n];
+		pairs.push([Math.min(a, b), Math.max(a, b)]);
+		return pairs;
+	}
 	const socket = card.sockets[index];
 	if (socket?.jack === undefined) return pairs;
 	for (let i = 0; i < card.pads.length; i++) {
@@ -175,6 +209,7 @@ export function wirePairs(card: OrderCard, index: number, fitted: Receipt['fitte
 /** Each handle describes the entire operation, even when the cable
  * order reverses on the second host or the two cables cross. */
 export function sharedFiber(card: OrderCard, index: number, fitted: Receipt['fitted']) {
+	if (card.palette) return;
 	const socket = card.sockets[index];
 	const pairs = wirePairs(card, index, fitted);
 	if (pairs.length < 2) return;
@@ -218,10 +253,10 @@ export function roofClearance(floor: ReturnType<typeof sitePlan>, hosts: readonl
 		for (const [u, v] of corners) {
 			const { x, y } = floor.camera.project(atOffset(a, u, v, 0));
 			if (x < 8 || x > floor.b.w - 8 || y < 8 || y > floor.b.h - 8)
-				return 'The roof would cross the edge of the deck.';
+				return 'The platform would cross the edge of the deck.';
 		}
 		if (bases.some(b => b.pad !== i && foundationsOverlap(a, b)))
-			return 'The roof would overlap another building.';
+			return 'The platform would overlap another building.';
 	}
 	return '';
 }
@@ -229,16 +264,24 @@ export function roofClearance(floor: ReturnType<typeof sitePlan>, hosts: readonl
 /** Seat every pad's building on its registered lot and register the
  * resulting entities with the camera. `world` holds the buildings, standing
  * ones on its floor, and the cables between them. */
-export function sitePlan(floor: Floor, layout: Layout, pads: readonly Pad[], { roofSize, hosts = [], wires, program }: {
+export function sitePlan(floor: Floor, layout: Layout, pads: readonly Pad[], { roofSize, hosts = [], wires, program, roofs }: {
 	roofSize?: RoofSize;
 	hosts?: readonly number[];
 	wires?: readonly (readonly [number, number])[];
 	/** The roof program the hosts run, mounted on them as modules. */
 	program?: Pick<GridProgram, 'grid' | 'width'>;
+	/** Each platform's own surface by pad. Overrides `roofSize`, `hosts` and `program`. */
+	roofs?: ReadonlyMap<number, Pick<GridProgram, 'grid' | 'width'>>;
 } = {}) {
+	const surfaces = roofs ?? new Map(program ? hosts.map((pad) => [pad, program] as const) : []);
+	const sizeOf = (pad: number): RoofSize | undefined => {
+		const own = surfaces.get(pad);
+		if (own) return { width: own.width, height: own.grid.length / own.width };
+		return !roofs && roofSize && hosts.includes(pad) ? roofSize : undefined;
+	};
 	const camera = new WorkshopCamera(floor.b, floor.unit);
 	const positions = floor.positions.slice();
-	const bases = floor.positions.map((anchor, pad) => {
+	const bases = floor.positions.map((anchor, pad): Foundation => {
 		const home = camera.feet(anchor);
 		const offset = layout[pad];
 		// Re-seat older half-step saves on the nearest whole lot.
@@ -248,24 +291,25 @@ export function sitePlan(floor: Floor, layout: Layout, pads: readonly Pad[], { r
 		const valid = fits(floor, pad, p);
 		if (valid) positions[pad] = p;
 		const foundation = { ...(valid ? moved : home), pad, tiles: size };
-		return roofSize && hosts.includes(pad) ? roofFoundation(foundation, roofSize) : foundation;
+		const surface = sizeOf(pad);
+		// A platform the player sized stands on a margin of deck.
+		return surface ? { ...roofFoundation(foundation, surface), ...(roofs?.has(pad) && { margin: true }) } : foundation;
 	});
-	const world = campaignWorld(pads, bases, {
-		standing: pad => layout[pad] !== null, wires, roof: program && { ...program, hosts },
-	});
-	const seated = bases.map((base, i) => world.buildings[i] ? foundationOf(world.buildings[i], base.pad) : base);
+	const world = campaignWorld(pads, bases, { standing: pad => layout[pad] !== null, wires, roofs: surfaces });
+	const seated = bases.map((base, i) => world.buildings[i]
+		? { ...foundationOf(world.buildings[i], base.pad), ...(base.margin && { margin: true }) } : base);
 	return { ...floor, ...camera.register(seated), world };
 }
 
 /** Every whole-tile site on the floor where the building fits without
  * touching another standing building. Unbuilt pads reserve nothing. */
-export function lots(floor: Floor, placed: ReturnType<typeof sitePlan>, pad: number, edge: boolean, layout?: Layout) {
+export function lots(floor: Floor, placed: ReturnType<typeof sitePlan>, pad: number, edge: boolean, layout?: Layout, aisle = 1) {
 	const camera = placed.camera;
 	const feet = camera.feet(floor.positions[pad]);
 	const base = placed.bases[pad];
 	// Ask the other buildings, keeping a one-tile aisle around each.
 	const standing = placed.world.buildings.filter((_, i) => i !== pad && (!layout || layout[i]));
-	const clear = (candidate: Foundation) => !standing.some(b => b.overlaps(candidate, candidate, 1));
+	const clear = (candidate: Foundation) => !standing.some(b => b.overlaps(candidate, candidate, aisle));
 	const sites = clear(base) ? [{ point: camera.anchor(base), by: home }] : [];
 	if (floor.b.compact) return sites.length ? sites : [{ point: camera.anchor(base), by: home }];
 	// The dock must keep its suspended fiber over open space.

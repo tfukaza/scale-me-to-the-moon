@@ -132,8 +132,8 @@ export function archiveDispatch(card: Application<ArchiveCard>, orders: ArchiveO
 	return {
 		lanes, initial: Math.max(0, lanes.findIndex(lane => lane.op === focus && lane.demand)),
 		capacity: [
-			{ name: 'Node.js', art: 'nodejs', slot: slot('app') },
-			{ name: 'Node.js 2', art: 'nodejs', slot: slot('spare'), optional: true },
+			{ name: 'Server platform', art: 'nodejs', slot: slot('app') },
+			{ name: 'Server platform 2', art: 'nodejs', slot: slot('spare'), optional: true },
 			{ name: 'Primary', art: 'postgresql', slot: slot('writer') },
 			{ name: 'Replica', art: 'postgresql-replica', slot: slot('reader'), optional: true },
 		],

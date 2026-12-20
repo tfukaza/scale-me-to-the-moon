@@ -48,7 +48,7 @@ export const origin: Block = { kind: 'read', direction: 3, source: 'storage' };
 export function roofGrid(tiles: Record<number, Block>, size = defaultRoof): Grid {
 	const area = size.width * size.height;
 	if (!validRoof(size) || Object.keys(tiles).some(key => !Number.isInteger(+key) || +key < 0 || +key >= area))
-		throw new RangeError('Module lies outside the roof');
+		throw new RangeError('Module lies outside the platform');
 	const grid = Array.from({ length: area }, (_, i) => tiles[i] ?? null);
 	if (!tileOwners(grid, size.width)) throw new Error('Overlapping edge machines');
 	return grid;

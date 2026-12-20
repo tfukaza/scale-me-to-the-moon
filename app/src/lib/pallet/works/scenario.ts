@@ -15,7 +15,7 @@ export interface Scenario {
 
 export interface ScenarioGoal {
 	readonly source: string;
-	readonly board?: Pick<Shift, 'card' | 'measure'>;
+	readonly board?: Pick<Shift, 'card' | 'measure' | 'measureBuild'>;
 	readonly title: string;
 	readonly brief: string;
 	readonly followup?: string;
@@ -56,6 +56,7 @@ export function compileScenarios(scenarios: readonly Scenario[], boards: readonl
 			if (!profile || keys.has(key)) throw new Error('Missing or duplicate goal ' + key);
 			keys.add(key);
 			const { card, measure } = profile;
+			const measureBuild = 'measureBuild' in profile ? profile.measureBuild : undefined;
 			const initial = first ??= card;
 			if (card.pads.length !== initial.pads.length || card.sockets.length !== initial.sockets.length ||
 				card.sockets.some((socket, index) => socket !== initial.sockets[index])) {
@@ -65,7 +66,7 @@ export function compileScenarios(scenarios: readonly Scenario[], boards: readonl
 				if (controlKinds.filter((kind) => socket[kind] !== undefined).length > 1)
 					throw new Error('Socket ' + socket.title + ' in ' + source + ' sets two control kinds');
 			return {
-				key, rank, level, chapter: title, total: goals.length, premise, followup, tutorial, measure,
+				key, rank, level, chapter: title, total: goals.length, premise, followup, tutorial, measure, measureBuild,
 				card: { ...card, id, goal: i + 1, title: name, brief },
 			};
 		});

@@ -32,9 +32,10 @@ export function planDeck(camera: WorkshopCamera, bases: readonly Foundation[], r
 		const { u, v, tiles, depth = tiles } = base;
 		const a = tiles / 2, b = depth / 2;
 		lay(u - a, v - b, u + a, v + b, true);
-		// Keep the edge flush beneath the crane beam and the open program.
+		// Keep the edge flush beneath the crane beam and the open program. A
+		// base that asks for a margin, such as a sized server platform, gets one.
 		const { x } = camera.pixel(base);
-		if (base.depth === undefined && base.pad !== dock && Math.min(x, width - x) >= (tiles + 2) * stride)
+		if ((base.depth === undefined || base.margin) && base.pad !== dock && Math.min(x, width - x) >= (Math.max(tiles, depth) + 2) * stride)
 			lay(u - a - 1, v - b - 1, u + a + 1, v + b + 1, false);
 	}
 	function bridge(a: WorldPoint, b: WorldPoint) {

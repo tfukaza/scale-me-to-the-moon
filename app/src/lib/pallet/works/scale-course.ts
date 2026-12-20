@@ -10,7 +10,7 @@ export interface ScaleCard extends Fixture<ScalePolicy, ScaleMetric> {
 }
 
 const id = 'moonshot';
-const pads = deck(['client', 'Crews'], ['app', 'Kubernetes', 'kube-service'], ['worker', 'Node.js hosts', 'api-host']);
+const pads = deck(['client', 'Crews'], ['app', 'Kubernetes', 'kube-service'], ['worker', 'Server platforms', 'api-host']);
 const counts = [2, 4, 8, 16, 24, 32, 48, 64];
 const pin = mount<ScalePolicy>();
 const sockets = [

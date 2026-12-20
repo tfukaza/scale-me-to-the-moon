@@ -14,7 +14,7 @@
 </script>
 
 <button type="button" class="roof-grip" data-roof-resize={axis} data-facing={facing} style:left style:top style:--unit={unit}
-	aria-label={'Resize Node.js roof ' + axis} {...events}>
+	aria-label={'Resize server platform ' + axis} {...events}>
 	<canvas width={frame.width} height={frame.height} aria-hidden="true"
 		{@attach canvas => {
 			const context = canvas.getContext('2d')!;

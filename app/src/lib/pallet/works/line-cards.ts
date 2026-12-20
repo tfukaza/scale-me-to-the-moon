@@ -2,7 +2,7 @@ import { wired } from './fitting';
 import { credits, recovery } from '../../construction/profiles';
 import { bench, fit, type Work, type LineCard, type Goal } from './line-core';
 
-const depot = bench(['app', 'Node.js', 'nodejs'], ['queue', 'RabbitMQ', 'rabbitmq'], ['worker', 'Node.js 2', 'nodejs'], ['worker', 'Node.js 3', 'nodejs']);
+const depot = bench(['app', 'Server platform', 'nodejs'], ['queue', 'RabbitMQ', 'rabbitmq'], ['worker', 'Server platform 2', 'nodejs'], ['worker', 'Server platform 3', 'nodejs']);
 const ledger = [...depot, { kind: 'store' as const, name: 'PostgreSQL', type: 'postgresql' as const }];
 // The queue decides which job comes next. A separate NGINX gate
 // chooses a connected, free server. Append the new sockets so old
@@ -12,14 +12,14 @@ export function withServerPool(card: LineCard): LineCard {
 	const cables = [
 		wired(1, fit(gate, 'upstream', 'Queue feed', 'Send ready jobs from RabbitMQ to NGINX.',
 			['Off', false], ['Connected', true]), 'source'),
-		wired(gate, fit(2, 'serverA', 'Node.js 2', 'Connect Node.js 2 to the load balancer.',
+		wired(gate, fit(2, 'serverA', 'Server platform 2', 'Connect Server platform 2 to the load balancer.',
 			['Off', false], ['Connected', true]), 'both'),
-		wired(gate, fit(3, 'serverB', 'Node.js 3', 'Connect Node.js 3 to the load balancer.',
+		wired(gate, fit(3, 'serverB', 'Server platform 3', 'Connect Server platform 3 to the load balancer.',
 			['Off', false], ['Connected', true]), 'both'),
 	];
 	const route = fit(gate, 'routing', 'Routing',
 		'Round robin alternates available servers. A preferred server takes each job when free. A busy or disconnected server is skipped.',
-		['Round robin', 'round-robin'], ['Node.js 2 first', 'first'], ['Node.js 3 first', 'last']);
+		['Round robin', 'round-robin'], ['Server platform 2 first', 'first'], ['Server platform 3 first', 'last']);
 	return {
 		...card,
 		aisles: [[0, 1], gate === 4 ? [gate] : [4, gate], [2, 3]],
@@ -166,7 +166,7 @@ export const fulfillment: LineCard[] = [
 		title: 'Two confirmations',
 		pads: ledger,
 		brief:
-			'Payment and stock slips arrive once, in either order. Node.js restarts at 5 s. Require both slips per order and ship four by 11 s.',
+			'Payment and stock slips arrive once, in either order. The server platform restarts at 5 s. Require both slips per order and ship four by 11 s.',
 		lesson:
 			'Matching by order joins independent events. Saving each slip in PostgreSQL costs 50 ms here but protects half-finished pairs through restart.',
 		sockets: [
@@ -310,7 +310,7 @@ export const premiere: LineCard[] = [
 
 const farm = {
 	id: 'render-farm',
-	pads: bench(['app', 'Node.js', 'nodejs'], ['queue', 'RabbitMQ', 'rabbitmq'], ['worker', 'Blender A', 'blender'], ['worker', 'Blender B', 'blender']),
+	pads: bench(['app', 'Server platform', 'nodejs'], ['queue', 'RabbitMQ', 'rabbitmq'], ['worker', 'Blender A', 'blender'], ['worker', 'Blender B', 'blender']),
 	sockets: [
 		fit(
 			1,

@@ -56,6 +56,7 @@
 		watchRead,
 		watchUntil,
 		workerLine,
+		ordersHidden = false,
 		clearTool,
 		customers,
 		finish,
@@ -105,6 +106,8 @@
 		watchRead: OwnerWindow | undefined;
 		watchUntil: number;
 		workerLine: HTMLElement | undefined;
+		/** The order windows were closed with ×; the Orders key brings them back. */
+		ordersHidden?: boolean;
 		clearTool: () => void;
 		customers: () => void;
 		finish: () => void;
@@ -125,7 +128,7 @@
 <div class="row">
 	{@render chapterPicker()}
 	<button class="play" class:resume={!!lesson && !!time && !end && !running} disabled={!art || missingDock || roofRepair} onclick={toggle} aria-label={action}
-		title={roofRepair ? 'Refit the saved roof first' : missingDock ? 'Place the launch dock first' : action}>
+		title={roofRepair ? 'Refit the saved platform first' : missingDock ? 'Place the launch dock first' : action}>
 		<PixelIcon
 				name={running ? 'Pause' : end ? 'Replay' : 'Play'}
 				size={18}
@@ -166,8 +169,8 @@
 	>
 </div>
 <div class="row measure">
-	{#if roofRepair}<button onclick={refitSavedRoof} title="Make room for the separate modules, then refit the saved roof.">Refit saved modules</button>{/if}
-	{#if dispatchPane || (workerLine && projector !== undefined)}
+	{#if roofRepair}<button onclick={refitSavedRoof} title="Make room for the separate modules, then refit the saved platform.">Refit saved modules</button>{/if}
+	{#if dispatchPane || (workerLine && (projector !== undefined || ordersHidden))}
 		<button class="order-jump" title="Orders ↓" aria-label="Orders ↓" onclick={revealOrders}>
 			<PixelIcon name="Boxes" size={18} /><span>Orders</span><span>↓</span>
 		</button>
@@ -202,7 +205,7 @@
 	<button
 		class="finish"
 		disabled={!art || missingDock || roofRepair}
-		title={roofRepair ? 'Refit the saved roof first' : missingDock ? 'Place the launch dock first' : 'Finish'}
+		title={roofRepair ? 'Refit the saved platform first' : missingDock ? 'Place the launch dock first' : 'Finish'}
 		aria-label="Finish"
 		onclick={() => {
 			clearTool();

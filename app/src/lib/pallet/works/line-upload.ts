@@ -13,9 +13,9 @@ const intake = {
 	id: 'upload-intake',
 	pads: bench(
 		['client', 'Artists'],
-		['app', 'Node.js', 'nodejs'],
+		['app', 'Server platform', 'nodejs'],
 		['queue', 'RabbitMQ', 'rabbitmq'],
-		['worker', 'Node.js worker', 'nodejs'],
+		['worker', 'Server platform worker', 'nodejs'],
 		['store', 'PostgreSQL', 'postgresql'],
 	),
 	sockets: [
@@ -43,7 +43,7 @@ const intake = {
 			0,
 			'poll',
 			'Poll interval',
-			'Uploads and status checks share ' + apiLimit + ' places on Node.js, including the one running.',
+			'Uploads and status checks share ' + apiLimit + ' places on the server platform, including the one running.',
 			['100 ms', 100],
 			['250 ms', 250],
 			['500 ms', 500],
@@ -174,7 +174,7 @@ function visit(tape: Tape, job: Job, pad: number, from: number, depart: number, 
 		}
 	}
 	const refused = slot.start === slot.end;
-	const reason = slot.apiFull !== undefined ? ' · Node.js full (' + slot.apiFull + ')' : ' · refused';
+	const reason = slot.apiFull !== undefined ? ' · Server platform full (' + slot.apiFull + ')' : ' · refused';
 	const read = tape.record(
 		slot.start, pad, refused ? 'drop' : 'read', job.id, refused ? label + reason : label,
 		waiting ? undefined : from, slot.end,
@@ -204,7 +204,7 @@ function statusReply(mark: Mark, job: Job, poll: Poll, last: boolean) {
 		const full = api && poll.api.apiFull !== undefined;
 		mark.diagnosis = {
 			pad: api ? 1 : 4,
-			summary: job.name + ' · ' + (api ? 'Node.js' : 'PostgreSQL') +
+			summary: job.name + ' · ' + (api ? 'Server platform' : 'PostgreSQL') +
 				(full ? ' full (' + poll.api.apiFull + ') · ' : ' refused ') + check + ' · 503',
 		};
 	}
@@ -245,8 +245,8 @@ function showPeak(
 	const files = held.map((b) => batch.files[b.id - 1].name + ' ' + b.size).join(' + ');
 	mark.stage = 'Held';
 	mark.order = inspectOrder(parts, parts).order;
-	mark.text = 'Node.js RAM · ' + files + ' = ' + peak.size + ' MiB';
-	mark.diagnosis = { pad: mark.pad, summary: 'Node.js RAM · ' + sizes + ' = ' + peak.size + ' MiB' };
+	mark.text = 'Server platform RAM · ' + files + ' = ' + peak.size + ' MiB';
+	mark.diagnosis = { pad: mark.pad, summary: 'Server platform RAM · ' + sizes + ' = ' + peak.size + ' MiB' };
 	tape.sample('memory', mark);
 }
 
@@ -480,7 +480,7 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 		const refused = j.rejected && mark(j.final, 1, 'drop', 'Upload refused', 0);
 		if (refused && post?.apiFull !== undefined) {
 			refused.bufferFull = 'intake';
-			refused.text += ' · Node.js full (' + post.apiFull + ')';
+			refused.text += ' · Server platform full (' + post.apiFull + ')';
 			refused.diagnosis = { pad: 1, summary: refused.text };
 		}
 		if (refused && box) {
@@ -490,7 +490,7 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 			tape.sample('ids', refused);
 		}
 		save(j.queued, 'Queued', 1);
-		mark(j.enqueued, 2, 'wait', 'Waiting for a Node.js worker', 1, j.startWork);
+		mark(j.enqueued, 2, 'wait', 'Waiting for a server platform worker', 1, j.startWork);
 		const ack = mark(j.ack, 0, 'reply', 'ID ' + j.id + ' issued', 1);
 		if (ack && box) {
 			const elapsed = ack.at - (j.final ?? Infinity);

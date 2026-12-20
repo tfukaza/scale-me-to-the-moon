@@ -15,7 +15,8 @@
 
 	// Mirror the highlighted tool even when the phone tray hides its label.
 	function actionIcon(button: HTMLElement): Glyph {
-		if (button.matches('[data-build], [data-increase]')) return 'Plus';
+		if (button.matches('[data-buildings]')) return 'Building';
+		if (button.matches('[data-build], [data-increase], [data-ui^="picker."]')) return 'Plus';
 		if (button.matches('[data-decrease]')) return 'Minus';
 		if (button.matches('[data-foundation]')) return 'Pin';
 		if (button.matches('[data-fiber]')) return 'Cable';
@@ -29,11 +30,25 @@
 		return 'Crosshair';
 	}
 
-	function controlsTop(controls: Element | null, bounds: DOMRect) {
+	function controlsTop(controls: Element | null, bounds: Pick<DOMRect, "top">) {
 		const label = controls?.previousElementSibling;
 		return label?.matches('.machine') ? Math.min(bounds.top, label.getBoundingClientRect().top) : bounds.top;
 	}
 
+	// A building is chosen in the Buildings window: point at its card when
+	// the window is open, otherwise at the Buildings key that opens it.
+	// A closed window stays in the page; nothing inside it can be pointed at.
+	function shown(selector: string, root: Element) {
+		for (const el of root.querySelectorAll<HTMLElement>(selector))
+			if (!el.closest('dialog:not([open])')) return el;
+	}
+	function find(root: Element, target: string) {
+		const found = shown(target, root);
+		if (found) return found;
+		const type = /^\[data-build="?([\w-]+)"?\]$/.exec(target)?.[1];
+		if (type === undefined) return undefined;
+		return shown('[data-ui="picker.' + type + '"]:not(:disabled)', root) ?? shown('[data-buildings]', root);
+	}
 	$effect(() => {
 		const root = strip.closest('main');
 		const target = ready && cue.target;
@@ -45,7 +60,7 @@
 		let current: HTMLElement | undefined;
 		let previous: string | null;
 		const visibleBottom = (button: HTMLElement) =>
-			button.closest('.transport, [data-build], [data-fiber], [data-remove]')
+			button.closest('.transport, [data-build], [data-buildings], [data-fiber], [data-remove]')
 				? innerHeight : root.getBoundingClientRect().bottom;
 		const offscreen = (button: HTMLElement, box: DOMRect) => {
 			const center = box.top + box.height / 2;
@@ -60,7 +75,7 @@
 			current = undefined;
 		};
 		const update = () => {
-			const button = root.querySelector<HTMLElement>(target) ?? undefined;
+			const button = find(root, target);
 			if (current !== button) {
 				unmark();
 				control = current = button;
@@ -89,10 +104,18 @@
 				placement = undefined;
 				return;
 			}
-			const avoid = [];
+			const avoid: { left: number; right: number; top: number; bottom: number }[] = [];
 			const toolbar = button.closest('.transport, nav');
 			const controls = button.closest('.mounts');
-			const group = controls?.getBoundingClientRect() ?? box;
+			// A platform cell stands among its neighbours: keep the hint off the
+			// whole platform and point in from beside it.
+			const cells = button.matches('[data-roof-cell]')
+				? [...(button.parentElement?.querySelectorAll('[data-roof-cell]') ?? [])].map(e => e.getBoundingClientRect()) : [];
+			const platform = cells.length ? {
+				left: Math.min(...cells.map(r => r.left)), right: Math.max(...cells.map(r => r.right)),
+				top: Math.min(...cells.map(r => r.top)), bottom: Math.max(...cells.map(r => r.bottom)),
+			} : undefined;
+			const group = controls?.getBoundingClientRect() ?? platform ?? box;
 			const panel = strip.getBoundingClientRect();
 			const left = Math.max(8, Math.min(innerWidth - panel.width - 8, box.left + (box.width - panel.width) / 2));
 			const edge = toolbar ? Math.min(box.top, root.getBoundingClientRect().bottom) : controlsTop(controls, group);
@@ -115,7 +138,9 @@
 					bounds.top < edge && edge - bounds.bottom < panel.height + 24)
 					top = Math.min(top, controlsTop(el, bounds));
 			}
-			const anchor = { left: group.left, right: group.right, top, bottom: group.bottom };
+			if (platform) avoid.push(platform);
+			for (const w of document.querySelectorAll('.kit-window')) avoid.push(w.getBoundingClientRect());
+			const anchor = { left: group.left, right: group.right, top: platform ? platform.top : top, bottom: group.bottom };
 			placement = cuePosition(box, panel, { width: innerWidth, height: visibleBottom(button) }, avoid, anchor);
 		};
 		const resize = new ResizeObserver(update);
@@ -147,6 +172,7 @@
 	bind:this={strip}
 	class="prompt desktop-panel" data-tool-cue
 	class:floating={!!control && !inline}
+	data-callout={control && !inline ? '' : undefined}
 	data-side={control ? placement?.side : undefined}
 	style:left={placement && placement.x + 'px'}
 	style:top={placement && placement.y + 'px'}
@@ -183,6 +209,9 @@
 	}
 	.prompt button {
 		cursor: pointer;
+		/* The balloon is the frame. A 98 button bevel inside it reads as a second border. */
+		box-shadow: none;
+		min-width: 0;
 	}
 	/* Shorter narration during a handoff must not move the platform. */
 	:global(.compact .brief.watch) + .prompt > span {
@@ -190,19 +219,19 @@
 	}
 	.floating {
 		position: fixed;
-		z-index: 6;
+		/* A cue can point into a window, so it sits above the window band (10–20). */
+		z-index: 25;
 		box-sizing: border-box;
 		margin: 0;
 		width: max-content;
 		max-width: min(318px, calc(100vw - 16px));
-		border: 1px solid #222;
-		background: var(--desktop-paper);
 	}
 	.floating button {
 		padding: 4px 7px; min-height: 34px;
 		color: var(--lunar-light);
 		font-size: 14px;
-		line-height: 1.35;
+		/* Whole-pixel lines keep the border, and the pointer that shares it, on the pixel grid. */
+		line-height: 19px;
 	}
 	/* In landscape the dock fills the strip above Run. The illuminated
 	   button takes the label here and keeps its accessible description. */
@@ -210,36 +239,6 @@
 		:global(.flight:has(.transport .play.resume[data-cue])) .floating {
 			display: none;
 		}
-	}
-	.floating::before {
-		content: '';
-		position: absolute;
-		border: 7px solid transparent;
-		pointer-events: none;
-	}
-	[data-side='below']::before,
-	[data-side='above']::before {
-		left: calc(var(--pointer) - 8px);
-	}
-	[data-side='left']::before,
-	[data-side='right']::before {
-		top: calc(var(--pointer) - 8px);
-	}
-	[data-side='below']::before {
-		bottom: 100%;
-		border-bottom-color: var(--desktop-paper);
-	}
-	[data-side='above']::before {
-		top: 100%;
-		border-top-color: var(--desktop-paper);
-	}
-	[data-side='left']::before {
-		left: 100%;
-		border-left-color: var(--desktop-paper);
-	}
-	[data-side='right']::before {
-		right: 100%;
-		border-right-color: var(--desktop-paper);
 	}
 	.prompt b {
 		font-size: 20px;

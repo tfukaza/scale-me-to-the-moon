@@ -58,9 +58,13 @@ export function measurePath(
 	inspect?: (run: PacketLine) => ReadonlySet<Demand>,
 ) {
 	const p = fit<PathSettings>({ ...stockRoute, ...c.fixed }, c.sockets, pins);
-	if (c.roof) p.program = programFor(c.roof, pins);
+	if (c.roof && !p.programs) p.program = programFor(c.roof, pins);
 	const hosts = c.load.hostPads;
-	if (hosts) {
+	// Each platform's own modules, or the one program every host shares.
+	const programOf = (pad: number) => (p.programs && hosts ? p.programs[hosts.indexOf(pad)] : p.program);
+	const primary = c.load.primary ?? 2;
+	// A built installation supplies its hosts' slots with the topology.
+	if (hosts && c.fixed.hostSlots === undefined) {
 		p.hostSlots = hosts.map((pad) => {
 			const i = c.sockets.findIndex((s) => s.pad === pad && s.parts.some((part) => part.api !== undefined));
 			return i < 0 ? 0 : (c.sockets[i].parts[pins[i]].api ?? 0);
@@ -75,7 +79,10 @@ export function measurePath(
 	const due = (d: Demand) => d.at + (callers.get(d)?.withinMs ?? c.limit);
 	const judge = (line: PacketLine, offset = 0) => {
 		const complete = inspect?.(line);
-		if (p.program) for (const trace of line.traces) explainExitHold(trace, p.program.grid);
+		for (const trace of line.traces) {
+			const program = programOf(trace.pad);
+			if (program) explainExitHold(trace, program.grid);
+		}
 		const correct = ({ demand: d, version, row }: (typeof received)[number]) => {
 			const caller = callers.get(d);
 			if (caller?.refusal || (complete && !complete.has(d))) return false;
@@ -95,7 +102,7 @@ export function measurePath(
 				}
 				const at = demand.at + offset;
 				const limit = caller.withinMs ?? c.limit;
-				if (line === trial && line.pair && p.program) holders.set(demand, {
+				if (line === trial && line.pair && (p.program || p.programs)) holders.set(demand, {
 					customer: { id: caller.id, name: caller.name },
 					due: at + limit,
 					expectsRefusal: !!caller.refusal,
@@ -243,7 +250,7 @@ export function measurePath(
 	// Keep each amount next to the computation used for the grade.
 	const lease = [
 		['App', (p.hostSlots?.reduce((total, n) => total + n, 0) ?? p.api * p.apps) * (p.cpuSpeed ?? 1) * 2],
-		['Disk', p.db ? p.disks * 3 * p.shards : 0],
+		['Disk', p.db ? p.disks * 3 * (p.shards + (p.spareStores ?? 0)) : 0],
 		['Cache', p.cache ? 2 : 0],
 		['Adapter', p.transfer ? 48 / p.transfer : 0],
 		['Rack', p.buffer < 64 ? p.buffer : 0],
@@ -289,7 +296,7 @@ export function measurePath(
 				: metric === 'rent' && p.db
 					? {
 							text: p.embedded ? 'Remote store rented · SQLite handled the work' : 'Remote store rented',
-							pad: 2,
+							pad: primary,
 						}
 					: undefined,
 	}));
@@ -321,7 +328,7 @@ export function measurePath(
 		const host = hosts?.indexOf(i) ?? -1;
 		if (host >= 0 && p.hostSlots) return {
 			tier: p.hostSlots[host], offline: !p.hostSlots[host],
-			initialShelf: p.embedded ? trial.initialShelves[host] : undefined,
+			initialShelf: p.embedded && (!p.localStores || p.localStores[host]) ? trial.initialShelves[host] : undefined,
 		};
 		if (i === c.load.balancer) return { offline: !p.balanced };
 		if (i === 1 || i === c.load.double) {
@@ -331,7 +338,7 @@ export function measurePath(
 				initialShelf: p.embedded ? trial.initialShelves[i === 1 ? 0 : 1] : undefined,
 			};
 		}
-		if (i === 2)
+		if (i === primary)
 			return {
 				tier: p.disks,
 				diskLanes: p.db && !p.embedded ? p.disks : 0,
@@ -409,9 +416,10 @@ export function measurePath(
 		return { box: box.mark, note: (purge ? purge.text + ' · ' : '') + counts };
 	})();
 	return {
-		...(c.roof && p.program && {
-			program: programReplay(c.roof, p.program, p, trial,
-				c.pads.flatMap((pad, i) => pad.kind === 'app' && i !== c.load.balancer && !fitted[i].offline ? [i] : []), holders),
+		...(c.roof && (p.program || p.programs) && {
+			program: programReplay(c.roof, programOf, p, trial,
+				c.pads.flatMap((pad, i) => pad.kind === 'app' && i !== c.load.balancer && (!hosts || hosts.includes(i)) &&
+					!fitted[i].offline && programOf(i) ? [i] : []), holders),
 		}),
 		...(clients.length && { clients }),
 		marks,
@@ -426,7 +434,7 @@ const max = (metric: Limit['metric'], target: number): Limit => ({ metric, targe
 const all = (n: number) => min('good', n);
 const lease = (n: number) => max('budget', n);
 const client: Pad = { name: 'Customers', kind: 'client' },
-	app: Pad = { name: 'Node.js', kind: 'app', type: 'nodejs' as const },
+	app: Pad = { name: 'Server platform', kind: 'app', type: 'nodejs' as const },
 	db: Pad = { name: 'PostgreSQL', kind: 'store', type: 'postgresql' as const },
 	other: Pad = { name: 'PostgreSQL B', kind: 'store', type: 'postgresql' as const },
 	copy: Pad = { name: 'Replica', kind: 'replica', type: 'postgresql-replica' as const },
@@ -604,7 +612,7 @@ batch(
 	[
 		wired(
 			1,
-			part(0, 'Outbound', 'Connect the launch dock to Node.js.', {
+			part(0, 'Outbound', 'Connect the launch dock to the server platform.', {
 				Loose: { inlet: false },
 				Fiber: { inlet: true },
 			}),
@@ -612,7 +620,7 @@ batch(
 		),
 		wired(
 			2,
-			part(1, 'Store', 'Connect Node.js to the database.', { Loose: { db: false }, Fiber: { db: true } }),
+			part(1, 'Store', 'Connect the server platform to the database.', { Loose: { db: false }, Fiber: { db: true } }),
 			'both',
 		),
 		part(1, 'Return', 'Allow the reply to leave the app.', {
@@ -774,7 +782,7 @@ viral(
 const balancer: Pad = { name: 'Load balancer', kind: 'app', type: 'nginx' };
 const outage = batch(
 	'app-outages',
-	[...pads, { name: 'Node.js 2', kind: 'app', type: 'nodejs' as const }, balancer],
+	[...pads, { name: 'Server platform 2', kind: 'app', type: 'nodejs' as const }, balancer],
 	[
 		part(3, 'Instances', 'The load balancer routes to healthy platforms. One platform is offline in each wave.', {
 			One: { apps: 1 },

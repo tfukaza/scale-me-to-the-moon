@@ -1,6 +1,7 @@
 import { postgresPads, registerVault, vaultRoofHeight } from '../vault-mounts';
 import { drawStationFile, sqliteFooting, sqliteMountArt } from '../sqlite-mount';
-import { wireSlot, wirePairs, sharedFiber, type Layout, type CutHandle } from './construction';
+import { wireSlot, wirePairs, sharedFiber, wired, type Layout, type CutHandle } from './construction';
+import { padOf } from './build-graph';
 import { paintPacketBurst, lossLabels } from './packet-burst';
 import { registration, type Highlight } from './registration';
 import { dnsArt, drawDns } from './dns-machine';
@@ -699,8 +700,8 @@ export function printFloor(
 	const programs = new Map(receipt.installedPrograms?.map(host => [host.pad, host]));
 	const program = receipt.program;
 	if (program) {
-		for (const { pad, traces } of program.hosts) {
-			programs.set(pad, { pad, grid: program.grid, width: program.width, traces });
+		for (const { pad, grid, width, traces } of program.hosts) {
+			programs.set(pad, { pad, grid, width, traces });
 		}
 	}
 	const dockPad = modemPad(shift.card.pads);
@@ -721,8 +722,11 @@ export function printFloor(
 			wires.push([pad, bay]);
 		}
 	}
+	const built = play.build;
+	const idle = new Set(built ? play.topology?.cables.flatMap(c => c.carries ? []
+		: [cableKey(padOf(built, c.a), padOf(built, c.b))]) : []);
 	const planned = candidate ? wireSlot(shift.card, candidate[0], candidate[1], receipt.fitted) : -1;
-	if (planned >= 0 && !play.pins[planned]) {
+	if (planned >= 0 && !wired(shift.card, play.pins, planned)) {
 		for (const pair of wirePairs(shift.card, planned, receipt.fitted)) {
 			if (!wires.some(([i, j]) => i === pair[0] && j === pair[1])) wires.push(pair);
 		}
@@ -791,7 +795,7 @@ export function printFloor(
 	for (const { owner, bay } of switches) ids.push(-1 - 4 * owner - bay);
 	function cablePlan(jacks: ReadonlyMap<number, readonly FixedJack[]>) {
 		const routes = loom(b.w, b.h, routed.coords, routed.pairs, decks, receivers, tasks, camera, switches,
-			receiver === undefined ? undefined : foundations[receiver], { fixedJacks: jacks, footprints: foundations, frontIntakes });
+			receiver === undefined ? undefined : foundations[receiver], { fixedJacks: jacks, footprints: foundations, frontIntakes, nearest: !!built });
 		return { routes, runs: planFibers(routes, sleeves, ids).paths };
 	}
 	let plan = cablePlan(fixedJacks);
@@ -991,7 +995,7 @@ export function printFloor(
 			fixed.set(key, ctx => {
 				ctx.save();
 				ctx.globalAlpha = 0.78;
-				cable.install(ctx, play.pins[planned] ? '#ff907f' : '#8fffc5');
+				cable.install(ctx, wired(shift.card, play.pins, planned) ? '#ff907f' : '#8fffc5');
 				ctx.restore();
 			});
 			continue;
@@ -1000,6 +1004,15 @@ export function printFloor(
 			const draw = cable.switchable();
 			links.set(key, draw);
 			focusable.set(key, (ctx, cut) => draw(ctx, cut, true));
+		} else if (idle.has(key)) {
+			// A fiber that carries nothing in this build stays faint.
+			fixed.set(key, ctx => {
+				ctx.save();
+				ctx.globalAlpha = 0.35;
+				cable.install(ctx);
+				ctx.restore();
+			});
+			focusable.set(key, ctx => cable.install(ctx, undefined, 'fiber', 'ready'));
 		} else {
 			fixed.set(key, ctx => cable.install(ctx));
 			focusable.set(key, ctx => cable.install(ctx, undefined, 'fiber', 'ready'));
@@ -1020,7 +1033,7 @@ export function printFloor(
 		else if (decks.has(j) || tasks.has(j) || stations[j].bucket || stations[j].gate || standaloneGpu(j))
 			aprons[j].push(frontJack(cable, key, true));
 		// Use the same routed strand for the cut marker and its hit area.
-		if (cuts && cable.branch.length && index >= 0 && play.pins[index]) {
+		if (cuts && cable.branch.length && index >= 0 && wired(shift.card, play.pins, index)) {
 			const label = sharedFiber(shift.card, index, receipt.fitted)?.label ??
 				shift.card.pads[i].name + ' → ' + shift.card.pads[j].name;
 			branches.push({ index, label, samples: cable.branch });
