@@ -24,7 +24,7 @@ interface Reader {
 	confirmed?: Table;
 }
 /** How a database's copies trail it. Profile data. */
-interface CopyTiming {
+export interface CopyTiming {
 	/** How long an edit stays out of what is sent to the copies. */
 	readonly settleMs: number;
 	/** How long a new copy prepares before its first transfer. */

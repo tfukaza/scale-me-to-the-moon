@@ -119,6 +119,8 @@ export interface Board {
 	nextLink?: number;
 	authorPrimary: boolean;
 	replicaShare: number;
+	/** How a database's copies trail it: how long a new replica prepares and how old the changes it receives are. Two seconds each when unset. */
+	copies?: import('./records').CopyTiming;
 }
 export interface Offer {
 	id: string;

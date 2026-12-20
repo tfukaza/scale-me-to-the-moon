@@ -55,7 +55,7 @@ export function requestDirection(a: Pick<Machine, 'id' | 'kind'>, b: Pick<Machin
 }
 
 /** The board a floor runs as. Cables between machines that cannot exchange requests carry nothing and are left out. */
-export function boardOf(floor: Floor): Board {
+export function boardOf(floor: Floor, profile: Pick<Board, 'copies'> = {}): Board {
 	const nodes: Machine[] = [];
 	const byId = new Map<string, Machine>();
 	for (const building of floor.buildings()) {
@@ -64,7 +64,8 @@ export function boardOf(floor: Floor): Board {
 		nodes.push(machine);
 		byId.set(machine.id, machine);
 	}
-	const board: Board = { nodes, links: [], authorPrimary: true, replicaShare: 50 };
+	// Reads go to the replicas that hold the row; the writer answers the rest and every edit.
+	const board: Board = { nodes, links: [], authorPrimary: true, replicaShare: 100, ...profile };
 	for (const cable of floor.cables()) {
 		const a = byId.get(cable.from.id), b = byId.get(cable.to.id);
 		const direction = a && b && requestDirection(a, b);

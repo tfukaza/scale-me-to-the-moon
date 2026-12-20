@@ -207,6 +207,7 @@ export class Factory {
 			close: (sec, plan) => this.closeSecond(sec, plan),
 			handle: (at, event) => this.dispatch(at, event),
 		}, forecastSeed, { linkLoss: workload?.linkLoss });
+		this.records = new Records(newStorage(), board.copies);
 		this.note('SYSTEM', service.phase === 'preparing' ? 'Factory ready for construction.' : 'Factory online.');
 	}
 	/** Everything a fresh Factory on the same board needs to continue this run, at any moment of the clock. */
@@ -290,7 +291,7 @@ export class Factory {
 			this.audience = { ...data.audience };
 		this.recentAudience.restore(data.recentAudience);
 		if (data.ingress) this.ingress?.restore(data.ingress);
-		this.records = new Records(data.storage ?? newStorage());
+		this.records = new Records(data.storage ?? newStorage(), this.board.copies);
 		if (!data.storage && Array.isArray(data.versions)) {
 			const root = this.board.nodes.find(n => n.kind === 'primary');
 			const titles = new Map(data.headlines);

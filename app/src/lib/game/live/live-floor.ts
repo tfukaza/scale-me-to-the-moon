@@ -6,10 +6,15 @@ import { Platform } from '../placeables/entities';
 import type { CableType, ModuleType } from '../placeables/catalog';
 import type { FloorRecord, Footprint, ModuleRecord, PlaneRecord, Role } from '../placeables/defs';
 import { boardOf, machineOf, requestDirection } from './floor-board';
+import type { CopyTiming } from '../../factory/records';
 import { LiveWorld, type LiveSave, type LiveSetup } from './world';
 
 /** A live attempt's data: the level's setup with its starting floor in place of a board. */
-export type LiveFloorSetup = Omit<LiveSetup, 'board'> & { readonly start: FloorRecord };
+export type LiveFloorSetup = Omit<LiveSetup, 'board'> & {
+	readonly start: FloorRecord;
+	/** How a database's replicas trail it on this floor. Profile data for the board. */
+	readonly copies?: CopyTiming;
+};
 
 /** One change to a running floor, with every id it names spelled out. */
 export type FloorCommand =
@@ -44,8 +49,8 @@ export class LiveFloor {
 		return new LiveFloor(setup, floor, new LiveWorld(LiveFloor.worldSetup(setup, floor)));
 	}
 	private static worldSetup(setup: LiveFloorSetup, floor: Floor): LiveSetup {
-		const { start: _start, ...rest } = setup;
-		return { ...rest, board: boardOf(floor) };
+		const { start: _start, copies, ...rest } = setup;
+		return { ...rest, board: boardOf(floor, copies ? { copies } : {}) };
 	}
 
 	get now() { return this.world.now; }

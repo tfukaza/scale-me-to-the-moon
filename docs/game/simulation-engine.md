@@ -92,6 +92,8 @@ Every campaign level runs as a live service: it starts when the level opens, pla
 
 **Pace.** `livePace` in [`pace.ts`](../../app/src/lib/game/pace.ts) is the convention for 1×: one simulated ms plays in 100 real ms, slow enough to follow a packet across a cable. Speeds are 1, 2, 4, 8 and 16×. The engine still runs in real simulated milliseconds; pace and speed never change an outcome.
 
+**Replicas on the live floor.** A floor's board sends every read to a replica that holds the row and keeps the writer for edits and for rows no replica holds yet, so replicas add read capacity one for one; behind a connection pooler (PgBouncer) one cable reaches the writer and every replica. A level's `copies` sets how long a new replica copies before it answers (`CopyTiming` on the board, two seconds when unset).
+
 **Levels are data.** A [`LiveLevel`](../../app/src/lib/campaign/live/level.ts) names a starting floor, the building types the player may add, request classes, a timeline, optional economy and meter settings, the goals and `holdMs`. `setupOf` hands the engine everything but the story, so labels never reach execution. Chapters are listed in [`course.ts`](../../app/src/lib/campaign/live/course.ts). Saves ([`live-save.ts`](../../app/src/lib/pallet/live/live-save.ts)) keep completed levels and each level's running attempt.
 
 ## Execution
