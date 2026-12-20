@@ -19,7 +19,7 @@ import { inWindow, type Incident } from './incidents';
 import { Connections } from './connections';
 import type { PublicIngress } from './public-ingress';
 import { isPooler, serviceCapacity, hourly, type Board, type Machine, type Offer } from './topology';
-import { classArrivals, editOffsets, editDelayMs, rate, type RequestClass, type Trace, type Entry } from './workload';
+import { classArrivals, partialRushes, editOffsets, editDelayMs, rate, type RequestClass, type Trace, type Entry } from './workload';
 import { cacheIsLive } from './cache-policy';
 import { CacheWindow, type CacheReading } from './cache-window';
 import { ConnectionPool, coresPerLevel, defaultMaxConnections, defaultPooler, efficientConnectionsPerLevel, type ConnectionReading } from './connection-pool';
@@ -903,14 +903,18 @@ export class Factory {
 	 */
 	private scheduleClasses(sec: number, classes: readonly RequestClass[]) {
 		for (let ci = 0; ci < classes.length; ci++) {
-			const c = classes[ci], count = classArrivals(c, sec);
-			if (!count) continue;
+			const c = classes[ci], parts = partialRushes(c, sec);
+			let count = classArrivals(c, sec);
+			for (const part of parts) count -= part.count;
 			const draw = this.engine.stream('class:' + c.id);
-			for (let i = 0; i < count; i++) {
-				const at = 1000 * sec + Math.floor(1000 * (i + (ci + 1) / (classes.length + 1)) / count);
+			const start = (at: number) => {
 				const key = draw() < c.hot ? 0 : 1 + Math.floor(draw() * c.keys);
 				this.engine.schedule(at, { kind: 'start', op: 'read', key, cls: ci });
-			}
+			};
+			for (let i = 0; i < count; i++) start(1000 * sec + Math.floor(1000 * (i + (ci + 1) / (classes.length + 1)) / count));
+			// A rush that covers part of the second arrives inside the part it covers.
+			for (const { count: n, span: [a, b] } of parts)
+				for (let i = 0; i < n; i++) start(Math.floor(1000 * (a + (b - a) * (i + (ci + 1) / (classes.length + 1)) / n)));
 		}
 	}
 	/** Puts the stations on the routes in force for the second `sec`. `resume` continues a second already under way. */

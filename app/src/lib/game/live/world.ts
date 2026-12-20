@@ -192,6 +192,15 @@ export class LiveWorld {
 		if (rewire) this.factory?.rewire();
 	}
 
+	/** The machines a timeline outage has out of service at `at`, for the floor to show. */
+	downAt(at: number, into = new Set<string>()) {
+		into.clear();
+		for (const o of this.schedule.overlapping(at, at + 1e-6, this.downScratch))
+			if (o.event.kind === 'outage') into.add(o.event.target);
+		return into;
+	}
+	private readonly downScratch: Occurrence[] = [];
+
 	/** What placing a machine of `type` costs in cash. */
 	price(type: Kind) {
 		return machines[type].price * (this.setup.economy?.buildScale ?? 0);

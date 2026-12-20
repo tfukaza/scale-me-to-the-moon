@@ -1,32 +1,29 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import StageThumb from '$lib/factory/StageThumb.svelte';
-	import { campaign, scenarios } from './course';
-	import { resume } from './progress';
+	import { liveChapters } from '$lib/campaign/live/course';
+	import { levelKey, type LiveChapter } from '$lib/campaign/live/level';
+	import { loadCampaign } from '$lib/pallet/live/live-save';
 
-	type Rank = (typeof scenarios)[number]['rank'];
-	const ranks: readonly Rank[] = ['New Grad', 'Junior', 'Senior', 'Staff'];
+	type Rank = LiveChapter['rank'];
+	const ranks = [...new Set(liveChapters.map(c => c.rank))];
 
 	let completed = $state<ReadonlySet<string>>(new Set());
-	let rank = $state<Rank>('New Grad');
+	let rank = $state<Rank>(ranks[0]);
 	onMount(() => {
-		try {
-			completed = new Set(resume(localStorage, campaign).completed);
-		} catch {
-			/* A private window can still browse the campaigns. */
-		}
+		completed = new Set(loadCampaign().completed);
 	});
 
 	interface Stage { id: string; tutorial: boolean; title: string; premise: string; goals: number; passed: number; href: string }
 	const stages = $derived.by(() => {
 		const byRank = new Map<Rank, Stage[]>(ranks.map(r => [r, []]));
-		for (const { id, rank: r, title, premise, tutorial = false } of scenarios) {
-			const goals = campaign.filter(s => s.card.id === id);
-			const open = goals.find(s => !completed.has(s.key));
-			byRank.get(r)?.push({
-				id, tutorial, title, premise, goals: goals.length,
-				passed: goals.filter(s => completed.has(s.key)).length,
-				href: `/campaign?chapter=${id}&goal=${open?.card.goal ?? 1}`,
+		for (const chapter of liveChapters) {
+			const keys = chapter.levels.map(level => levelKey(chapter, level));
+			const open = keys.find(key => !completed.has(key)) ?? keys[0];
+			byRank.get(chapter.rank)?.push({
+				id: chapter.id, tutorial: !!chapter.tutorial, title: chapter.title, premise: chapter.premise, goals: keys.length,
+				passed: keys.filter(key => completed.has(key)).length,
+				href: `/campaign?level=${open}`,
 			});
 		}
 		return byRank;
@@ -47,7 +44,7 @@
 <div class="window browser" role="tabpanel" id="campaign-stages">
 	<div class="sunken-panel stages">
 		<table class="interactive">
-			<thead><tr><th>Stage</th><th>Goals</th></tr></thead>
+			<thead><tr><th>Stage</th><th>Levels</th></tr></thead>
 			<tbody>
 				{#each shown as stage (stage.id)}
 					<tr>
@@ -69,7 +66,7 @@
 </div>
 <div class="status-bar">
 	<p class="status-bar-field">{rank} · {shown.length} stages</p>
-	<p class="status-bar-field">{passed(rank)} of {total(rank)} goals passed</p>
+	<p class="status-bar-field">{passed(rank)} of {total(rank)} levels complete</p>
 </div>
 </div>
 

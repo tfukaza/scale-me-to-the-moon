@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { hasCampaign } from '$lib/pallet/works/save-slot';
+	import { loadCampaign } from '$lib/pallet/live/live-save';
 	import { releaseLabel } from '$lib/release';
 	import AudioControls from '$lib/audio/AudioControls.svelte';
 	import OrbitalTraffic from '$lib/factory/OrbitalTraffic.svelte';
@@ -38,11 +38,8 @@
 	}
 
 	onMount(() => {
-		try {
-			resumeCampaign = hasCampaign(localStorage, 'scenarios');
-		} catch {
-			/* Storage is optional. */
-		}
+		const save = loadCampaign();
+		resumeCampaign = save.completed.length > 0 || Object.keys(save.attempts).length > 0;
 	});
 </script>
 

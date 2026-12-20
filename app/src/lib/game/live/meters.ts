@@ -8,6 +8,7 @@ export const meterInfo = {
 	balance: { label: 'Balance', unit: '$' },
 	revenueRate: { label: 'Revenue', unit: '$/s' },
 	rentRate: { label: 'Rent', unit: '$/s' },
+	profitRate: { label: 'Profit', unit: '$/s' },
 	p95: { label: 'p95 reply', unit: 'ms' },
 	failed: { label: 'Failed', unit: '' },
 	stale: { label: 'Stale replies', unit: '' },
@@ -158,6 +159,7 @@ export class Meters {
 		v.balance = this.economy ? this.balance : null;
 		v.revenueRate = this.economy ? revenue / seconds : null;
 		v.rentRate = this.economy ? rent / seconds : null;
+		v.profitRate = this.economy ? (revenue - rent) / seconds : null;
 		v.costRate = leasePerHour;
 	}
 	private satisfaction() {

@@ -69,9 +69,27 @@ export function arrivalOffsetMs(index: number, count: number, draw: number) {
 	return (index + 0.5) * spacing + (2 * draw - 1) * jitter;
 }
 function windowArrivals(perSecond: number, from: number, until: number | undefined, sec: number) {
-	if (sec < from || (until !== undefined && sec >= until)) return 0;
-	return Math.floor((sec + 1 - from) * perSecond + 1e-9) - Math.floor((sec - from) * perSecond + 1e-9);
+	const span = windowSpan(from, until, sec);
+	if (!span) return 0;
+	return Math.floor((span[1] - from) * perSecond + 1e-9) - Math.floor((span[0] - from) * perSecond + 1e-9);
 }
+/** The part of second `sec` that a window from `from` (s) until `until` (s) covers, or undefined when it misses it. */
+export function windowSpan(from: number, until: number | undefined, sec: number): [number, number] | undefined {
+	const a = Math.max(sec, from), b = Math.min(sec + 1, until ?? Infinity);
+	return b > a ? [a, b] : undefined;
+}
+/** How many of class `c`'s arrivals in second `sec` come from rushes that cover only part of it, each with the part it covers. */
+export function partialRushes(c: Pick<RequestClass, 'rushes'>, sec: number) {
+	const parts: { count: number; span: [number, number] }[] = [];
+	for (const rush of c.rushes ?? []) {
+		const span = windowSpan(rush.from, rush.until, sec);
+		if (!span || (span[0] === sec && span[1] === sec + 1)) continue;
+		const count = windowArrivals(rush.perSecond, rush.from, rush.until, sec);
+		if (count) parts.push({ count, span });
+	}
+	return parts;
+}
+
 export interface Trace {
 	manual?: boolean;
 	/** The request class this trace belongs to, on a level that lists classes. Unset traces are publishing traffic. */

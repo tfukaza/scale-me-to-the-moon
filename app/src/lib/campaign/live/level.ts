@@ -1,0 +1,54 @@
+// A live level is data: a starting floor, the buildings the player may add, the traffic, the events, the money
+// and the promises to keep. Its story (title, brief, hints) stays here and never reaches the engine: `setupOf`
+// hands the engine everything else, so two levels with the same data run alike.
+import type { BuildingType } from '../../game/placeables/catalog';
+import type { FloorRecord } from '../../game/placeables/defs';
+import type { RequestClass } from '../../factory/workload';
+import type { Timeline } from '../../game/live/timeline';
+import type { Goal } from '../../game/live/streak';
+import type { MeterProfile } from '../../game/live/meters';
+import type { LiveSetup } from '../../game/live/world';
+import type { LiveFloorSetup } from '../../game/live/live-floor';
+
+export interface LiveLevel {
+	readonly id: string;
+	readonly title: string;
+	readonly brief: string;
+	/** Short steps the objectives panel lists under the brief. */
+	readonly hints?: readonly string[];
+	readonly start: FloorRecord;
+	/** Building types the player may place. Buildings on the starting floor can always be kept, tiered or removed. */
+	readonly palette: readonly BuildingType[];
+	readonly workload: readonly RequestClass[];
+	readonly timeline: Timeline;
+	readonly economy?: LiveSetup['economy'];
+	readonly meters?: MeterProfile;
+	readonly goals: readonly Goal[];
+	/** How long every promise must hold at once, in simulated ms. */
+	readonly holdMs: number;
+	readonly sampleMs?: number;
+}
+
+export interface LiveChapter {
+	readonly id: string;
+	readonly rank: 'New Grad' | 'Junior' | 'Senior' | 'Staff';
+	readonly title: string;
+	readonly premise: string;
+	/** A guided chapter that teaches the controls; menus mark it with the graduation cap. */
+	readonly tutorial?: boolean;
+	readonly levels: readonly LiveLevel[];
+}
+
+/** The highest tier a building can be raised to. */
+export const maxTier = 4;
+
+/** What the engine runs for an attempt at `level`: everything but the story. */
+export function setupOf(level: LiveLevel, seed: number): LiveFloorSetup {
+	return {
+		start: level.start, classes: level.workload, timeline: level.timeline, goals: level.goals, holdMs: level.holdMs,
+		seed, sampleMs: level.sampleMs, economy: level.economy, meters: level.meters,
+	};
+}
+
+/** A progress key for a level: chapter and level ids, never its position. */
+export const levelKey = (chapter: LiveChapter, level: LiveLevel) => chapter.id + '/' + level.id;
