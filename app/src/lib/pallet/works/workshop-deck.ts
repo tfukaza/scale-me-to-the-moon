@@ -3,7 +3,7 @@ import { stampDeckTile } from '../../factory/deck-sprites';
 import { alignedSpan } from '../../factory/pixel-density';
 import type { Point } from '../../game/polyline';
 import type { Pad } from './types';
-import { padDef } from './pad-type';
+import { padDef, padType } from './pad-type';
 import type { Board } from '../scene';
 
 import { deckOrigin, groundOffset, halfTile, placedAt, WorkshopCamera } from '$lib/render/workshop-camera';
@@ -40,8 +40,14 @@ export function modemPad(pads: readonly Pad[]) {
 /** This is art selection only. Work and throughput always come from the
  * fitted machine, never the name, pose, or length of its fiber. */
 export function buildingTiles(pad: Pad) {
-	return padDef(pad).footprint.tiles;
+	const type = padType(pad);
+	return platformDesks.has(type) ? nodeFootprint.tiles : plinths.has(type) ? padDef(pad).footprint.tiles : 3;
 }
+// This floor seats machines on the factory's desks, wider than the art's own base (the catalog footprint, which the
+// live floor uses): a platform's desk is four tiles, a machine's three, and the modem, instruments and task heads keep
+// their own plinth.
+const platformDesks = new Set<string>(['nodejs', 'api-host', 'pod-template']);
+const plinths = new Set<string>(['modem', 'cron', 'volume-bay', 'ffmpeg', 'blender', 'sqlite', 'terminal', 'otel']);
 // The two half-tile axes are (12, 7) and (-12, 7). Equal parity in
 // projected space is what keeps a jack from landing a quarter tile off.
 // Snap the whole footprint once, including its artwork and hit targets.

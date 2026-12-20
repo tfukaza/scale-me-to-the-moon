@@ -16,9 +16,12 @@ const rolePorts: Record<Role, { inputs: readonly Protocol[]; outputs: readonly P
 	cron: { inputs: [], outputs: ['job'] },
 };
 
+// Footprints match the art. Every machine sheet stands on a 2-tile base (see `sheetFoot` in
+// factory/machine-sprites.ts); NGINX, Kafka and Elasticsearch stand on a wider, 2.5-tile plinth, and PostgreSQL's
+// vault on three tiles.
 const small = { tiles: 2 } as const;
-const standard = { tiles: 3 } as const;
-const large = { tiles: 4 } as const;
+const wide = { tiles: 2.5 } as const;
+const vault = { tiles: 3 } as const;
 /** The Node.js roof grid. Its rise is the deck height the roof art draws at. */
 export const nodeRoof = { cols: 6, rows: 6, rise: 12, storey: 14 } as const;
 
@@ -35,50 +38,50 @@ export const buildings = {
 	cron: building({ name: 'Cron', category: 'Compute', roles: ['cron'], footprint: small, art: 'cron', instrument: true }),
 
 	// Application hosts
-	nodejs: building({ name: 'Server platform', category: 'Compute', roles: ['app', 'worker'], footprint: large, art: 'nodejs',
+	nodejs: building({ name: 'Server platform', category: 'Compute', roles: ['app', 'worker'], footprint: small, art: 'nodejs',
 		badge: 'nodejs', roof: nodeRoof, inputs: ['http', 'job'], outputs: ['http', 'query', 'event', 'job', 'record'],
 		shop: { kind: 'app', price: 8, tier: 'New Grad' } }),
-	'api-host': building({ name: 'Node.js API', category: 'Compute', roles: ['app', 'worker'], footprint: large, art: 'api-host' }),
-	'app-server': building({ name: 'App server', category: 'Compute', roles: ['app'], footprint: standard, art: 'app-server' }),
-	'node-server': building({ name: 'Server', category: 'Compute', roles: ['app', 'worker', 'replica'], footprint: standard, art: 'node-server' }),
-	'node-cloud': building({ name: 'Cloud host', category: 'Compute', roles: ['worker'], footprint: standard, art: 'node-cloud' }),
-	'kube-service': building({ name: 'Kubernetes', category: 'Compute', roles: ['app'], footprint: standard, art: 'kube-service',
+	'api-host': building({ name: 'Node.js API', category: 'Compute', roles: ['app', 'worker'], footprint: small, art: 'api-host' }),
+	'app-server': building({ name: 'App server', category: 'Compute', roles: ['app'], footprint: small, art: 'app-server' }),
+	'node-server': building({ name: 'Server', category: 'Compute', roles: ['app', 'worker', 'replica'], footprint: small, art: 'node-server' }),
+	'node-cloud': building({ name: 'Cloud host', category: 'Compute', roles: ['worker'], footprint: small, art: 'node-cloud' }),
+	'kube-service': building({ name: 'Kubernetes', category: 'Compute', roles: ['app'], footprint: small, art: 'kube-service',
 		badge: 'kube-service',
 		inputs: ['http', 'job'], outputs: ['http', 'job'], shop: { kind: 'balance', price: 12, tier: 'Staff' } }),
-	'pod-press': building({ name: 'Pod press', category: 'Compute', roles: ['app'], footprint: standard, art: 'pod-press' }),
-	'pod-template': building({ name: 'Pod template', category: 'Compute', roles: ['worker'], footprint: large, art: 'pod-template' }),
+	'pod-press': building({ name: 'Pod press', category: 'Compute', roles: ['app'], footprint: small, art: 'pod-press' }),
+	'pod-template': building({ name: 'Pod template', category: 'Compute', roles: ['worker'], footprint: small, art: 'pod-template' }),
 	'volume-bay': building({ name: 'Volume bay', category: 'Storage', roles: ['worker'], footprint: small, art: 'volume-bay' }),
-	'renderer-host': building({ name: 'Render host', category: 'Compute', roles: ['worker'], footprint: standard, art: 'renderer-host' }),
-	'encoding-station': building({ name: 'Encoding station', category: 'Compute', roles: ['worker', 'app'], footprint: standard, art: 'ffmpeg' }),
-	gpu: building({ name: 'GPU', category: 'Compute', roles: ['worker'], footprint: standard, art: 'gpu' }),
-	wan: building({ name: 'WAN link', category: 'Network', roles: ['worker'], footprint: standard, art: 'wan' }),
-	worker: building({ name: 'Worker', category: 'Compute', roles: ['worker'], footprint: standard, art: 'worker' }),
+	'renderer-host': building({ name: 'Render host', category: 'Compute', roles: ['worker'], footprint: small, art: 'renderer-host' }),
+	'encoding-station': building({ name: 'Encoding station', category: 'Compute', roles: ['worker', 'app'], footprint: small, art: 'ffmpeg' }),
+	gpu: building({ name: 'GPU', category: 'Compute', roles: ['worker'], footprint: small, art: 'gpu' }),
+	wan: building({ name: 'WAN link', category: 'Network', roles: ['worker'], footprint: small, art: 'wan' }),
+	worker: building({ name: 'Worker', category: 'Compute', roles: ['worker'], footprint: small, art: 'worker' }),
 
 	// Network
-	nginx: building({ name: 'NGINX', category: 'Network', roles: ['app'], footprint: standard, art: 'nginx', badge: 'nginx',
+	nginx: building({ name: 'NGINX', category: 'Network', roles: ['app'], footprint: wide, art: 'nginx', badge: 'nginx',
 		inputs: ['http'], outputs: ['http'], shop: { kind: 'balance', price: 4, tier: 'New Grad' } }),
-	frr: building({ name: 'FRRouting', category: 'Network', roles: ['app'], footprint: standard, art: 'frr', badge: 'frr',
+	frr: building({ name: 'FRRouting', category: 'Network', roles: ['app'], footprint: small, art: 'frr', badge: 'frr',
 		inputs: ['http'], outputs: ['http'], shop: { kind: 'router', price: 5, tier: 'New Grad' } }),
-	nftables: building({ name: 'nftables', category: 'Network', roles: ['app'], footprint: standard, art: 'nftables', badge: 'nftables',
+	nftables: building({ name: 'nftables', category: 'Network', roles: ['app'], footprint: small, art: 'nftables', badge: 'nftables',
 		inputs: ['http'], outputs: ['http'], shop: { kind: 'router', price: 4, tier: 'New Grad' } }),
-	envoy: building({ name: 'Envoy', category: 'Network', roles: ['app'], footprint: standard, art: 'envoy', badge: 'envoy',
+	envoy: building({ name: 'Envoy', category: 'Network', roles: ['app'], footprint: small, art: 'envoy', badge: 'envoy',
 		inputs: ['http'], outputs: ['http'] }),
-	cloudflare: building({ name: 'Cloudflare', category: 'Network', roles: ['cache'], footprint: standard, art: 'cloudflare',
+	cloudflare: building({ name: 'Cloudflare', category: 'Network', roles: ['cache'], footprint: small, art: 'cloudflare',
 		badge: 'cloudflare', inputs: ['http'], outputs: ['http'], shop: { kind: 'edge', price: 5, tier: 'New Grad' } }),
-	cache: building({ name: 'Cache', category: 'Storage', roles: ['cache'], footprint: standard, art: 'cache' }),
+	cache: building({ name: 'Cache', category: 'Storage', roles: ['cache'], footprint: small, art: 'cache' }),
 
 	// Caches, queues and pools
-	redis: building({ name: 'Redis', category: 'Storage', roles: ['cache'], footprint: standard, art: 'redis', badge: 'redis',
+	redis: building({ name: 'Redis', category: 'Storage', roles: ['cache'], footprint: small, art: 'redis', badge: 'redis',
 		inputs: ['query'], outputs: ['query'], shop: { kind: 'cache', price: 5, tier: 'New Grad', cacheMode: 'cache-aside' } }),
-	pgbouncer: building({ name: 'PgBouncer', category: 'Storage', roles: ['app'], footprint: standard, art: 'pgbouncer',
+	pgbouncer: building({ name: 'PgBouncer', category: 'Storage', roles: ['app'], footprint: small, art: 'pgbouncer',
 		badge: 'pgbouncer', inputs: ['query'], outputs: ['query'], shop: { kind: 'pooler', price: 3, tier: 'New Grad' } }),
-	rabbitmq: building({ name: 'RabbitMQ', category: 'Compute', roles: ['queue'], footprint: standard, art: 'rabbitmq',
+	rabbitmq: building({ name: 'RabbitMQ', category: 'Compute', roles: ['queue'], footprint: small, art: 'rabbitmq',
 		badge: 'rabbitmq', inputs: ['job', 'event'], outputs: ['job'], shop: { kind: 'broker', price: 0, tier: 'New Grad' } }),
-	kafka: building({ name: 'Apache Kafka', category: 'Data', roles: ['queue'], footprint: standard, art: 'kafka', badge: 'kafka',
+	kafka: building({ name: 'Apache Kafka', category: 'Data', roles: ['queue'], footprint: wide, art: 'kafka', badge: 'kafka',
 		inputs: ['event', 'record'], outputs: ['event', 'job'], shop: { kind: 'stream', price: 7, tier: 'New Grad' } }),
 
 	// Workers
-	celery: building({ name: 'Celery', category: 'Compute', roles: ['worker'], footprint: standard, art: 'celery', badge: 'celery',
+	celery: building({ name: 'Celery', category: 'Compute', roles: ['worker'], footprint: small, art: 'celery', badge: 'celery',
 		inputs: ['job', 'event'], outputs: ['record', 'query', 'result'], shop: { kind: 'app', price: 5, tier: 'New Grad' } }),
 	ffmpeg: building({ name: 'FFmpeg', category: 'Compute', roles: ['worker'], footprint: small, art: 'ffmpeg', badge: 'ffmpeg',
 		inputs: ['job'], outputs: ['result'], shop: { kind: 'encoder', price: 8, tier: 'New Grad' } }),
@@ -86,30 +89,30 @@ export const buildings = {
 		inputs: ['job'], outputs: ['result'], shop: { kind: 'app', price: 6, tier: 'Junior' } }),
 
 	// Storage
-	store: building({ name: 'Store', category: 'Storage', roles: ['store'], footprint: standard, art: 'store' }),
-	replica: building({ name: 'Replica', category: 'Storage', roles: ['replica'], footprint: standard, art: 'replica' }),
-	postgresql: building({ name: 'PostgreSQL', category: 'Storage', roles: ['store'], footprint: standard, art: 'postgresql',
+	store: building({ name: 'Store', category: 'Storage', roles: ['store'], footprint: small, art: 'store' }),
+	replica: building({ name: 'Replica', category: 'Storage', roles: ['replica'], footprint: small, art: 'replica' }),
+	postgresql: building({ name: 'PostgreSQL', category: 'Storage', roles: ['store'], footprint: vault, art: 'postgresql',
 		badge: 'postgresql', inputs: ['query', 'record'], outputs: ['replication'], shop: { kind: 'primary', price: 12, tier: 'New Grad' } }),
-	'postgresql-replica': building({ name: 'PostgreSQL replica', category: 'Storage', roles: ['replica'], footprint: standard,
+	'postgresql-replica': building({ name: 'PostgreSQL replica', category: 'Storage', roles: ['replica'], footprint: vault,
 		art: 'postgresql-replica', badge: 'postgresql-replica', inputs: ['replication', 'query'], outputs: [],
 		shop: { kind: 'replica', price: 7, tier: 'New Grad' } }),
-	mysql: building({ name: 'MySQL', category: 'Storage', roles: ['store'], footprint: standard, art: 'mysql', badge: 'mysql',
+	mysql: building({ name: 'MySQL', category: 'Storage', roles: ['store'], footprint: small, art: 'mysql', badge: 'mysql',
 		inputs: ['query', 'record'], outputs: ['replication'], shop: { kind: 'primary', price: 12, tier: 'New Grad' } }),
 	sqlite: building({ name: 'SQLite', category: 'Storage', roles: ['store'], footprint: { tiles: 1 }, art: 'sqlite', badge: 'sqlite',
 		inputs: ['query'], outputs: [], shop: { kind: 'primary', price: 0, tier: 'New Grad' } }),
-	s3: building({ name: 'Amazon S3', category: 'Storage', roles: ['store'], footprint: standard, art: 'bucket', badge: 's3',
+	s3: building({ name: 'Amazon S3', category: 'Storage', roles: ['store'], footprint: small, art: 'bucket', badge: 's3',
 		inputs: ['result', 'record'], outputs: [], shop: { kind: 'object', price: 3, tier: 'New Grad' } }),
-	elasticsearch: building({ name: 'Elasticsearch', category: 'Data', roles: ['store'], footprint: standard, art: 'search',
+	elasticsearch: building({ name: 'Elasticsearch', category: 'Data', roles: ['store'], footprint: wide, art: 'search',
 		badge: 'elasticsearch', inputs: ['event', 'record', 'query'], outputs: [], shop: { kind: 'primary', price: 6, tier: 'New Grad' } }),
-	mongodb: building({ name: 'MongoDB', category: 'Storage', roles: ['store'], footprint: standard, art: 'mongodb', badge: 'mongodb',
+	mongodb: building({ name: 'MongoDB', category: 'Storage', roles: ['store'], footprint: small, art: 'mongodb', badge: 'mongodb',
 		inputs: ['query', 'record'], outputs: [], shop: { kind: 'primary', price: 12, tier: 'New Grad' } }),
-	cassandra: building({ name: 'Apache Cassandra', category: 'Storage', roles: ['store'], footprint: standard, art: 'cassandra',
+	cassandra: building({ name: 'Apache Cassandra', category: 'Storage', roles: ['store'], footprint: small, art: 'cassandra',
 		badge: 'cassandra', inputs: ['record', 'query'], outputs: ['replication'], shop: { kind: 'primary', price: 10, tier: 'Junior' } }),
-	dynamodb: building({ name: 'DynamoDB', category: 'Storage', roles: ['store'], footprint: standard, art: 'dynamodb', badge: 'dynamodb',
+	dynamodb: building({ name: 'DynamoDB', category: 'Storage', roles: ['store'], footprint: small, art: 'dynamodb', badge: 'dynamodb',
 		inputs: ['query', 'record'], outputs: [], shop: { kind: 'primary', price: 10, tier: 'New Grad' } }),
-	neo4j: building({ name: 'Neo4j', category: 'Storage', roles: ['store'], footprint: standard, art: 'neo4j', badge: 'neo4j',
+	neo4j: building({ name: 'Neo4j', category: 'Storage', roles: ['store'], footprint: small, art: 'neo4j', badge: 'neo4j',
 		inputs: ['query', 'record'], outputs: [], shop: { kind: 'primary', price: 10, tier: 'Junior' } }),
-	clickhouse: building({ name: 'ClickHouse', category: 'Data', roles: ['store'], footprint: standard, art: 'clickhouse',
+	clickhouse: building({ name: 'ClickHouse', category: 'Data', roles: ['store'], footprint: small, art: 'clickhouse',
 		badge: 'clickhouse', inputs: ['record', 'event', 'query'], outputs: [], shop: { kind: 'olap', price: 8, tier: 'Senior' } }),
 
 	// Instruments

@@ -27,7 +27,7 @@ import type { EngineKind } from './engine-kinds';
 
 export type Tier = 'New Grad' | 'Junior' | 'Senior' | 'Staff';
 
-/** Footprint in whole deck tiles, centered on the building's position.
+/** Footprint in deck tiles (half tiles allowed), centered on the building's position.
  * Width runs along u, depth along v. Square bases omit depth. */
 export interface Footprint {
 	readonly tiles: number;

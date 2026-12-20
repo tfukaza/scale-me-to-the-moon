@@ -38,6 +38,13 @@ function register(art: string, count: number) {
 	});
 }
 
+/** Where a machine sheet stands. Every 136 px frame draws its base as a 2-tile slab about 4 px thick, centered on
+ * column 68. Its top face's side corners sit on row 92, its bottom face's on row 96, and its front corner on row 120,
+ * so the bottom face is centered on row 94: 38 px above the frame's bottom edge. Taller tier frames grow upward, so the
+ * base keeps that distance from the bottom. A floor without the factory's raised pads stands this point on the
+ * building's deck point. */
+export const sheetFoot = { x: 68, fromBottom: 38 } as const;
+
 const registry = new Map<string, ReturnType<typeof register>>();
 for (const id of new Set((Object.keys(machines) as Kind[]).map(machineArt)))
 	registry.set(id, register(id, id === 'client' ? 1 : 4));

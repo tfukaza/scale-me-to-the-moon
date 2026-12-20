@@ -2638,11 +2638,15 @@ describe('Placeable floor', () => {
 		const floor = new Floor();
 		const app = floor.place('nodejs', { u: 0, v: 0, z: 0 }, { id: 'app' });
 		expect(floor.place('postgresql', { u: 6, v: 0, z: 0 }, { id: 'db' })).toBeDefined();
-		expect(app).toBeInstanceOf(Platform);
-		// Node.js covers four tiles and PostgreSQL three: their centers must be 3.5 tiles apart.
-		expect(floor.place('redis', { u: 3, v: 0, z: 0 })).toBeUndefined();
-		expect(floor.move('db', { u: 3, v: 0, z: 0 })).toBe(false);
-		expect(floor.move('db', { u: 3.5, v: 0, z: 0 })).toBe(true);
+		if (!(app instanceof Platform)) throw new Error('Node.js is a platform');
+		// Footprints may come in half tiles. Two buildings' centers must be half their widths apart.
+		const apart = (type: keyof typeof buildings) => (app.footprint().tiles + buildings[type].footprint.tiles) / 2;
+		expect(buildings.nginx.footprint.tiles % 1).toBe(0.5);
+		expect(floor.place('nginx', { u: 0, v: apart('nginx') - 0.25, z: 0 })).toBeUndefined();
+		expect(floor.place('nginx', { u: 0, v: apart('nginx'), z: 0 }, { id: 'lb' })).toBeDefined();
+		expect(floor.remove('lb')).toBe(true);
+		expect(floor.move('db', { u: apart('postgresql') - 0.5, v: 0, z: 0 })).toBe(false);
+		expect(floor.move('db', { u: apart('postgresql'), v: 0, z: 0 })).toBe(true);
 
 		// Cables join an output to a matching input, once, in one direction.
 		expect(floor.connect('app', 'db')?.id).toBeTruthy();
@@ -2654,7 +2658,8 @@ describe('Placeable floor', () => {
 		const roof = buildings.nodejs.roof;
 		if (!roof) throw new Error('Node.js carries a roof');
 		// The corner cell's center is half a cell in from the roof's corner.
-		const corner = { u: -2 + 2 / roof.cols, v: -2 + 2 / roof.rows };
+		const half = app.footprint().tiles / 2;
+		const corner = { u: -half + half / roof.cols, v: -half + half / roof.rows };
 		expect(intake?.worldPosition()).toEqual({ ...corner, z: roof.rise });
 		expect(floor.mount('app', 'turn', { col: 0, row: 0 })).toBeUndefined();
 		expect(floor.mount('db', 'turn', { col: 0, row: 0 })).toBeUndefined();

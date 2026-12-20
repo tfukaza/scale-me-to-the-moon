@@ -8,7 +8,7 @@ import type { PlaneRecord } from '../../game/placeables/defs';
 import { buildingDef } from '../../game/placeables/catalog';
 import type { TrafficView } from '../../game/traffic';
 import type { Board } from '../../factory/topology';
-import { machineSprite, machineSprites } from '../../factory/machine-sprites';
+import { machineSprite, machineSprites, sheetFoot } from '../../factory/machine-sprites';
 import type { ServiceArt } from '../../factory/service-art';
 import { engineKindOf } from '../../game/live/floor-board';
 import { WorkshopCamera } from '$lib/render/workshop-camera';
@@ -86,15 +86,16 @@ function plate(c: CanvasRenderingContext2D, at: PlaneRecord, tiles: number, dept
 function machine(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string, at: PlaneRecord, level: number, state: 0 | 1 | 2, realMs: number) {
 	const sprite = spriteOf(type, level);
 	const sheet = sheets.get(sprite.motionUrl);
-	const p = liveCamera.anchor({ u: at.u, v: at.v, z: 0 });
+	// The sheet's base stands on the deck point under the building's center, so it fills the footprint plate.
+	const g = liveCamera.pixel({ u: at.u, v: at.v, z: 0 });
 	if (!sheet) {
 		c.fillStyle = '#c9ccd1';
-		c.fillRect(Math.round(p.x - 16), Math.round(p.y - 40), 32, 40);
+		c.fillRect(g.x - 16, g.y - 40, 32, 40);
 		return;
 	}
 	const w = sheet.width / 6, h = sheet.height / 3;
 	const col = state ? Math.floor(realMs / 90) % 6 : 0;
-	c.drawImage(sheet, col * w, state * h, w, h, Math.round(p.x - 68), Math.round(p.y - 100 - sprite.rise), w, h);
+	c.drawImage(sheet, col * w, state * h, w, h, g.x - sheetFoot.x, g.y - (h - sheetFoot.fromBottom), w, h);
 }
 
 /** Paints one frame of the floor into a context already translated and scaled to the view. */
