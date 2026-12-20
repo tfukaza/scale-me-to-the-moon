@@ -7,6 +7,10 @@ import { InfrastructureRun } from '../infrastructure/runtime';
 import { runScale, type ScalePolicy } from '../../pallet/works/scale-run';
 import { copyAt, findRead, findTrip, lineTrip, saveTrip } from '../infrastructure/line-trip';
 import { Engine } from '../engine/engine';
+import { LiveWorld, type JournalEntry, type LiveSetup } from '../live/world';
+import { Schedule } from '../live/timeline';
+import { Streak } from '../live/streak';
+import { starter } from '../../factory/topology';
 import { Floor, Platform, buildings } from '../placeables';
 import { PacketLine, stockRoute } from '../resources/packet-line';
 import { BatchJournal } from '../resources/batch-journal';
@@ -2642,3 +2646,95 @@ describe('Placeable floor', () => {
 	});
 });
 
+describe('live service', () => {
+	const setup = (goals: LiveSetup['goals'] = [{ meter: 'uptime', atLeast: 95 }, { meter: 'satisfaction', atLeast: 60 }]): LiveSetup => ({
+		board: starter('connected'),
+		classes: [{ id: 'page', label: 'Pages', op: 'page', perSecond: 30, sizeMB: 0.1, hot: 0.5, keys: 20, promiseMs: 200 }],
+		timeline: {
+			loopMs: 2000,
+			events: [{ at: 900, event: { kind: 'burst', factor: 3, forMs: 400 } }],
+			random: { meanGapMs: 1200, table: [{ weight: 1, event: { kind: 'outage', target: 'app1', forMs: 150 } },
+				{ weight: 2, event: { kind: 'hotKey', cls: 'page', share: 1, forMs: 300 } }] },
+		},
+		goals, holdMs: 600, seed: 11,
+		economy: { startCash: 100, pricePerReply: 0.1, rentScale: 0.2, buildScale: 1 },
+	});
+	const journal: JournalEntry[] = [
+		{ at: 700, edit: { kind: 'place', type: 'app', x: 570, y: 400 } },
+		{ at: 700, edit: { kind: 'connect', from: 'lb1', to: 'app3' } },
+		{ at: 1650.5, edit: { kind: 'connect', from: 'app3', to: 'db1' } },
+		{ at: 2400, edit: { kind: 'disconnect', from: 'lb1', to: 'app1' } },
+	];
+	const outcome = (w: LiveWorld) => ({ meters: w.meters.save(), streak: w.streak.save(), log: w.log, board: w.board, journal: w.journal });
+
+	it('plays the same attempt the same at any step, with edits made while it runs', () => {
+		const fine = new LiveWorld(setup());
+		let next = 0;
+		for (let t = 0.5; t <= 4000; t += 0.5) {
+			while (next < journal.length && journal[next].at <= t) {
+				fine.advanceTo(journal[next].at);
+				expect(fine.edit(journal[next].edit)).toBeUndefined();
+				next++;
+			}
+			fine.advanceTo(t);
+		}
+		const coarse = LiveWorld.replay(setup(), journal, 4000);
+		expect(outcome(coarse)).toEqual(outcome(fine));
+		// The timeline happened to the service: its events are logged where they began.
+		const starts = new Schedule(setup().timeline, 11).starting(0, 4000).map(o => o.start);
+		expect(starts.length).toBeGreaterThan(2);
+		expect(coarse.log.filter(e => e.kind === 'start').map(e => e.at)).toEqual(starts);
+	});
+
+	it('resumes a saved attempt exactly, inside a sample and inside an event', () => {
+		const whole = LiveWorld.replay(setup(), journal, 4000);
+		const first = LiveWorld.replay(setup(), journal.slice(0, 2), 1003.25);
+		const resumed = LiveWorld.restore(setup(), JSON.parse(JSON.stringify(first.checkpoint())));
+		for (const entry of journal.slice(2)) {
+			resumed.advanceTo(entry.at);
+			expect(resumed.edit(entry.edit)).toBeUndefined();
+		}
+		resumed.advanceTo(4000);
+		expect(outcome(resumed)).toEqual(outcome(whole));
+	});
+
+	it('repeats loop events and draws random ones from the seed alone', () => {
+		const timeline = setup().timeline;
+		const all = new Schedule(timeline, 11).overlapping(0, 9000);
+		const pieces = new Schedule(timeline, 11);
+		for (let t = 0; t < 9000; t += 1700) pieces.overlapping(t, t + 1700);
+		expect(pieces.overlapping(0, 9000)).toEqual(all);
+		expect(all.filter(o => o.event.kind === 'burst').map(o => o.start)).toEqual([900, 2900, 4900, 6900, 8900]);
+		const random = (seed: number) => new Schedule(timeline, seed).overlapping(0, 9000).filter(o => o.event.kind !== 'burst');
+		expect(random(11).length).toBeGreaterThan(2);
+		expect(random(12)).not.toEqual(random(11));
+	});
+
+	it('judges promises from the meters only, and breaks the streak on any miss', () => {
+		const easy = LiveWorld.replay(setup(), journal, 4000);
+		const strict = LiveWorld.replay(setup([{ meter: 'uptime', atLeast: 100.5 }]), journal, 4000);
+		// Moving a threshold changes the verdict, never the service.
+		expect(strict.meters.save()).toEqual(easy.meters.save());
+		expect(strict.won).toBe(false);
+		expect(strict.streak.best).toBe(0);
+
+		const streak = new Streak([{ meter: 'uptime', atLeast: 90 }, { meter: 'balance', atLeast: 50, once: true }], 30);
+		const readings: Record<string, number | null> = { uptime: 95, balance: 10 };
+		const sample = (at: number) => streak.sample(at, 10, m => readings[m] ?? null);
+		sample(10); sample(20);
+		expect(streak.held).toBe(20);
+		readings.uptime = 80;
+		sample(30);
+		expect(streak.held).toBe(0);
+		readings.uptime = 99;
+		sample(40); sample(50); sample(60);
+		// Held long enough, but the milestone is not reached yet.
+		expect(streak.wonAt).toBeNull();
+		readings.balance = 60;
+		sample(70);
+		readings.balance = 0;
+		sample(80);
+		expect(streak.reachedGoal(1)).toBe(true);
+		expect(streak.wonAt).toBe(70);
+	});
+});

@@ -833,6 +833,15 @@ export class Factory {
 		this.openTraffic = traffic;
 		return this.engine.advanceTo(until);
 	}
+	/**
+	 * Puts a live edit of the board, or a change of the outages in force, into effect now rather than at the next
+	 * second. Requests already on their way keep the route they took.
+	 */
+	rewire() {
+		if (!this.engine.opened) return;
+		this.route();
+		this.connect(this.time, true);
+	}
 	/** Reads the installed board into the routes in force, and those in force while the incident's target is out. */
 	private route() {
 		this.graph = new Connections(this.board);

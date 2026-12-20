@@ -18,6 +18,13 @@ interface Timing {
  * 33 ms database query takes 2 s. 64× is real time; 256× is one simulated second every 250 ms.
  */
 export const webTiming: Timing = { interval: 50, pace: 1 / 64, speeds: [1, 4, 16, 64, 256] };
+/**
+ * The live campaign's 1×: one simulated millisecond plays in a tenth of a real second, so a 4 ms hop takes 0.4 s
+ * and a packet can be followed from machine to machine. A simulated second is 100 real seconds at 1× and about
+ * six at 16×. The service never skips ahead: what plays is what runs.
+ */
+export const livePace = 1 / 100;
+export const liveSpeeds: readonly number[] = [1, 2, 4, 8, 16];
 /** While nothing is on the floor the clock skips ahead at the old whole-second pace. */
 const idlePace = 4;
 /** A long frame (a background tab, a slow device) advances at most this much real time. */

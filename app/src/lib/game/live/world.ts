@@ -1,0 +1,269 @@
+import { Factory } from '../../factory/engine';
+import { newService } from '../../factory/service';
+import { copyBoard, compatible, hourly, link, machines, place, uninstall, type Board, type Kind, type Offer } from '../../factory/topology';
+import type { RequestClass } from '../../factory/workload';
+import type { SiteOutage } from '../engine/faults';
+import { Meters, meterIds, type Economy, type MeterId, type MeterProfile, type MeterSave } from './meters';
+import { Schedule, describe, type Occurrence, type Timeline } from './timeline';
+import { Streak, holds, type Goal, type StreakSave } from './streak';
+
+/** How often the meters read the service, in simulated ms: about one real second at 1×. */
+export const defaultSampleMs = 10;
+/** Outages listed ahead of the clock, so the second that opens before one starts already routes around it. */
+const outageLookaheadMs = 1100;
+/** Entries the event log keeps. */
+const logCap = 60;
+
+/**
+ * Everything a live attempt starts from. It is level data with the story removed: the floor, the traffic, the
+ * events, the promises and the money. Nothing here names a level, so two levels with the same data run alike.
+ */
+export interface LiveSetup {
+	readonly board: Board;
+	readonly classes: readonly RequestClass[];
+	readonly timeline: Timeline;
+	readonly goals: readonly Goal[];
+	/** How long every promise must hold without a break, in simulated ms. */
+	readonly holdMs: number;
+	readonly seed: number;
+	readonly sampleMs?: number;
+	readonly economy?: Economy & {
+		/** Turns a machine's lease into the cash it costs to place one. Placing is free when unset. */
+		readonly buildScale?: number;
+	};
+	readonly meters?: MeterProfile;
+}
+
+/** A change the player makes while the service runs. It takes effect at the moment it is made. */
+export type LiveEdit =
+	| { readonly kind: 'place'; readonly type: Kind; readonly x: number; readonly y: number }
+	| { readonly kind: 'remove'; readonly id: string }
+	| { readonly kind: 'connect'; readonly from: string; readonly to: string }
+	| { readonly kind: 'disconnect'; readonly from: string; readonly to: string };
+
+export interface JournalEntry { readonly at: number; readonly edit: LiveEdit }
+
+export interface LiveSave {
+	readonly now: number;
+	readonly nextSample: number;
+	readonly board: Board;
+	readonly journal: JournalEntry[];
+	readonly factory: ReturnType<Factory['checkpoint']>;
+	readonly meters: MeterSave;
+	readonly streak: StreakSave;
+	readonly log: LogEntry[];
+}
+
+export interface LogEntry { readonly at: number; readonly text: string; readonly kind: 'start' | 'end' | 'won' }
+
+/** What the floor and the panels read each frame. One fresh object, already aggregated. */
+export interface LiveSnapshot {
+	readonly now: number;
+	readonly meters: Readonly<Record<MeterId, number | null>>;
+	readonly goals: readonly { readonly goal: Goal; readonly value: number | null; readonly kept: boolean }[];
+	readonly held: number;
+	readonly holdMs: number;
+	readonly best: number;
+	readonly wonAt: number | null;
+	readonly active: readonly { readonly text: string; readonly start: number; readonly end: number }[];
+	readonly groups: readonly { readonly id: string; readonly label: string; readonly mood: number }[];
+}
+
+/**
+ * The live service. It runs on the shared factory engine with no end: requests of the level's classes arrive
+ * every second, the timeline's events happen to it, and the player edits the floor while it runs. Every
+ * `sampleMs` the meters read what the service did and the streak judges the promises.
+ *
+ * Time only moves forward, by `advanceTo`, at any step: the meters and the streak change at sample boundaries,
+ * and edits apply at the moment recorded in the journal, so an attempt replays the same at any speed.
+ */
+export class LiveWorld {
+	readonly board: Board;
+	readonly sampleMs: number;
+	readonly meters: Meters;
+	readonly streak: Streak;
+	readonly schedule: Schedule;
+	readonly journal: JournalEntry[] = [];
+	readonly log: LogEntry[] = [];
+	private readonly factory: Factory;
+	private nextSample: number;
+	private now_ = 0;
+	/** The request classes and outages the engine reads, rebuilt only when the events in force change. */
+	private classesNow: readonly RequestClass[];
+	private outagesNow: readonly SiteOutage[] = [];
+	private readonly outageOf = new Map<Occurrence, SiteOutage>();
+	private readonly overlap: Occurrence[] = [];
+	private readonly started: Occurrence[] = [];
+	private forceKey = '';
+
+	constructor(readonly setup: LiveSetup, board: Board = copyBoard(setup.board)) {
+		this.board = board;
+		this.sampleMs = setup.sampleMs ?? defaultSampleMs;
+		if (!(this.sampleMs > 0) || 1000 % this.sampleMs !== 0) throw new RangeError('A sample must divide a second');
+		this.nextSample = this.sampleMs;
+		this.classesNow = setup.classes;
+		this.schedule = new Schedule(setup.timeline, setup.seed);
+		this.meters = new Meters(setup.classes, this.sampleMs, setup.meters, setup.economy);
+		this.streak = new Streak(setup.goals, setup.holdMs);
+		this.force(0);
+		const keys = Math.max(1, ...setup.classes.map(c => c.keys));
+		const offer: Offer = { id: 'live', name: 'Live service', client: '', number: '', description: '', peak: 0, hot: 0, keys,
+			budget: Infinity, reward: 0, mix: '' };
+		const live = this;
+		this.factory = new Factory(board, offer, setup.seed, newService('online'), {
+			readsPerSecond: () => 0, hot: 0,
+			get classes() { return live.classesNow; },
+			get outages() { return live.outagesNow; },
+		});
+		this.factory.workloadReplyObserved = trace => this.meters.observe(trace);
+	}
+
+	get now() { return this.now_; }
+	/** Every packet movement, for the floor to draw at the clock. */
+	get traffic() { return this.factory.traffic; }
+	get won() { return this.streak.wonAt !== null; }
+	/** The engine, for floor readings such as queues and cache fill. Read only. */
+	get engine(): Pick<Factory, 'queue' | 'condition' | 'cacheReading' | 'connectionReading' | 'flow' | 'replyFlow'> { return this.factory; }
+
+	/** Runs the service until `until` ms. Returns how far it got: always `until`, since a live service has no end. */
+	advanceTo(until: number) {
+		if (until <= this.now_) return this.now_;
+		while (this.nextSample <= until) {
+			const at = this.nextSample;
+			this.factory.advanceTo(at);
+			this.closeSample(at);
+			this.nextSample += this.sampleMs;
+		}
+		this.factory.advanceTo(until);
+		this.now_ = until;
+		return until;
+	}
+
+	private closeSample(at: number) {
+		this.meters.close(hourly(this.board));
+		const wasWon = this.won;
+		this.streak.sample(at, this.sampleMs, id => this.meters.value(id));
+		if (!wasWon && this.won) this.note({ at, text: 'Every promise held for the whole stretch.', kind: 'won' });
+		for (const o of this.schedule.starting(at - this.sampleMs, at, this.started))
+			this.note({ at: o.start, text: describe(o.event), kind: 'start' });
+		this.schedule.forget(at - this.sampleMs);
+		this.force(at);
+	}
+	private note(entry: LogEntry) {
+		this.log.push(entry);
+		if (this.log.length > logCap) this.log.splice(0, this.log.length - logCap);
+	}
+
+	/** Puts the timeline's events in force for the time from `at`: extra arrivals, hot keys and outages. */
+	private force(at: number) {
+		const overlap = this.schedule.overlapping(at, at + outageLookaheadMs, this.overlap);
+		let key = '';
+		for (const o of overlap) key += o.start + ':' + o.end + ';';
+		if (key === this.forceKey) return;
+		const rewire = this.forceKey !== '' || at > 0;
+		this.forceKey = key;
+		const outages: SiteOutage[] = [];
+		const seen = new Set<Occurrence>();
+		for (const o of overlap) {
+			if (o.event.kind !== 'outage') continue;
+			let outage = this.outageOf.get(o);
+			if (!outage) this.outageOf.set(o, outage = { site: o.event.target, machines: new Set([o.event.target]), start: o.start, end: o.end });
+			outages.push(outage);
+			seen.add(o);
+		}
+		for (const o of this.outageOf.keys()) if (!seen.has(o)) this.outageOf.delete(o);
+		this.outagesNow = outages;
+		this.classesNow = this.setup.classes.map(c => {
+			let rushes = c.rushes, hot = c.hot;
+			for (const o of overlap) {
+				const e = o.event;
+				if (e.kind === 'burst' && (e.cls === undefined || e.cls === c.id) && e.factor > 1)
+					rushes = [...(rushes ?? []), { perSecond: c.perSecond * (e.factor - 1), from: o.start / 1000, until: o.end / 1000 }];
+				else if (e.kind === 'hotKey' && e.cls === c.id && o.start < at + this.sampleMs) hot = e.share;
+			}
+			return rushes === c.rushes && hot === c.hot ? c : { ...c, rushes, hot };
+		});
+		if (rewire) this.factory?.rewire();
+	}
+
+	/** What placing a machine of `type` costs in cash. */
+	price(type: Kind) {
+		return machines[type].price * (this.setup.economy?.buildScale ?? 0);
+	}
+
+	/** Applies `edit` now. Returns why it cannot be made, or undefined once it is in effect. */
+	edit(edit: LiveEdit): string | undefined {
+		const reason = this.apply(edit);
+		if (reason) return reason;
+		this.journal.push({ at: this.now_, edit });
+		this.factory.rewire();
+	}
+	private apply(edit: LiveEdit): string | undefined {
+		const b = this.board;
+		if (edit.kind === 'place') {
+			const cost = this.price(edit.type);
+			if (cost > 0 && this.meters.balance < cost) return 'Not enough money';
+			if (!place(b, edit.type, edit.x, edit.y)) return 'Cannot place that here';
+			this.meters.balance -= cost;
+			return;
+		}
+		if (edit.kind === 'remove') return uninstall(b, edit.id) ? undefined : 'Cannot remove that';
+		const from = b.nodes.find(n => n.id === edit.from), to = b.nodes.find(n => n.id === edit.to);
+		if (!from || !to) return 'No such machine';
+		if (edit.kind === 'connect') {
+			if (!compatible(from.kind, to.kind) && !compatible(to.kind, from.kind)) return 'Those ports do not fit';
+			return link(b, from, to) ? undefined : 'Already connected';
+		}
+		const before = b.links.length;
+		b.links = b.links.filter(([x, y]) => !((x === edit.from && y === edit.to) || (x === edit.to && y === edit.from)));
+		return b.links.length < before ? undefined : 'Not connected';
+	}
+
+	snapshot(): LiveSnapshot {
+		const meters = {} as Record<MeterId, number | null>;
+		for (const id of meterIds) meters[id] = this.meters.value(id);
+		const active = this.schedule.overlapping(this.now_, this.now_ + 1e-6, []).map(o => ({ text: describe(o.event), start: o.start, end: o.end }));
+		return {
+			now: this.now_,
+			meters,
+			goals: this.setup.goals.map((goal, i) => ({ goal, value: meters[goal.meter],
+				kept: goal.once ? this.streak.reachedGoal(i) : holds(goal, meters[goal.meter]) })),
+			held: this.streak.held, holdMs: this.streak.holdMs, best: this.streak.best, wonAt: this.streak.wonAt,
+			active,
+			groups: this.meters.groups(),
+		};
+	}
+
+	checkpoint(): LiveSave {
+		return structuredClone({
+			now: this.now_, nextSample: this.nextSample, board: this.board, journal: this.journal,
+			factory: this.factory.checkpoint(), meters: this.meters.save(), streak: this.streak.save(), log: this.log,
+		});
+	}
+
+	/** Continues a saved attempt of `setup`. */
+	static restore(setup: LiveSetup, save: LiveSave) {
+		const world = new LiveWorld(setup, structuredClone(save.board));
+		world.now_ = save.now;
+		world.nextSample = save.nextSample;
+		world.force(save.nextSample - world.sampleMs);
+		world.factory.restore(structuredClone(save.factory));
+		world.meters.restore(save.meters);
+		world.streak.restore(save.streak);
+		for (const entry of save.journal) world.journal.push(entry);
+		for (const entry of save.log) world.log.push(entry);
+		return world;
+	}
+
+	/** Replays an attempt of `setup` from its journal up to `until`: the same edits at the same moments. */
+	static replay(setup: LiveSetup, journal: readonly JournalEntry[], until: number) {
+		const world = new LiveWorld(setup);
+		for (const { at, edit } of journal) {
+			world.advanceTo(at);
+			const reason = world.edit(edit);
+			if (reason) throw new Error('Journal edit failed at ' + at + ': ' + reason);
+		}
+		world.advanceTo(until);
+		return world;
+	}
+}
