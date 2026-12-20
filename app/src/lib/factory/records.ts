@@ -5,6 +5,8 @@ import type { Trace } from './workload';
 export interface StoredRecord {
 	version: number;
 	headline?: string;
+	/** Rows a cached copy of a list page holds. Unset, the copy is one row. */
+	rows?: number;
 }
 type Table = Record<number, StoredRecord>;
 interface Database {

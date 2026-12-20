@@ -1225,4 +1225,64 @@ describe('live service', () => {
 		resumed.advanceTo(3000);
 		expect(outcome(resumed.world)).toEqual(outcome(live.world));
 	});
+	it('answers a list with its rows, one to a tray, and a Pack makes them the one page a Reply sends', () => {
+		const at = (type: string, col: number, row: number, direction: 'up' | 'right' | 'down' | 'left') =>
+			({ id: 'app/' + col + ',' + row, type, cell: { col, row }, direction });
+		// In, a Query Builder, a Call. The rows come up the found lift and go down through a Pack to the Reply.
+		const layout = (query = 'query', pack = 'pack') => [
+			at('in', 0, 3, 'up'), at('turn', 0, 2, 'up'), at(query, 0, 1, 'up'), at('read', 0, 0, 'up'),
+			at('turn', 1, 1, 'down'), at(pack, 1, 2, 'down'), at('reply', 1, 3, 'right'),
+		];
+		const floor = (modules: ReturnType<typeof layout>, cache = false): FloorRecord => ({
+			buildings: [
+				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+				{ id: 'app', type: 'nodejs', at: { u: 8, v: 0 }, size: { tiles: 4, depth: 4 }, modules },
+				{ id: 'db', type: 'postgresql', at: { u: 18, v: 0 } },
+				...(cache ? [{ id: 'cache', type: 'redis', at: { u: 8, v: -8 } }] : []),
+			],
+			cables: [
+				{ id: 'in', type: 'cable', from: 'modem', to: 'app' },
+				{ id: 'query', type: 'cable', from: 'app', to: 'db' },
+				...(cache ? [{ id: 'look', type: 'cable' as const, from: 'app', to: 'cache' }] : []),
+			],
+		});
+		const { board: _board, ...rest } = setup();
+		const feed: Omit<LiveFloorSetup, 'start'> = { ...rest, classes: [{ ...rest.classes[0], rows: 3 }], timeline: { events: [] } };
+		const open = (start: FloorRecord) => {
+			const live = LiveFloor.open({ ...feed, start });
+			live.advanceTo(3000);
+			const grid = live.world.board.nodes.find(n => n.id === 'app')!.program!.grid;
+			const trays = live.world.traffic.walks!.filter(w => w.trace.end < 2900).map(({ trace }) => ({
+				kinds: trace.steps.map(s => grid[s.index]!.kind).join(' '), stop: trace.stop,
+				filed: trace.steps.at(-1)?.pack?.received, page: trace.steps.some(s => s.packed === 'page'),
+			}));
+			return { live, trays, uptime: live.world.meters.value('uptime') };
+		};
+		const listed = open(floor(layout()));
+		expect(listed.uptime).toBeGreaterThan(90);
+		// The request's own tray carries the first row into the Pack; the last row closes the page and carries it on.
+		const shapes = new Set(listed.trays.map(t => t.kinds + (t.filed ? ' #' + t.filed : '') + (t.page ? ' page' : '')));
+		expect([...shapes].sort()).toEqual(['in turn query read turn pack #1', 'read turn pack #2', 'read turn pack reply page']);
+		// Each row is the processor's work and the list is the database's: the same page costs more than one keyed read.
+		const keyed = LiveFloor.open({ ...feed, classes: rest.classes, start: floor(layout()) });
+		keyed.advanceTo(3000);
+		expect(listed.live.world.meters.value('p95')).toBeGreaterThan(keyed.world.meters.value('p95') ?? Infinity);
+		// Without the Query Builder the Call fetches one row, and the page is short.
+		expect(open(floor(layout('turn'))).uptime).toBe(0);
+		// Without the Pack the rows reach the Reply loose, and it sends none of them.
+		const loose = open(floor(layout('query', 'turn')));
+		expect(loose.uptime).toBe(0);
+		expect(loose.trays.some(t => t.stop === 'loose-rows')).toBe(true);
+		// A cache keeps the page whole: a hit comes back as one tray and passes the Pack alone.
+		const cached = open(floor(layout(), true));
+		expect(cached.uptime).toBeGreaterThan(90);
+		expect(cached.trays.map(t => t.kinds)).toContain('in turn query read turn pack reply');
+		expect(cached.trays.map(t => t.kinds)).toContain('read turn pack reply');
+		// Rows saved on their way to the Pack go on from where they stood.
+		const whole: LiveFloorSetup = { ...feed, start: floor(layout()) };
+		const half = LiveFloor.replay(whole, [], 1203.5);
+		const resumed = LiveFloor.restore(whole, JSON.parse(JSON.stringify(half.checkpoint())));
+		resumed.advanceTo(3000);
+		expect(outcome(resumed.world)).toEqual(outcome(listed.live.world));
+	});
 });

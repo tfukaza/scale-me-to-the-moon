@@ -7,7 +7,11 @@ import { isPooler, type Machine } from '../../factory/topology';
 import type { Trace } from '../../factory/workload';
 import type { Capacity, Kernel } from '../engine/kernel';
 import type { Admission, Message, Station } from '../engine/station';
+import { rowReadBaseMs, rowScanMs } from '../resources/rows';
 import { queueFull, serviceRate } from './processor';
+
+/** A list read's work beside a keyed read's: the same seek, then one scan step for each row. */
+const listWork = (rows: number) => (rowReadBaseMs + rowScanMs * rows) / (rowReadBaseMs + rowScanMs);
 
 /** The pool a caller keeps to each database: a pooler's server pool, or one pool per application process. */
 function callerPool(caller: Machine) {
@@ -46,7 +50,7 @@ export class DatabaseStation implements Station {
 		c.window(db.id).ask(Math.floor(at / 1000));
 		const efficiency = pool ? connectionEfficiency(c.activeConnections(db.id, start), db.level) : 1;
 		const slot = reserveService(state, start, serviceRate(db, c) * efficiency, c.patience(t, at),
-			c.faults.incident, db.id, t.work);
+			c.faults.incident, db.id, t.list ? (t.work ?? 1) * listWork(t.rows ?? 1) : t.work);
 		if (typeof slot === 'string') {
 			if (grant) pool!.commit(grant, start);
 			return queueFull(db, at, c);
@@ -82,6 +86,9 @@ export class DatabaseStation implements Station {
 		if (!record) return k.path.reject(t, at, 'Replica is initializing.');
 		t.version = record.version;
 		t.headline = record.headline;
+		// A list read brings back every row of the page; a keyed read brings one.
+		t.got = t.list ? t.rows ?? 1 : 1;
+		if (t.got > 1) record = { ...record, rows: t.got };
 		if (t.kind === 'author' && k.board.authorPrimary && t.expectedDataset && t.expectedDataset !== t.dataset)
 			return k.path.reject(t, at, 'Connected writer belongs to another dataset.');
 		k.path.reply(t, at, hop.cache && t.dataset ? { cache: hop.cache, aside: hop.aside, dataset: t.dataset, key: t.key, record } : undefined);

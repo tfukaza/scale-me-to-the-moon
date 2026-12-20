@@ -33,12 +33,12 @@ export class AppStation implements Station {
 		const walk = walkAt(trace, node, at);
 		if (fresh) k.traffic?.walk(node.id, walk.view);
 		const failure = walkFailure(walk.end);
-		const slot = serveInTurn(trace, node, at, capacity, operation * walkWork(node, walk.cells));
+		const slot = serveInTurn(trace, node, at, capacity, operation * walkWork(node, walk));
 		if ('failure' in slot) {
 			walk.view.end = at;
 			return slot;
 		}
-		paceWalk(walk, node, at, slot.start, slot.end);
+		for (const tray of paceWalk(walk, node, at, slot.start, slot.end)) k.traffic?.walk(node.id, tray);
 		// The tray crosses the modules it can reach, then stops where the path breaks.
 		return failure ? { failure, wait: Math.round(slot.start - at) } : slot;
 	}
@@ -48,7 +48,10 @@ export class AppStation implements Station {
 		if (walk && walk.node === app.id && 'reply' in walk.end) {
 			walk.view.end = at;
 			// An Empty reply answers without the record the customer asked for.
-			return walk.end.empty ? k.path.reject(t, at, 'The platform answered without the record.') : k.path.reply(t, at);
+			if (walk.end.empty) return k.path.reject(t, at, 'The platform answered without the record.');
+			const want = t.kind === 'edit' ? 1 : t.rows ?? 1, got = t.got ?? 1;
+			if (got < want) return k.path.reject(t, at, 'The page lists ' + got + ' of ' + want + ' rows. A Query Builder before the Call asks for every row.');
+			return k.path.reply(t, at);
 		}
 		this.call(t, app, at, hop, k);
 	}
@@ -70,8 +73,11 @@ export class AppStation implements Station {
 		if (t.op && t.op !== 'page') return k.path.reject(t, at, 'Unsupported application operation.');
 		const reach = this.reach(t, app, k);
 		const cache = cacheFor(reach, t.key);
+		const walk = app.program && t.walk?.node === app.id ? t.walk : undefined;
+		// A Call after a Query Builder asks the database for every row of the page, not just one.
+		t.list = !!walk && 'call' in walk.end && !!walk.end.list && t.kind !== 'edit';
 		// A read that already carries its record hands it to the cache to keep: the fill of a cache-aside read.
-		if (cache && t.kind !== 'edit' && t.walk?.loaded && t.walk.node === app.id && t.dataset)
+		if (cache && t.kind !== 'edit' && walk?.loaded && t.dataset)
 			return k.path.hop(t, app, cache, at, { role: 'lookup', app: app.id, set: true, reason: 'Set cached key ' + t.key });
 		if (t.kind === 'read' && !t.expectedDataset) {
 			const cacheTargets = cache ? stores(k, cache) : undefined;
@@ -107,7 +113,9 @@ export class AppStation implements Station {
 			const deadline = k.deadline(t);
 			send(k, fill.aside, at, cable => ({ kind: 'fill', cable, fill, deadline }), deadline);
 		}
-		return this.resume(t, app, at, k, true);
+		// A database answers a list with its rows, one to a tray. A cache hands back whatever it kept as one.
+		const store = k.graph.machine(link.to)?.kind;
+		return this.resume(t, app, at, k, true, t.list && (store === 'primary' || store === 'replica') ? t.got : 1);
 	}
 
 	/**
@@ -115,7 +123,7 @@ export class AppStation implements Station {
 	 * in again for the next stretch of modules, which ends at the Reply or at another Call. Returns false when the
 	 * request is not walking this platform, so the reply goes on back.
 	 */
-	private resume(t: Trace, app: Machine, at: number, k: Kernel, found: boolean) {
+	private resume(t: Trace, app: Machine, at: number, k: Kernel, found: boolean, rows = 1) {
 		const walk = app.program ? t.walk : undefined;
 		if (!walk || walk.node !== app.id || !('call' in walk.end)) return false;
 		if (t.failure) {
@@ -124,7 +132,7 @@ export class AppStation implements Station {
 			walk.view.end = at;
 			return false;
 		}
-		afterCall(walk, app, found, at);
+		afterCall(walk, app, found, at, rows);
 		// The Call's cable is behind the request now; it re-enters the platform over the cable it came in on.
 		t.path!.pop();
 		k.schedule(at, { kind: 'arrival', trace: t, hop: { node: app.id, role: 'web', reason: 'Carry the answer on from the Call' } });

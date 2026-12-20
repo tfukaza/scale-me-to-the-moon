@@ -26,7 +26,7 @@ export class CacheStation implements Station {
 		if (t.kind === 'edit') return this.write(t, cache, at, k);
 		if (hop.set && t.dataset) {
 			// The caller read the record elsewhere and hands it over to keep, like a Redis SET after a miss.
-			this.keep(cache, t.dataset, t.key, { version: t.version, headline: t.headline }, at, k);
+			this.keep(cache, t.dataset, t.key, { version: t.version, headline: t.headline, ...(t.got && t.got > 1 ? { rows: t.got } : {}) }, at, k);
 			t.steps.at(-1)!.operation = 'Cache set · key ' + t.key;
 			return k.path.reply(t, at);
 		}
@@ -57,6 +57,7 @@ export class CacheStation implements Station {
 			meter.hits++;
 			lookup(items, key, at, cache.cachePolicy?.eviction === 'fifo');
 			t.version = item.record.version; t.headline = item.record.headline; t.dataset = item.dataset;
+			t.got = item.record.rows ?? 1;
 			t.steps.at(-1)!.operation = 'Cache hit · key ' + t.key;
 			k.lookup?.(t, true, cache.id, at);
 			k.path.reply(t, at);

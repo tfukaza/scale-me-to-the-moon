@@ -775,6 +775,7 @@ export class Factory {
 			t.cls = requestClass.id;
 			t.op = requestClass.op;
 			t.sizeMB = requestClass.sizeMB;
+			if (requestClass.rows) t.rows = requestClass.rows;
 			if (requestClass.op === 'render') {
 				t.lane = requestClass.lane;
 				t.workMs = requestClass.workMs;

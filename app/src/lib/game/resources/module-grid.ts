@@ -55,7 +55,7 @@ export function waitingIntake(grid: Grid, trace: Trace, at: number) {
 		? first.index : undefined;
 }
 
-export type Stop = 'no-input' | 'multiple-inputs' | 'unwired' | 'backwards' | 'no-source' | 'cycle' | 'no-value' | 'already-saved' | 'schema' | 'packet-loss';
+export type Stop = 'no-input' | 'multiple-inputs' | 'unwired' | 'backwards' | 'no-source' | 'cycle' | 'no-value' | 'already-saved' | 'schema' | 'packet-loss' | 'loose-rows';
 /** Why a request stopped on a platform, for the player. */
 export const stopText: Record<Stop, string> = {
 	'packet-loss': 'The packet was lost on the fiber.',
@@ -67,6 +67,7 @@ export const stopText: Record<Stop, string> = {
 	'no-source': 'Connect the Call to storage.',
 	cycle: 'A loop sent the pallet back to the same module.',
 	'no-value': 'Reply has no receipt or copy.',
+	'loose-rows': 'The rows arrived loose. A Pack makes them one page for the Reply.',
 	'already-saved': 'Already saved. Send the receipt to Reply.',
 };
 
@@ -369,25 +370,30 @@ export function splitPaths(grid: Grid, width: number, index: number, visited: re
 }
 
 /**
- * Where a walk ends: at a Call that must hear back from storage, at a Reply (`empty` for one that answers without a
- * record), or stopped with a reason.
+ * Where a walk ends: at a Call that must hear back from storage (`list` when a Query Builder before it asked for
+ * every row), at a Reply (`empty` for one that answers without a record), or stopped with a reason.
  */
-export type WalkEnd = { readonly call: number } | { readonly reply: number; readonly empty?: true } | { readonly stop: Stop | 'unsupported' };
+export type WalkEnd = { readonly call: number; readonly list?: true } | { readonly reply: number; readonly empty?: true }
+	| { readonly stop: Stop | 'unsupported' };
 
 /**
  * The modules a tray crosses on a platform, from the In (`from` unset) or out of a Call that heard back (`from` the
  * Call, `found` whether storage had the row), until it reaches the next Call, the Reply or a stop. `value` is what
  * the tray carries, which a Filter tests. `visited` is the tray's path so far, plain data so a saved run can resume
- * it. This is the one routing rule for every service that runs a platform's modules.
+ * it. `pack` counts the cells up to and through the first Pack on the way: several rows of one answer each cross
+ * those, and leave the Pack as one page. This is the one routing rule for every service that runs a platform's modules.
  */
 export function walkModules(grid: Grid, width: number, visited: readonly number[], value: string | undefined,
-	from?: { readonly call: number; readonly found: boolean }): { cells: number[]; outs: (Direction | undefined)[]; side?: Direction; end: WalkEnd } {
+	from?: { readonly call: number; readonly found: boolean }):
+	{ cells: number[]; outs: (Direction | undefined)[]; side?: Direction; pack?: number; end: WalkEnd } {
 	const cells: number[] = [], outs: (Direction | undefined)[] = [];
 	if (!tileOwners(grid, width)) return { cells, outs, end: { stop: 'unwired' } };
 	const path = [...visited];
-	let index: number, out: Direction | undefined;
+	let index: number, out: Direction | undefined, pack: number | undefined;
+	// A Query Builder on the way makes the next Call ask for every row.
+	let list = false;
 	const side = from && exitFor(grid[from.call]!, from.found);
-	const done = (end: WalkEnd) => ({ cells, outs, side, end });
+	const done = (end: WalkEnd) => ({ cells, outs, side, pack, end });
 	if (from) {
 		index = from.call;
 		out = side;
@@ -402,14 +408,17 @@ export function walkModules(grid: Grid, width: number, visited: readonly number[
 			outs.push(undefined);
 			path.push(index);
 			const block = grid[index]!;
-			if (block.kind === 'read' && cells.length > 1) return done({ call: index });
+			const packs = block.kind === 'pack' && !block.assembly;
+			if (block.kind === 'read' && cells.length > 1) return done(list ? { call: index, list: true } : { call: index });
 			if (block.kind === 'reply') return done({ reply: index });
 			if (block.kind === 'empty') return done({ reply: index, empty: true });
-			if (block.kind !== 'in' && block.kind !== 'turn' && !(block.kind === 'filter' && !isSplitter(block)))
+			if (block.kind === 'query') list = true;
+			else if (packs) pack ??= cells.length;
+			else if (block.kind !== 'in' && block.kind !== 'turn' && !(block.kind === 'filter' && !isSplitter(block)))
 				return done({ stop: 'unsupported' });
 			const step = { index, arrive: 0, start: 0, end: 0 } as Step;
 			routeStep(step, block, undefined, value);
-			out = step.out;
+			out = step.out ?? (packs ? block.direction : undefined);
 			if (out === undefined) return done({ stop: 'unwired' });
 			// The tray leaves this way, whether or not anything takes it on the other side.
 			outs[outs.length - 1] = out;
