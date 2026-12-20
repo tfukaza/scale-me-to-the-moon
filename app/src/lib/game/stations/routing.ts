@@ -11,8 +11,7 @@ export function targets(k: Kernel, n: Machine) { return k.graph.from(n.id); }
  * Data stores a machine can query: its direct outputs, with each connection pooler replaced by the
  * stores behind it. Allocates only when a pooler is connected.
  */
-export function stores(k: Kernel, n: Machine): readonly Machine[] {
-	const direct = targets(k, n);
+export function stores(k: Kernel, n: Machine, direct = targets(k, n)): readonly Machine[] {
 	if (!direct.some(isPooler)) return direct;
 	const reachable: Machine[] = [];
 	for (const target of direct) {
@@ -44,10 +43,12 @@ export function send(k: Kernel, cable: InstalledHop, at: number, message: (cable
 
 /**
  * Sends a query from `source` to the store that should answer it. `cache` names the cache the answer fills,
- * and `aside` the cable the caller fills it over when the cache does not fetch for itself.
+ * and `aside` the cable the caller fills it over when the cache does not fetch for itself. `direct` narrows the
+ * machines `source` may use to those one Call is cabled to.
  */
-export function routeStore(k: Kernel, t: Trace, source: Machine, at: number, cache?: string, aside?: InstalledHop) {
-	const reachable = stores(k, source);
+export function routeStore(k: Kernel, t: Trace, source: Machine, at: number, cache?: string, aside?: InstalledHop,
+	direct = targets(k, source)) {
+	const reachable = stores(k, source, direct);
 	k.advanceRecords(at);
 	const db = k.records.target(source, reachable, k.board, t.kind, t.key, t.id, { dataset: t.expectedDataset, version: t.expected });
 	if (!db) {
@@ -60,7 +61,6 @@ export function routeStore(k: Kernel, t: Trace, source: Machine, at: number, cac
 	}
 	const reason = t.kind === 'edit' ? 'Commit edit to writer' : db.kind === 'replica' ? 'Read selected replica' : 'Read configured writer';
 	// A store reached only through a pooler is queried on one of the pooler's connections.
-	const direct = targets(k, source);
 	const pooler = direct.includes(db) ? undefined : direct.find(target => isPooler(target) && targets(k, target).includes(db));
 	if (pooler) k.path.hop(t, source, pooler, at, { role: 'pool', store: db.id, cache, aside, reason });
 	else k.path.hop(t, source, db, at, { role: 'store', via: source.id, cache, aside, reason });

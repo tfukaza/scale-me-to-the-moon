@@ -1162,4 +1162,67 @@ describe('live service', () => {
 		stalled.advanceTo(1500);
 		expect(stalled.world.meters.value('uptime')).toBe(0);
 	});
+	it('lets modules express a cache-aside read: each Call asks only the machine it is cabled to and leaves by found or miss', () => {
+		const at = (type: string, col: number, row: number, direction: 'up' | 'right' | 'down' | 'left') =>
+			({ id: 'app/' + col + ',' + row, type, cell: { col, row }, direction });
+		// In, up to a Call on the cache. Found goes down to the Reply. Miss goes to a Call on the database, whose row
+		// goes to a second Call on the cache, which keeps it, and on to the same Reply.
+		const modules = [
+			at('in', 0, 3, 'up'), at('turn', 0, 2, 'up'), at('turn', 0, 1, 'up'), at('read', 0, 0, 'up'),
+			at('turn', 1, 1, 'down'), at('turn', 1, 2, 'down'), at('reply', 1, 3, 'right'),
+			at('turn', 2, 1, 'right'), at('turn', 3, 1, 'up'), at('read', 3, 0, 'up'),
+			at('turn', 4, 1, 'right'), at('turn', 5, 1, 'right'), at('read', 6, 1, 'right'),
+			at('turn', 5, 2, 'left'), at('turn', 4, 2, 'left'), at('turn', 3, 2, 'left'), at('turn', 2, 2, 'left'),
+		];
+		const start: FloorRecord = {
+			buildings: [
+				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+				{ id: 'app', type: 'nodejs', at: { u: 8, v: 0 }, size: { tiles: 7, depth: 4 }, modules },
+				{ id: 'cache', type: 'redis', at: { u: 8, v: -8 } },
+				{ id: 'db', type: 'postgresql', at: { u: 18, v: 0 } },
+			],
+			cables: [
+				{ id: 'in', type: 'cable', from: 'modem', to: 'app' },
+				{ id: 'look', type: 'cable', from: 'app', to: 'cache', seats: { from: { side: 'v-', cell: 0 } } },
+				{ id: 'query', type: 'cable', from: 'app', to: 'db', seats: { from: { side: 'v-', cell: 3 } } },
+				{ id: 'keep', type: 'cable', from: 'app', to: 'cache', seats: { from: { side: 'u+', cell: 1 } } },
+			],
+		};
+		const { board: _board, ...rest } = setup();
+		const floorSetup: LiveFloorSetup = { ...rest, start, timeline: { events: [] } };
+		const live = LiveFloor.open(floorSetup);
+		live.advanceTo(3000);
+		const app = live.world.board.nodes.find(n => n.id === 'app')!;
+		const calls = app.program!.grid.filter(b => b?.kind === 'read').map(b => b!.to);
+		expect(calls).toEqual([['cache'], ['db'], ['cache']]);
+		const kinds = (w: { steps: readonly { index: number }[] }) => w.steps.map(s => app.program!.grid[s.index]!.kind).join(' ');
+		const walks = live.world.traffic.walks!.filter(w => w.trace.end < 2900).map(w => kinds(w.trace));
+		const hit = 'in turn turn read turn turn reply';
+		const miss = 'in turn turn read turn turn read turn turn read turn turn turn turn turn reply';
+		// A cold key takes the long way round once; after the cache keeps the row, the same key is answered by the cache.
+		expect(walks).toContain(miss);
+		expect(walks).toContain(hit);
+		expect(walks.every(w => w === hit || w === miss)).toBe(true);
+		expect(live.world.meters.value('uptime')).toBeGreaterThan(90);
+		// Without the Call that hands the row to the cache, nothing is ever kept: every read takes the miss lift.
+		const forgetful: FloorRecord = { ...start, cables: start.cables.filter(c => c.id !== 'keep'),
+			buildings: start.buildings.map(b => b.id !== 'app' ? b : { ...b, modules: [
+				...modules.filter(m => !['app/4,1', 'app/5,1', 'app/6,1', 'app/5,2', 'app/4,2', 'app/3,2', 'app/2,2'].includes(m.id)),
+				at('turn', 4, 1, 'down'), at('turn', 4, 2, 'left'), at('turn', 3, 2, 'left'), at('turn', 2, 2, 'left')] }) };
+		const cold = LiveFloor.open({ ...floorSetup, start: forgetful });
+		cold.advanceTo(3000);
+		const coldWalks = new Set(cold.world.traffic.walks!.filter(w => w.trace.end < 2900).map(w => kinds(w.trace)));
+		expect([...coldWalks]).toEqual(['in turn turn read turn turn read turn turn turn turn turn reply']);
+		// With the miss lift leading nowhere, a cold key's tray spills there and the request fails.
+		const dead: FloorRecord = { ...start, cables: start.cables.filter(c => c.id === 'in' || c.id === 'look'),
+			buildings: start.buildings.map(b => b.id !== 'app' ? b : { ...b, modules: modules.slice(0, 7) }) };
+		const stalled = LiveFloor.open({ ...floorSetup, start: dead });
+		stalled.advanceTo(3000);
+		expect(stalled.world.meters.value('uptime')).toBe(0);
+		// A tray saved between two Calls goes on from where it stood.
+		const half = LiveFloor.replay(floorSetup, [], 1203.5);
+		const resumed = LiveFloor.restore(floorSetup, JSON.parse(JSON.stringify(half.checkpoint())));
+		resumed.advanceTo(3000);
+		expect(outcome(resumed.world)).toEqual(outcome(live.world));
+	});
 });

@@ -17,6 +17,10 @@ export interface ModuleWalk {
 	outs: (Direction | undefined)[];
 	/** Where that stretch ends: a Call waiting on storage, the Reply, or a stop. */
 	end: WalkEnd;
+	/** Whether the tray carries a record: an edit brings one in, and a Call that found its row sends one back. */
+	loaded: boolean;
+	/** Whether some store has answered this request. A Reply sends nothing before one has. */
+	answered: boolean;
 	/** Set while the stretch starts out of a Call: the step of that Call, the exit the answer takes and when it came back. */
 	resumed?: { readonly side: Direction; readonly returned: number; readonly found: boolean };
 	/** The walk in the module grid's trace shape, the same record the deck painter animates. */
@@ -45,16 +49,32 @@ export function walkWork(node: Machine, cells: readonly number[]) {
 export function walkAt(trace: Trace, node: Machine, at: number): ModuleWalk {
 	if (trace.walk?.node === node.id) return trace.walk;
 	const { grid, width } = programOf(node);
-	const { cells, outs, end } = walkModules(grid, width, [], trace.kind === 'edit' ? 'loaded' : undefined);
-	const walk: ModuleWalk = { node: node.id, visited: [...cells], cells, outs, end,
+	const loaded = trace.kind === 'edit';
+	const { cells, outs, end } = walkModules(grid, width, [], loaded ? 'loaded' : undefined);
+	const walk: ModuleWalk = { node: node.id, visited: [...cells], cells, outs, end: sendable(end, loaded, false), loaded, answered: false,
 		view: { id: trace.id, key: String(trace.key), at, steps: [], end: Infinity } };
-	// A Reply before any Call has nothing to send.
-	if ('reply' in end) walk.end = { stop: 'no-value' };
 	trace.walk = walk;
 	return walk;
 }
 
-/** The answer came back to the Call at `at`: the tray goes on from the Call's exit, found or missed. */
+/** A Reply sends the record a store answered with. Without one the tray stops there; an Empty reply needs none. */
+function sendable(end: WalkEnd, loaded: boolean, answered: boolean): WalkEnd {
+	return 'reply' in end && !end.empty && !(loaded && answered) ? { stop: 'no-value' } : end;
+}
+
+/**
+ * The machines the Call the tray stands at is cabled to. Undefined when the tray is not at a Call of this platform,
+ * or when the platform's cables name no Call, and then the request may use every machine the platform reaches.
+ */
+export function callReach(walk: ModuleWalk | undefined, node: Machine): readonly string[] | undefined {
+	if (!walk || walk.node !== node.id || !('call' in walk.end)) return;
+	return programOf(node).grid[walk.end.call]?.to;
+}
+
+/**
+ * The answer came back to the Call at `at`: the tray goes on from the Call's exit. Found, it carries the record (or
+ * the receipt of its write) out of the found lift; missed, it leaves empty by the miss lift.
+ */
 export function afterCall(walk: ModuleWalk, node: Machine, found: boolean, at: number) {
 	if (!('call' in walk.end)) return;
 	const { grid, width } = programOf(node);
@@ -62,7 +82,9 @@ export function afterCall(walk: ModuleWalk, node: Machine, found: boolean, at: n
 	walk.visited.push(...cells);
 	walk.cells = cells;
 	walk.outs = outs;
-	walk.end = end;
+	walk.loaded = found;
+	walk.answered ||= found;
+	walk.end = sendable(end, walk.loaded, walk.answered);
 	walk.resumed = { side: side!, returned: at, found };
 }
 

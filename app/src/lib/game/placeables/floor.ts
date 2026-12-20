@@ -4,6 +4,7 @@
 import type { CableRecord, FloorRecord, Footprint, Role, WorldPoint } from './defs';
 import { buildingDef, isBuildingType, portsMatch, type CableType, type ModuleType } from './catalog';
 import { Building, Cable, Platform } from './entities';
+import { portOf } from './ports';
 
 export class Floor {
 	private readonly byId = new Map<string, Building>();
@@ -70,8 +71,10 @@ export class Floor {
 	connect(fromId: string, toId: string, type: CableType = 'cable', options: { id?: string; reply?: 'block'; seats?: CableRecord['seats'] } = {}) {
 		const from = this.byId.get(fromId), to = this.byId.get(toId);
 		if (!from || !to || from === to || !portsMatch(from.def, to.def)) return;
-		if (this.cableList.some((c) => c.from === from && c.to === to)) return;
 		const cable = new Cable(options.id ?? this.nextId(type), type, from, to, options.reply, options.seats);
+		// One cable joins two buildings. A server platform may run one from each Call that asks the same machine.
+		const port = portOf(cable, from);
+		if (this.cableList.some((c) => c.from === from && c.to === to && portOf(c, from) === port)) return;
 		this.cableList.push(cable);
 		return cable;
 	}

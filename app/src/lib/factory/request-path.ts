@@ -18,6 +18,8 @@ export interface Hop {
 	app?: string;
 	cache?: string;
 	aside?: Cable;
+	/** The caller hands a cache the record the request carries, to keep. */
+	set?: boolean;
 	reason: string;
 }
 type Cable = NonNullable<Trace['path']>[number];

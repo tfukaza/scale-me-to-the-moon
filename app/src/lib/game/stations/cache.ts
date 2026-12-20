@@ -24,6 +24,12 @@ export class CacheStation implements Station {
 		const app = k.graph.machine(hop.app!);
 		if (!app) return k.path.fail(t, at, 'Calling app removed.');
 		if (t.kind === 'edit') return this.write(t, cache, at, k);
+		if (hop.set && t.dataset) {
+			// The caller read the record elsewhere and hands it over to keep, like a Redis SET after a miss.
+			this.keep(cache, t.dataset, t.key, { version: t.version, headline: t.headline }, at, k);
+			t.steps.at(-1)!.operation = 'Cache set · key ' + t.key;
+			return k.path.reply(t, at);
+		}
 		// A read-through cache fetches its own misses; otherwise the calling app queries its store (cache-aside).
 		const source = selfFetching(k, cache) ? cache : app;
 		const dataset = datasetFor(source, stores(k, source), k.board);

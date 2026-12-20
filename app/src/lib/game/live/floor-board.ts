@@ -3,9 +3,9 @@
 // laid in the direction the engine sends requests. Nothing here reads a level: the same floor runs the same way
 // wherever it appears.
 import type { Floor } from '../placeables/floor';
-import { Platform, type Building, type Module } from '../placeables/entities';
+import { Platform, type Building, type Cable, type Module } from '../placeables/entities';
 import type { Role } from '../placeables/defs';
-import { cableLive } from '../placeables/ports';
+import { cableLive, portOf } from '../placeables/ports';
 import { identifyInstallations, tileSize, compatible, type Board, type Kind, type Machine } from '../../factory/topology';
 import type { Block, Direction, Grid } from '../resources/module-grid';
 
@@ -62,6 +62,16 @@ export function requestDirection(a: Pick<Machine, 'id' | 'kind'>, b: Pick<Machin
 	if (compatible(b.kind, a.kind)) return [b.id, a.id];
 }
 
+/** Records on the Call a cable plugs into which machine that cable reaches, so the Call asks only there. */
+function reaches(caller: Machine, cable: Cable, target: string) {
+	const platform = cable.from;
+	if (!caller.program || !(platform instanceof Platform) || platform.id !== caller.id) return;
+	const port = portOf(cable, platform);
+	if (port?.type !== 'read') return;
+	const block = caller.program.grid[port.cell.row * platform.grid.cols + port.cell.col];
+	if (block && !block.to?.includes(target)) block.to = [...(block.to ?? []), target];
+}
+
 /** The board a floor runs as. Cables between machines that cannot exchange requests carry nothing and are left out. */
 export function boardOf(floor: Floor, profile: Pick<Board, 'copies'> = {}, scaleWarmMs = defaultScaleWarmMs): Board {
 	const nodes: Machine[] = [];
@@ -79,6 +89,7 @@ export function boardOf(floor: Floor, profile: Pick<Board, 'copies'> = {}, scale
 		// On a server platform a cable is a module's connector: without its In or Call it carries nothing.
 		const direction = a && b && cableLive(cable) && requestDirection(a, b);
 		if (!direction) continue;
+		reaches(byId.get(direction[0])!, cable, direction[1]);
 		if (board.links.some(([x, y]) => x === direction[0] && y === direction[1])) continue;
 		board.links.push(cable.reply ? [direction[0], direction[1], cable.id, cable.reply] : [direction[0], direction[1], cable.id]);
 		const target = byId.get(direction[1])!;

@@ -27,6 +27,8 @@ export type Block = {
 	waitForReadMs?: number;
 	/** SQL commit receipt. An unset Call inherits its service's default. */
 	writeAck?: 'local' | 'replica';
+	/** The machines this Call's cables reach. Unset on a platform whose cables name no Call. */
+	to?: readonly string[];
 	/** Store the supplied related component alongside the written row. */
 	copyRelated?: true;
 	target?: string;
@@ -366,8 +368,11 @@ export function splitPaths(grid: Grid, width: number, index: number, visited: re
 	return [{ direction: first, target: a }, { direction: second, target: b }] as const;
 }
 
-/** Where a walk ends: at a Call that must hear back from storage, at the Reply, or stopped with a reason. */
-export type WalkEnd = { readonly call: number } | { readonly reply: number } | { readonly stop: Stop | 'unsupported' };
+/**
+ * Where a walk ends: at a Call that must hear back from storage, at a Reply (`empty` for one that answers without a
+ * record), or stopped with a reason.
+ */
+export type WalkEnd = { readonly call: number } | { readonly reply: number; readonly empty?: true } | { readonly stop: Stop | 'unsupported' };
 
 /**
  * The modules a tray crosses on a platform, from the In (`from` unset) or out of a Call that heard back (`from` the
@@ -399,6 +404,7 @@ export function walkModules(grid: Grid, width: number, visited: readonly number[
 			const block = grid[index]!;
 			if (block.kind === 'read' && cells.length > 1) return done({ call: index });
 			if (block.kind === 'reply') return done({ reply: index });
+			if (block.kind === 'empty') return done({ reply: index, empty: true });
 			if (block.kind !== 'in' && block.kind !== 'turn' && !(block.kind === 'filter' && !isSplitter(block)))
 				return done({ stop: 'unsupported' });
 			const step = { index, arrive: 0, start: 0, end: 0 } as Step;
