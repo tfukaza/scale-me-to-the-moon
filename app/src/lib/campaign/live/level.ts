@@ -29,6 +29,8 @@ export interface LiveLevel {
 	readonly sampleMs?: number;
 	/** How fast a new replica is ready and how far its copy trails the writer. */
 	readonly copies?: LiveFloorSetup['copies'];
+	/** Sites on the deck that a timeline outage can take down whole. */
+	readonly zones?: LiveSetup['zones'];
 }
 
 export interface LiveChapter {
@@ -48,7 +50,7 @@ export const maxTier = 4;
 export function setupOf(level: LiveLevel, seed: number): LiveFloorSetup {
 	return {
 		start: level.start, classes: level.workload, timeline: level.timeline, goals: level.goals, holdMs: level.holdMs,
-		seed, sampleMs: level.sampleMs, economy: level.economy, meters: level.meters, copies: level.copies,
+		seed, sampleMs: level.sampleMs, economy: level.economy, meters: level.meters, copies: level.copies, zones: level.zones,
 	};
 }
 

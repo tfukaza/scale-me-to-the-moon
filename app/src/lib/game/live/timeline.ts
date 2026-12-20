@@ -7,10 +7,21 @@ import { nextRandomState } from '../world';
 export type LiveEvent =
 	/** Requests of class `cls` (every class when unset) arrive `factor` times as often. */
 	| { readonly kind: 'burst'; readonly cls?: string; readonly factor: number; readonly forMs: number; readonly label?: string }
-	/** Building `target` loses power: it holds nothing and takes nothing until it returns. */
+	/** Building `target` loses power: it holds nothing and takes nothing until it returns. A zone's id as `target` takes down every machine standing in the zone. */
 	| { readonly kind: 'outage'; readonly target: string; readonly forMs: number; readonly label?: string }
 	/** `share` of class `cls`'s requests ask for the same key. */
 	| { readonly kind: 'hotKey'; readonly cls: string; readonly share: number; readonly forMs: number; readonly label?: string };
+
+/** A site on the deck, in tiles: every machine whose center stands inside it shares its power. */
+export interface Zone {
+	readonly id: string;
+	readonly label: string;
+	readonly from: { readonly u: number; readonly v: number };
+	readonly to: { readonly u: number; readonly v: number };
+}
+export function inZone(zone: Zone, u: number, v: number) {
+	return u >= zone.from.u && u <= zone.to.u && v >= zone.from.v && v <= zone.to.v;
+}
 
 /**
  * A level's events, as data. `events` happen at their times and, with `loopMs`, again every `loopMs` after.

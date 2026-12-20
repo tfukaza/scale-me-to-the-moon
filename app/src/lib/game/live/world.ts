@@ -1,11 +1,11 @@
 import { Factory } from '../../factory/engine';
 import { newService } from '../../factory/service';
-import { copyBoard, hourly, link, machines, place, uninstall, type Board, type Kind, type Machine, type Offer } from '../../factory/topology';
+import { copyBoard, hourly, link, machines, place, uninstall, type Board, type Kind, type Machine, type Offer, tileSize } from '../../factory/topology';
 import { requestDirection } from './floor-board';
 import type { RequestClass } from '../../factory/workload';
 import type { SiteOutage } from '../engine/faults';
 import { Meters, meterIds, type Economy, type MeterId, type MeterProfile, type MeterSave } from './meters';
-import { Schedule, describe, type Occurrence, type Timeline } from './timeline';
+import { Schedule, describe, type Occurrence, type Timeline, inZone, type Zone } from './timeline';
 import { Streak, holds, type Goal, type StreakSave } from './streak';
 
 /** How often the meters read the service, in simulated ms: about one real second at 1×. */
@@ -33,6 +33,8 @@ export interface LiveSetup {
 		readonly buildScale?: number;
 	};
 	readonly meters?: MeterProfile;
+	/** Sites on the deck that an outage can take down whole. */
+	readonly zones?: readonly Zone[];
 }
 
 /** A change the player makes while the service runs. It takes effect at the moment it is made. */
@@ -146,7 +148,7 @@ export class LiveWorld {
 	}
 
 	private closeSample(at: number) {
-		this.meters.close(hourly(this.board));
+		this.meters.close(hourly(this.board), this.factory.queuedJobs());
 		const wasWon = this.won;
 		this.streak.sample(at, this.sampleMs, id => this.meters.value(id));
 		if (!wasWon && this.won) this.note({ at, text: 'Every promise held for the whole stretch.', kind: 'won' });
@@ -173,7 +175,7 @@ export class LiveWorld {
 		for (const o of overlap) {
 			if (o.event.kind !== 'outage') continue;
 			let outage = this.outageOf.get(o);
-			if (!outage) this.outageOf.set(o, outage = { site: o.event.target, machines: new Set([o.event.target]), start: o.start, end: o.end });
+			if (!outage) this.outageOf.set(o, outage = { site: o.event.target, machines: this.outOfPower(o.event.target), start: o.start, end: o.end });
 			outages.push(outage);
 			seen.add(o);
 		}
@@ -192,11 +194,24 @@ export class LiveWorld {
 		if (rewire) this.factory?.rewire();
 	}
 
-	/** The machines a timeline outage has out of service at `at`, for the floor to show. */
+	/** What an outage of `target` switches off: the building, or every machine standing in the zone of that id. */
+	private outOfPower(target: string, into = new Set<string>()) {
+		const zone = this.setup.zones?.find(z => z.id === target);
+		if (!zone) return into.add(target);
+		for (const n of this.board.nodes) if (inZone(zone, n.x / tileSize, n.y / tileSize)) into.add(n.id);
+		return into;
+	}
+
+	/** The machines (and zones) a timeline outage has out of service at `at`, for the floor to show. */
 	downAt(at: number, into = new Set<string>()) {
 		into.clear();
-		for (const o of this.schedule.overlapping(at, at + 1e-6, this.downScratch))
-			if (o.event.kind === 'outage') into.add(o.event.target);
+		for (const o of this.schedule.overlapping(at, at + 1e-6, this.downScratch)) {
+			if (o.event.kind !== 'outage') continue;
+			const outage = this.outageOf.get(o);
+			if (outage) for (const id of outage.machines) into.add(id);
+			else this.outOfPower(o.event.target, into);
+			into.add(o.event.target);
+		}
 		return into;
 	}
 	private readonly downScratch: Occurrence[] = [];

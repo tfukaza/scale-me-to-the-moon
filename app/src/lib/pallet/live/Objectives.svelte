@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Window from '$lib/ui/kit/Window.svelte';
-	import { meterInfo, type MeterId } from '$lib/game/live/meters';
-	import type { Goal } from '$lib/game/live/streak';
+	import { meterInfo } from '$lib/game/live/meters';
+	import { formatMeter, goalTarget } from './meter-format';
 	import type { LiveSnapshot } from '$lib/game/live/world';
 	import type { LiveLevel } from '$lib/campaign/live/level';
 
@@ -15,18 +15,7 @@
 
 	let showBrief = $state(true);
 
-	function format(id: MeterId, value: number | null) {
-		if (value === null) return '—';
-		const unit = meterInfo[id].unit;
-		if (unit === '$' || unit === '$/s') return (value < 0 ? '−$' : '$') + Math.abs(value).toFixed(unit === '$' ? 0 : 2) + (unit === '$/s' ? '/s' : '');
-		if (unit === '%') return value.toFixed(value >= 99.95 ? 0 : 1) + '%';
-		if (unit === 'ms') return Math.round(value) + ' ms';
-		return String(Math.round(value));
-	}
-	function target(goal: Goal) {
-		const bound = goal.atLeast ?? goal.atMost ?? 0;
-		return (goal.once ? 'reach ' : goal.atLeast !== undefined ? '≥ ' : '≤ ') + format(goal.meter, bound);
-	}
+	const format = formatMeter, target = goalTarget;
 	const seconds = (ms: number) => (ms / 1000).toFixed(1) + ' s';
 	const held = $derived(Math.min(1, snapshot.held / snapshot.holdMs));
 	const money = $derived(level.economy ? snapshot.meters : undefined);

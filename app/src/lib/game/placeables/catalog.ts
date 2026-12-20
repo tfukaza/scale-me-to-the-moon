@@ -64,7 +64,7 @@ export const buildings = {
 	envoy: building({ name: 'Envoy', category: 'Network', roles: ['app'], footprint: standard, art: 'envoy', badge: 'envoy',
 		inputs: ['http'], outputs: ['http'] }),
 	cloudflare: building({ name: 'Cloudflare', category: 'Network', roles: ['cache'], footprint: standard, art: 'cloudflare',
-		badge: 'cloudflare', inputs: ['http'], outputs: ['http'], shop: { kind: 'cache', price: 5, tier: 'New Grad' } }),
+		badge: 'cloudflare', inputs: ['http'], outputs: ['http'], shop: { kind: 'edge', price: 5, tier: 'New Grad' } }),
 	cache: building({ name: 'Cache', category: 'Storage', roles: ['cache'], footprint: standard, art: 'cache' }),
 
 	// Caches, queues and pools
@@ -73,15 +73,15 @@ export const buildings = {
 	pgbouncer: building({ name: 'PgBouncer', category: 'Storage', roles: ['app'], footprint: standard, art: 'pgbouncer',
 		badge: 'pgbouncer', inputs: ['query'], outputs: ['query'], shop: { kind: 'pooler', price: 3, tier: 'New Grad' } }),
 	rabbitmq: building({ name: 'RabbitMQ', category: 'Compute', roles: ['queue'], footprint: standard, art: 'rabbitmq',
-		badge: 'rabbitmq', inputs: ['job', 'event'], outputs: ['job'], shop: { kind: 'balance', price: 0, tier: 'New Grad' } }),
+		badge: 'rabbitmq', inputs: ['job', 'event'], outputs: ['job'], shop: { kind: 'broker', price: 0, tier: 'New Grad' } }),
 	kafka: building({ name: 'Apache Kafka', category: 'Data', roles: ['queue'], footprint: standard, art: 'kafka', badge: 'kafka',
-		inputs: ['event', 'record'], outputs: ['event', 'job'], shop: { kind: 'balance', price: 7, tier: 'New Grad' } }),
+		inputs: ['event', 'record'], outputs: ['event', 'job'], shop: { kind: 'stream', price: 7, tier: 'New Grad' } }),
 
 	// Workers
 	celery: building({ name: 'Celery', category: 'Compute', roles: ['worker'], footprint: standard, art: 'celery', badge: 'celery',
 		inputs: ['job', 'event'], outputs: ['record', 'query', 'result'], shop: { kind: 'app', price: 5, tier: 'New Grad' } }),
 	ffmpeg: building({ name: 'FFmpeg', category: 'Compute', roles: ['worker'], footprint: small, art: 'ffmpeg', badge: 'ffmpeg',
-		inputs: ['job'], outputs: ['result'], shop: { kind: 'app', price: 8, tier: 'New Grad' } }),
+		inputs: ['job'], outputs: ['result'], shop: { kind: 'encoder', price: 8, tier: 'New Grad' } }),
 	blender: building({ name: 'Blender', category: 'Compute', roles: ['worker'], footprint: small, art: 'printer', badge: 'blender',
 		inputs: ['job'], outputs: ['result'], shop: { kind: 'app', price: 6, tier: 'Junior' } }),
 
@@ -98,7 +98,7 @@ export const buildings = {
 	sqlite: building({ name: 'SQLite', category: 'Storage', roles: ['store'], footprint: { tiles: 1 }, art: 'sqlite', badge: 'sqlite',
 		inputs: ['query'], outputs: [], shop: { kind: 'primary', price: 0, tier: 'New Grad' } }),
 	s3: building({ name: 'Amazon S3', category: 'Storage', roles: ['store'], footprint: standard, art: 'bucket', badge: 's3',
-		inputs: ['result', 'record'], outputs: [], shop: { kind: 'primary', price: 3, tier: 'New Grad' } }),
+		inputs: ['result', 'record'], outputs: [], shop: { kind: 'object', price: 3, tier: 'New Grad' } }),
 	elasticsearch: building({ name: 'Elasticsearch', category: 'Data', roles: ['store'], footprint: standard, art: 'search',
 		badge: 'elasticsearch', inputs: ['event', 'record', 'query'], outputs: [], shop: { kind: 'primary', price: 6, tier: 'New Grad' } }),
 	mongodb: building({ name: 'MongoDB', category: 'Storage', roles: ['store'], footprint: standard, art: 'mongodb', badge: 'mongodb',
@@ -110,7 +110,7 @@ export const buildings = {
 	neo4j: building({ name: 'Neo4j', category: 'Storage', roles: ['store'], footprint: standard, art: 'neo4j', badge: 'neo4j',
 		inputs: ['query', 'record'], outputs: [], shop: { kind: 'primary', price: 10, tier: 'Junior' } }),
 	clickhouse: building({ name: 'ClickHouse', category: 'Data', roles: ['store'], footprint: standard, art: 'clickhouse',
-		badge: 'clickhouse', inputs: ['record', 'event', 'query'], outputs: [], shop: { kind: 'report', price: 8, tier: 'Senior' } }),
+		badge: 'clickhouse', inputs: ['record', 'event', 'query'], outputs: [], shop: { kind: 'olap', price: 8, tier: 'Senior' } }),
 
 	// Instruments
 	terminal: building({ name: 'Terminal', category: 'Data', roles: ['store'], footprint: small, art: 'terminal', instrument: true }),

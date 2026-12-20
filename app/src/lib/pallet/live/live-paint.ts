@@ -2,6 +2,7 @@
 // cables carry requests, and its traffic record for every packet at the playhead. It never advances or changes the
 // service: the same state paints the same picture at any speed.
 import type { Floor } from '../../game/placeables/floor';
+import type { Zone } from '$lib/game/live/timeline';
 import type { Building } from '../../game/placeables/entities';
 import type { PlaneRecord } from '../../game/placeables/defs';
 import { buildingDef } from '../../game/placeables/catalog';
@@ -33,6 +34,8 @@ export interface LiveView {
 	readonly ghost?: { readonly type: string; readonly at: PlaneRecord; readonly ok: boolean };
 	/** A cable being pulled out of a building: to a view point while it dangles, or onto the building it snapped to. */
 	readonly lead?: { readonly from: string; readonly at: Point; readonly to?: string };
+	/** Sites on the deck, drawn under everything; a zone whose id is in `down` is dark. */
+	readonly zones?: readonly Zone[];
 }
 
 const ink = '#1b2332', reply = '#2f6fdf', lost = '#d64545', ok = '#2e9e5b', warn = '#e08a1e';
@@ -98,6 +101,25 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 	const { floor, board, traffic, now, down } = view;
 	const buildings = [...floor.buildings()].sort((a, b) => a.at.u + a.at.v - (b.at.u + b.at.v));
 	const carried = new Set(board.links.map(([, , id]) => id));
+
+	for (const zone of view.zones ?? []) {
+		const dark = down.has(zone.id);
+		const corners = [[zone.from.u, zone.from.v], [zone.to.u, zone.from.v], [zone.to.u, zone.to.v], [zone.from.u, zone.to.v]]
+			.map(([u, v], i) => liveCamera.project({ u: u + (i === 1 || i === 2 ? 0.5 : -0.5), v: v + (i >= 2 ? 0.5 : -0.5), z: 0 }));
+		c.beginPath();
+		corners.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
+		c.closePath();
+		c.fillStyle = dark ? 'rgba(201, 52, 52, 0.12)' : 'rgba(27, 35, 50, 0.04)';
+		c.fill();
+		c.setLineDash([6, 4]);
+		c.strokeStyle = dark ? lost : 'rgba(27, 35, 50, 0.45)';
+		c.lineWidth = 1;
+		c.stroke();
+		c.setLineDash([]);
+		c.font = "bold 12px 'Space Mono', monospace";
+		c.fillStyle = dark ? lost : ink;
+		c.fillText(zone.label + (dark ? ' · no power' : ''), Math.round(corners[0].x) + 6, Math.round(corners[0].y) + 4);
+	}
 
 	// Which machines are working or have packets waiting at the playhead.
 	const working = new Set<string>(), waiting = new Map<string, number>();

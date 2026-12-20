@@ -13,6 +13,7 @@ export const meterInfo = {
 	failed: { label: 'Failed', unit: '' },
 	stale: { label: 'Stale replies', unit: '' },
 	costRate: { label: 'Lease', unit: '$/hr' },
+	backlog: { label: 'Jobs waiting', unit: '' },
 } as const;
 export type MeterId = keyof typeof meterInfo;
 export const meterIds = Object.keys(meterInfo) as MeterId[];
@@ -120,8 +121,8 @@ export class Meters {
 		outcome[1]++;
 	}
 
-	/** Closes the sample under way. `leasePerHour` is what the floor costs now. */
-	close(leasePerHour: number) {
+	/** Closes the sample under way. `leasePerHour` is what the floor costs now; `backlog` the jobs waiting in its queues. */
+	close(leasePerHour: number, backlog = 0) {
 		const b = this.buckets[this.next];
 		if (this.economy) b.rent = leasePerHour * this.economy.rentScale * this.sampleMs / 1000;
 		this.balance += b.revenue - b.rent;
@@ -133,6 +134,7 @@ export class Meters {
 			this.groupOutcomes[i][0] = this.groupOutcomes[i][1] = 0;
 		}
 		this.read(leasePerHour);
+		this.values.backlog = backlog;
 		this.next = (this.next + 1) % this.windowSamples;
 		clear(this.buckets[this.next]);
 	}

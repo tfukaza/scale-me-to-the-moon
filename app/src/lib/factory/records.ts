@@ -111,7 +111,8 @@ export class Records {
 			trace.expectedDataset = source;
 			trace.expected = (source && trace.acknowledgedVersions?.[source]) || 1;
 			delete trace.acknowledgedVersions;
-			trace.stale = trace.ok && (trace.dataset !== source || trace.version < trace.expected);
+			// Only a read of a database row has a version to fall behind; a file from object storage has none.
+			trace.stale = !!source && trace.ok && (trace.dataset !== source || trace.version < trace.expected);
 		}
 	}
 	/** A client was told that `version` of `key` is saved in `dataset`. An older version than one already acknowledged changes nothing. */

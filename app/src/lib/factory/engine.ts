@@ -716,6 +716,12 @@ export class Factory {
 	private links!: RequestLinks;
 	private web!: Stations;
 	/** Job queues and worker slots, for floors that queue background work such as transcodes. */
+	/** Jobs waiting in every job queue on the board, not yet picked up by a worker. */
+	queuedJobs() {
+		let n = 0;
+		for (const node of this.board.nodes) if (node.kind === 'broker') n += this.jobs.depth(node.id);
+		return n;
+	}
 	private readonly jobs = new MediaJobs(() => this.engine.allocateId(), (job, slot, at) => this.workloadPickup?.(job, slot, at));
 	/** View counters: event-log batches and database row locks, for floors that count views. */
 	private readonly views = new ViewCounts(() => this.engine.allocateId());

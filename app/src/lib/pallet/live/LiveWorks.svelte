@@ -19,6 +19,7 @@
 	import type { PlaneRecord } from '$lib/game/placeables/defs';
 	import { machines } from '$lib/factory/topology';
 	import { liveCourse } from '$lib/campaign/live/course';
+	import { goalText } from './meter-format';
 	import { maxTier, setupOf } from '$lib/campaign/live/level';
 	import { buildingAt, cableAt, liveCamera, paintLive, spriteOf, SpriteSheets } from './live-paint';
 	import { loadCampaign, storeCampaign, type CampaignSave } from './live-save';
@@ -172,7 +173,7 @@
 		const now = loop.clock.playhead;
 		paintLive(c, {
 			floor: live.floor, board: live.world.board, traffic: live.world.traffic, now,
-			down: live.world.downAt(now, down), realMs, selected, hover, pending, ghost, lead,
+			down: live.world.downAt(now, down), realMs, selected, hover, pending, ghost, lead, zones: current.level.zones,
 		}, sheets);
 	}
 
@@ -468,7 +469,7 @@
 	<GameWindow open={introOpen} title={current.level.title} icon="BookOpen" dismiss={() => (introOpen = false)}>
 		<p class="chapter">{current.chapter.title} · {current.chapter.rank}</p>
 		<p>{current.level.brief}</p>
-		<p class="promise">Keep {current.level.goals.map(g => g.meter === 'uptime' ? 'uptime ' + (g.atLeast ?? 0) + '%' : g.meter === 'p95' ? 'p95 under ' + g.atMost + ' ms' : g.meter === 'profitRate' ? 'profit at or above $0/s' : g.meter).join(', ')} for {(current.level.holdMs / 1000).toFixed(1)} s in a row. The service is already running: pause with Space while you build.</p>
+		<p class="promise">Keep {current.level.goals.map(goalText).join(', ')} for {(current.level.holdMs / 1000).toFixed(1)} s in a row. The service is already running: pause with Space while you build.</p>
 		{#snippet footer()}<button type="button" class="default" onclick={() => (introOpen = false)}>Start</button>{/snippet}
 	</GameWindow>
 
