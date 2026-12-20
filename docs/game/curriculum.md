@@ -2,7 +2,9 @@
 
 See the [system design coverage audit](system-design-coverage.md) for gaps and proposed additions.
 
-Use the [rocket Campaign map](campaign-architecture.md) and [course registry](../../app/src/lib/pallet/works/course.ts) for the playable progression. Each scenario owns one installation across four to six goals. Check the previous build against every new requirement. Keep the customer’s order visible from the initial request to the final consequence.
+**The playable progression is the live campaign** ([course](../../app/src/lib/campaign/live/course.ts), [chapters](simulation-engine.md#scenario-inventory)): The Order Desk (New Grad: serve, survive a restart, ride a rush, pay the bills), The Parts Store (Junior: survivor capacity, caching a hot product, replicas for a wide catalog, scaling on a budget), The Video School (Senior: the video-site interview from first design to a zone drill) and The Launch Season (Staff: autoscaling, warm headroom, scale out and up). Every level runs live and is won by holding its promises for an unbroken stretch. The rest of this page describes the earlier roof-program campaign; treat it as source material for future live levels.
+
+The earlier progression used the [rocket Campaign map](campaign-architecture.md) and [course registry](../../app/src/lib/pallet/works/course.ts). Each scenario owns one installation across four to six goals. Check the previous build against every new requirement. Keep the customer’s order visible from the initial request to the final consequence.
 
 The first Campaign opens [Rae’s Node.js roof](node-platforms.md#programming-the-roof). Follow a save and two pickups before introducing the second counter. Keep the installed program for the shared-storage, disk-capacity and connection-limit follow-ups. The Tutorial still teaches guided construction independently.
 

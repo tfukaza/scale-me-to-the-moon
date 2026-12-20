@@ -205,13 +205,22 @@ When checking a bay, compare one continuous run with stepped playback and a relo
 
 ## Scenario inventory
 
-| Playable family | Workload and equipment | Headless and recovery entry points |
+The campaign is four live chapters, each a list of `LiveLevel` data in [`campaign/live/`](../../app/src/lib/campaign/live/), played in the order of [`course.ts`](../../app/src/lib/campaign/live/course.ts):
+
+| Chapter | Rank | Levels | Shared mechanics it leans on |
+| --- | --- | --- | --- |
+| The Order Desk ([`new-grad.ts`](../../app/src/lib/campaign/live/new-grad.ts)) | New Grad | Doors open, Rolling restart, Launch rush, Paying the bills | Platforms, PostgreSQL tiers, NGINX, outages, bursts, economy |
+| The Parts Store ([`junior.ts`](../../app/src/lib/campaign/live/junior.ts)) | Junior | Survivor capacity, The viral product, The wide catalog, Scale on a budget | Spare capacity, Redis cache-aside, hot keys, replicas behind PgBouncer, replica copy timing |
+| The Video School ([`senior.ts`](../../app/src/lib/campaign/live/senior.ts)) | Senior | First design, Uploads back up, A video goes viral, Counting views, Zone drill | Object storage, RabbitMQ and FFmpeg (backlog meter), Cloudflare, Kafka and ClickHouse against row locks, zones |
+| The Launch Season ([`staff.ts`](../../app/src/lib/campaign/live/staff.ts)) | Staff | Day and night, The announcement, Scale out and up | Autoscaling, warm-up, on-demand premium, random restarts |
+
+Every level's starting floor fails and at least one honest design holds on several seeds; the tuning notes and passing designs live in each chapter's history. The families below are models kept in the codebase. None of them is reachable from the live campaign; they remain as reference for mechanics a future level may bring onto the live floor.
+
+| Model family | Workload and equipment | Headless and recovery entry points |
 | --- | --- | --- |
-| Workshop chapters | Chapter data (`chapters.ts`) defines each rank's chapters, their order and workload IDs. The installed profile registry covers all four ranks and binds equipment, graded demand, practice variants and targets. | `installedMission`, `starterInstallation` |
 | Work coordination | `game/resources/workflow.ts` holds dependent jobs until success, chooses a delivery group independently of task identity and joins two confirmations by order. JobNetwork schedules arrivals and commits on the engine clock. A dispatcher restart drops volatile rows before processing arrivals at that instant. Database changes take 50 simulated ms and commit independently on the connected store. The exercise assumes a single dispatcher and no failure between commit and publishing. Persistence lasts one replay. | `Continuations`, `deliveryGroup`, `ConfirmationJoin` |
 | Queued deliveries | `game/resources/broker.ts` holds each queue and `game/resources/workers.ts` the worker slots that draw from it; `game/work-queue.ts` selects among eligible jobs using FIFO, strict priority or weighted dispatch. `campaign/job-network.ts` supplies the connected consumers, delivery attempts and destination effects. | `BrokerQueue`, `WorkerSlots`, `JobNetwork` |
 | Single-processor service | The blog trial (`campaign/blog-schema.ts`) runs on an `Engine` with 50 ms intervals. Every read and write waits in one `BrokerQueue` for a database that is one `WorkerSlots` slot: operations are taken in arrival order, and each reads its cost as the database starts on it. Work that ends on an interval mark belongs to the interval that ends there; a request arriving on the mark belongs to the next. Blog data supplies arrivals, service costs, record updates and freshness grading. | `blogSimulation` |
-| Campaign scenarios and workshop exercises | `campaign/catalog.ts` holds each recipe's policies, targets and timed actions. `campaign/installed-profiles.ts` binds every recipe to the installed floor and the model registry. | `installedMission`, `measure` |
 | Publishing contracts, fiber and tutorial | Factory, public ingress, records, web requests and dedicated processors | Factory measurement, fault forecasts and checkpoints |
 | Video site capstone (Senior) | The Factory with request classes (`FactoryWorkload.classes`): watch pages, segments, uploads and views are individual requests on one floor. Stations for object storage, a CDN, a job queue and transcode workers (`MediaJobs` on `BrokerQueue` and `WorkerSlots`), an event log and an analytics store (`ViewCounts`, with row locks from `LockReservations`). A zone drill is `FactoryWorkload.outages`: each `SiteOutage` takes a site's machines down and, once routing notices, every station sees routes without them | `videoPlan`, `ClassStats` |
 | Shared render farm (Junior) | The Factory with two request classes of `op: 'render'`: final renders (a receipt at queueing, `dueBy` the dailies) and previews (`waits`: the reply leaves when a render node finishes). Node.js sends each job to the first cabled queue whose `lane` takes it; a render node (Blender, one slot per level) draws from the queues cabled to it, its `first` lane before the rest, so a quick lane, lending and the dangerous lending direction are all cabling and settings. A job holds its slot for `workMs` and cannot be interrupted. Rushes are extra arrival windows on a class (`RequestClass.rushes`). | `renderPlan`, `classRun`, `ClassStats` |
@@ -235,7 +244,7 @@ Use `advanceBefore(t)` at an editable boundary. It leaves deliveries at exactly 
 
 State-based worlds checkpoint their clock, next ID, random state, event queue and component data. The open-world save adapters preserve installation IDs, pending requests, storage and resource reservations in their existing JSON formats. A Sandbox save holds the engine's checkpoint beside the floor's state; saves from before its machines kept processors of their own are not carried over. A cable replacement gets a new identity even if it connects the same endpoints.
 
-Finite campaign saves contain the mission ID, measurement version, selected design, seed and elapsed time. Loading replays the bounded workload to that boundary, reconstructing in-flight queries, replies and the measurement journal. Older checkpoints without a seed use the original default. An unfinished measurement opens paused at its saved simulation time. Changed model versions use fresh measurements. The installed-profile suite checks recovery for every ranked chapter goal and each offered variant.
+Campaign saves ([`live-save.ts`](../../app/src/lib/pallet/live/live-save.ts)) keep the completed level keys and each level's running attempt: its seed and the live floor's checkpoint (the floor, the journal of commands and the world's checkpoint, scaler state included). Reopening a level restores the service exactly where it was, paused or running.
 
 ## Verification
 
@@ -253,11 +262,7 @@ The simulator records closing capacity and peak scheduling delays every day. Ope
 
 Measure always starts with a fresh inventory. Manual overrides are confined to practice. Each goal saves the draft and at most five measured policies in the chapter playthrough. Loading those policies reconstructs their reports without persisting daily series. Calendar chapters use the same menu and progression keys as installation workshops, with their own editor.
 
-### Live workshop goals
-
-A goal with `mode: 'live'` uses Ready on the same pace loop as Measure. Keep the loop busy throughout the timed attempt so the clock never skips a gap between customer arrivals. A Tutorial stops on a new phase. A Campaign keeps going. Pause freezes simulated time and allows commands.
-
-`LiveAttempt` isolates a copy of the starting installation. A versioned journal stores that checkpoint, seed, simulated time and accepted commands. Reload replays the journal on the shared model and returns paused. Abandon and failure discard the working copy. A successful run records the measured installation and score.
+### Ownership and migration
 
 `Ownership` maps an 800-code catalog before and after expansion. Every strategy starts with a matching old map, so comparisons omit the cost of changing strategies. `Migration` schedules snapshot transfers through each server’s queue, coalesces concurrent edits by key, then mirrors new edits after catch-up. Verify compares destination versions. Cutover switches routing even if verification was skipped. Old copies remain available in the model but receive no new reads after the switch. The exercise abstracts away retries, fencing and retiring old copies.
 

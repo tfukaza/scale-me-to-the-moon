@@ -165,10 +165,10 @@ Use declarative profiles and keep story, rank, progress and goal identity out of
 
 A campaign level is a `LiveLevel` in `src/lib/campaign/live/` and nothing else:
 
-1. Give it a starting `FloorRecord` (buildings with catalog types and deck positions, cables between them), the `palette` of types the player may add, its request classes, a `timeline` of loop and random events, and optional `economy` and `meters` settings.
+1. Give it a starting `FloorRecord` (buildings with catalog types and deck positions, cables between them), the `palette` of types the player may add, its request classes, a `timeline` of loop and random events (`burst`, `outage` of a building or a zone, `hotKey`), and optional settings: `economy`, `meters` (window), `copies` (replica warm-up), `zones` (sites an outage takes down whole), `scaleWarmMs` and `autoscale` (whether the inspector offers the autoscaler).
 2. Promise shared meters only (`goals`, each `atLeast` or `atMost`, `once` for a milestone) and set `holdMs`, the unbroken stretch that wins it.
 3. Add it to a chapter and the chapter to `course.ts`.
-4. Play it: the starting floor should fail, and at least one honest design should hold on several seeds. If the level needs behavior the engine lacks, add it once to the shared engine (a station, a resource, an event kind or a meter) and never to the level.
+4. Play it: the starting floor should fail, and at least one honest design should hold on several seeds. Tune with a scratch Vitest that opens `LiveFloor.open(setupOf(level, seed))`, runs reference `FloorCommand`s and checks `world.won`; then play it in the browser. If the level needs behavior the engine lacks, add it once to the shared engine (a station, a resource, an event kind or a meter) and never to the level.
 
 ## Design system
 
