@@ -94,6 +94,8 @@ Every campaign level runs as a live service: it starts when the level opens, pla
 
 **Replicas on the live floor.** A floor's board sends every read to a replica that holds the row and keeps the writer for edits and for rows no replica holds yet, so replicas add read capacity one for one; behind a connection pooler (PgBouncer) one cable reaches the writer and every replica. A level's `copies` sets how long a new replica copies before it answers (`CopyTiming` on the board, two seconds when unset).
 
+**Autoscaling.** A building's `autoscale` setting, above its tier, lets the live world move the machine's tier with demand. Each sample it smooths the share of the machine's cores at work; past 0.8 it asks for a tier that comes online `scaleWarmMs` later (level data, 300 ms when unset), and it gives a tier back once the rest would stay under 0.7 busy, at most one change per 300 ms. Tiers above the building's own are rented on demand at 1.5 times the price, so the lease (and the rent meter) follows the scaler. The scaler reads only the service, and its state is saved with the attempt, so a replay scales the same way. A level's `autoscale` flag decides whether the inspector offers the control.
+
 **Levels are data.** A [`LiveLevel`](../../app/src/lib/campaign/live/level.ts) names a starting floor, the building types the player may add, request classes, a timeline, optional economy and meter settings, the goals and `holdMs`. `setupOf` hands the engine everything but the story, so labels never reach execution. Chapters are listed in [`course.ts`](../../app/src/lib/campaign/live/course.ts). Saves ([`live-save.ts`](../../app/src/lib/pallet/live/live-save.ts)) keep completed levels and each level's running attempt.
 
 ## Execution

@@ -4,8 +4,9 @@ import { levelKey } from './level';
 import { newGrad } from './new-grad';
 import { junior } from './junior';
 import { senior } from './senior';
+import { staff } from './staff';
 
-export const liveChapters: readonly LiveChapter[] = [newGrad, junior, senior];
+export const liveChapters: readonly LiveChapter[] = [newGrad, junior, senior, staff];
 
 /** Every level with its chapter and progress key, in play order. */
 export const liveCourse: readonly { chapter: LiveChapter; level: LiveLevel; key: string }[] =

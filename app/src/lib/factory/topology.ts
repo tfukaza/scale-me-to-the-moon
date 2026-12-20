@@ -53,6 +53,8 @@ export interface Machine {
 	x: number;
 	y: number;
 	level: number;
+	/** Lets the live service move `level` between `min` and `max` with demand; a tier it adds is ready `warmMs` after it is asked for. */
+	autoscale?: { readonly min: number; readonly max: number; readonly warmMs: number };
 	art?: ServiceArt;
 	modules?: readonly AppModuleSnapshot[];
 	instancePhase?: InstancePhase;

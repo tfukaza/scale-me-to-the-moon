@@ -34,7 +34,11 @@ export function roofProgram(platform: Platform): { grid: Grid; width: number } {
 }
 
 /** The machine a building runs as, or undefined when it takes no part in requests. */
-export function machineOf(building: Building): Machine | undefined {
+/** How long a tier the scaler asks for takes to come online, when the level does not say. */
+export const defaultScaleWarmMs = 300;
+
+/** A building's machine. Its `level` setting is its tier; an `autoscale` setting above it is the most the scaler may add up to. */
+export function machineOf(building: Building, scaleWarmMs = defaultScaleWarmMs): Machine | undefined {
 	const kind = engineKindOf(building);
 	if (!kind) return;
 	const machine: Machine = {
@@ -42,6 +46,8 @@ export function machineOf(building: Building): Machine | undefined {
 		x: building.at.u * tileSize, y: building.at.v * tileSize,
 		level: building.setting('level', 1),
 	};
+	const max = building.setting('autoscale', 0);
+	if (max > machine.level) machine.autoscale = { min: machine.level, max, warmMs: scaleWarmMs };
 	const cacheMode = building.def.shop?.cacheMode;
 	if (cacheMode) machine.cacheMode = cacheMode;
 	if (building instanceof Platform && building.roof.length) machine.program = { ...roofProgram(building), traces: [] };
@@ -55,11 +61,11 @@ export function requestDirection(a: Pick<Machine, 'id' | 'kind'>, b: Pick<Machin
 }
 
 /** The board a floor runs as. Cables between machines that cannot exchange requests carry nothing and are left out. */
-export function boardOf(floor: Floor, profile: Pick<Board, 'copies'> = {}): Board {
+export function boardOf(floor: Floor, profile: Pick<Board, 'copies'> = {}, scaleWarmMs = defaultScaleWarmMs): Board {
 	const nodes: Machine[] = [];
 	const byId = new Map<string, Machine>();
 	for (const building of floor.buildings()) {
-		const machine = machineOf(building);
+		const machine = machineOf(building, scaleWarmMs);
 		if (!machine) continue;
 		nodes.push(machine);
 		byId.set(machine.id, machine);

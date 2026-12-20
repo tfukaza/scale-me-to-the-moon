@@ -1,4 +1,4 @@
-import { queuedTasks } from './machine-service';
+import { busyLanes, queuedTasks } from './machine-service';
 import { DatabaseWindow, type DatabaseActivity } from './database-window';
 import type { WebEvent, Hop, BufferedWrite } from './request-path';
 import type { Capacity, CacheMeter, MachineState, WriteBuffer, WriteReceipt } from '../game/engine/kernel';
@@ -360,6 +360,12 @@ export class Factory {
 			this.states.set(id, s);
 		}
 		return s;
+	}
+	/** The share of the machine's cores at work right now: 0 when idle, 1 when every core is busy. */
+	utilization(id: string) {
+		const p = this.states.get(id), now = this.engine.now;
+		if (!p) return 0;
+		return p.lanes?.length ? busyLanes(p, now) / p.lanes.length : p.free > now ? 1 : 0;
 	}
 	queue(n: Machine) {
 		return queuedTasks(this.states.get(n.id), serviceCapacity(n), this.engine.now);

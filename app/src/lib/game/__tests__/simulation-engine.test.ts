@@ -11,7 +11,7 @@ import { LiveWorld, type JournalEntry, type LiveSetup } from '../live/world';
 import { Schedule } from '../live/timeline';
 import { Streak } from '../live/streak';
 import { LiveFloor, type FloorJournalEntry, type LiveFloorSetup } from '../live/live-floor';
-import { starter } from '../../factory/topology';
+import { hourly, starter } from '../../factory/topology';
 import { Floor, Platform, buildings, type FloorRecord } from '../placeables';
 import { PacketLine, stockRoute } from '../resources/packet-line';
 import { BatchJournal } from '../resources/batch-journal';
@@ -2769,6 +2769,40 @@ describe('live service', () => {
 		sample(80);
 		expect(streak.reachedGoal(1)).toBe(true);
 		expect(streak.wonAt).toBe(70);
+	});
+
+	it('scales a machine with its demand and takes a whole zone down, and both replay exactly', () => {
+		const start: FloorRecord = {
+			buildings: [
+				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+				{ id: 'nodejs', type: 'nodejs', at: { u: 6, v: 0 }, settings: { level: 1, autoscale: 4 } },
+				{ id: 'postgresql', type: 'postgresql', at: { u: 12, v: 0 }, settings: { level: 4 } },
+			],
+			cables: [{ id: 'c1', type: 'cable', from: 'modem', to: 'nodejs' }, { id: 'c2', type: 'cable', from: 'nodejs', to: 'postgresql' }],
+		};
+		const { board: _board, ...rest } = setup();
+		const floorSetup: LiveFloorSetup = {
+			...rest, start, scaleWarmMs: 200, zones: [{ id: 'east', label: 'East', from: { u: 10, v: -3 }, to: { u: 14, v: 3 } }],
+			classes: [{ id: 'page', label: 'Pages', op: 'page', perSecond: 40, sizeMB: 0.1, hot: 0.5, keys: 20, promiseMs: 200 }],
+			timeline: { events: [{ at: 1000, event: { kind: 'burst', factor: 5, forMs: 1500 } }, { at: 4500, event: { kind: 'outage', target: 'east', forMs: 300 } }] },
+		};
+		const live = LiveFloor.open(floorSetup);
+		const tier = () => live.world.board.nodes.find(n => n.id === 'nodejs')!.level;
+		live.advanceTo(900);
+		expect(tier()).toBe(1);
+		live.advanceTo(2400);
+		// Five times the demand: the scaler added tiers, each after its warm-up, and rents them at a premium.
+		expect(tier()).toBeGreaterThan(1);
+		expect(live.world.lease()).toBeGreaterThan(hourly(live.world.board));
+		live.advanceTo(4400);
+		expect(tier()).toBe(1);
+		// The zone's outage switches off the machine standing in it, and only that one.
+		expect([...live.world.downAt(4600)].sort()).toEqual(['east', 'postgresql']);
+		const half = LiveFloor.replay(floorSetup, [], 2000);
+		const resumed = LiveFloor.restore(floorSetup, JSON.parse(JSON.stringify(half.checkpoint())));
+		resumed.advanceTo(5000);
+		live.advanceTo(5000);
+		expect(outcome(resumed.world)).toEqual(outcome(live.world));
 	});
 
 	it('runs a floor of placeables live, with every change checked by the floor', () => {

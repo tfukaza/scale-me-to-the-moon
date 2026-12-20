@@ -14,6 +14,8 @@ export type LiveFloorSetup = Omit<LiveSetup, 'board'> & {
 	readonly start: FloorRecord;
 	/** How a database's replicas trail it on this floor. Profile data for the board. */
 	readonly copies?: CopyTiming;
+	/** How long a tier the scaler asks for takes to come online, in simulated ms. */
+	readonly scaleWarmMs?: number;
 };
 
 /** One change to a running floor, with every id it names spelled out. */
@@ -49,8 +51,8 @@ export class LiveFloor {
 		return new LiveFloor(setup, floor, new LiveWorld(LiveFloor.worldSetup(setup, floor)));
 	}
 	private static worldSetup(setup: LiveFloorSetup, floor: Floor): LiveSetup {
-		const { start: _start, copies, ...rest } = setup;
-		return { ...rest, board: boardOf(floor, copies ? { copies } : {}) };
+		const { start: _start, copies, scaleWarmMs, ...rest } = setup;
+		return { ...rest, board: boardOf(floor, copies ? { copies } : {}, scaleWarmMs) };
 	}
 
 	get now() { return this.world.now; }
@@ -90,7 +92,7 @@ export class LiveFloor {
 				if (floor.get(c.id)) return 'That id is taken';
 				const building = floor.place(c.type, plane(c.at), { id: c.id, role: c.role, size: c.size });
 				if (!building) return 'That spot is taken';
-				const machine = machineOf(building);
+				const machine = machineOf(building, this.setup.scaleWarmMs);
 				const reason = machine && world.edit({ kind: 'install', machine });
 				if (reason) floor.remove(c.id);
 				return reason;
@@ -147,7 +149,7 @@ export class LiveFloor {
 	/** Puts a building's current state (its roof, its level) into the service. */
 	private sync(id: string) {
 		const building = this.floor.get(id);
-		const machine = building && machineOf(building);
+		const machine = building && machineOf(building, this.setup.scaleWarmMs);
 		if (!machine || !this.world.board.nodes.some(n => n.id === id)) return;
 		return this.world.edit({ kind: 'update', machine });
 	}

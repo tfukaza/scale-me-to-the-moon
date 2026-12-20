@@ -256,6 +256,12 @@
 		act([{ kind: 'set', id, key: 'level', value: tier }], [{ kind: 'set', id, key: 'level', value: building.setting('level', 1) }]);
 	}
 
+	function setAutoscale(id: string, upTo: number) {
+		const building = live.floor.get(id);
+		if (!building) return;
+		act([{ kind: 'set', id, key: 'autoscale', value: upTo }], [{ kind: 'set', id, key: 'autoscale', value: building.setting('autoscale', 0) }]);
+	}
+
 	function takeBack() {
 		const inverse = undo.pop();
 		if (!inverse) return say('Nothing to undo');
@@ -367,8 +373,10 @@
 		const building = selected ? live.floor.get(selected) : undefined;
 		if (!building) return;
 		const kind = engineKindOf(building);
-		const tier = building.setting('level', 1);
-		return { building, kind, tier, rent: kind ? machines[kind].price * tier : 0, capacity: kind ? machines[kind].capacity * tier : 0 };
+		void snapshot;
+		const tier = building.setting('level', 1), upTo = building.setting('autoscale', 0);
+		const running = live.world.board.nodes.find(n => n.id === building.id)?.level ?? tier;
+		return { building, kind, tier, upTo, running, rent: kind ? machines[kind].price * tier : 0, capacity: kind ? machines[kind].capacity * tier : 0 };
 	});
 
 	const next = $derived(liveCourse[liveCourse.indexOf(current) + 1]);
@@ -411,6 +419,14 @@
 				<div class="tiers" role="group" aria-label="Tier">
 					<button type="button" disabled={inspected.tier <= 1} onclick={() => setTier(inspected.building.id, inspected.tier - 1)}>− Tier</button>
 					<button type="button" disabled={inspected.tier >= maxTier} onclick={() => setTier(inspected.building.id, inspected.tier + 1)}>+ Tier</button>
+				</div>
+			{/if}
+			{#if current.level.autoscale && inspected.kind === 'app'}
+				{@const scaling = inspected.upTo > inspected.tier}
+				<p class="scale">{scaling ? 'Autoscale up to tier ' + inspected.upTo + ' · running at tier ' + inspected.running : 'Autoscale off'}</p>
+				<div class="tiers" role="group" aria-label="Autoscale">
+					<button type="button" disabled={!scaling} onclick={() => setAutoscale(inspected.building.id, inspected.upTo - 1 > inspected.tier ? inspected.upTo - 1 : 0)}>− Max</button>
+					<button type="button" disabled={Math.max(inspected.upTo, inspected.tier) >= maxTier} onclick={() => setAutoscale(inspected.building.id, Math.max(inspected.upTo, inspected.tier) + 1)}>+ Max</button>
 				</div>
 			{/if}
 			{#if inspected.kind !== 'client'}
@@ -504,6 +520,7 @@
 	.entries li { padding: 2px 0; border-bottom: 1px solid #ddd; }
 	.entries .won { color: #2e9e5b; font-weight: bold; }
 	.entries time { color: #666; }
+	.scale { margin: 6px 0 4px; font: 12px 'Space Mono', monospace; }
 	.chapter { margin: 0 0 6px; font: 12px 'Space Mono', monospace; opacity: 0.7; }
 	.promise { font-weight: bold; }
 	.levels { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }

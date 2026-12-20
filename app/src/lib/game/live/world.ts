@@ -60,7 +60,15 @@ export interface LiveSave {
 	readonly meters: MeterSave;
 	readonly streak: StreakSave;
 	readonly log: LogEntry[];
+	readonly scalers?: Record<string, ScalerState>;
 }
+
+/** What the scaler remembers about one machine: how busy it has been, and when the tier it asked for comes online. */
+interface ScalerState { busy: number; readyAt: number | null; changedAt: number }
+/** How fast the busy reading follows the machine, per sample, and the thresholds the scaler acts on. */
+const scalerSmoothing = 0.05, scaleUpAt = 0.8, scaleDownBelow = 0.7, scalerCooldownMs = 300;
+/** Tiers the scaler adds are rented on demand, at this multiple of a tier's price. */
+export const onDemandPremium = 1.5;
 
 export interface LogEntry { readonly at: number; readonly text: string; readonly kind: 'start' | 'end' | 'won' }
 
@@ -102,6 +110,7 @@ export class LiveWorld {
 	private readonly outageOf = new Map<Occurrence, SiteOutage>();
 	private readonly overlap: Occurrence[] = [];
 	private readonly started: Occurrence[] = [];
+	private scalers: Record<string, ScalerState> = {};
 	private forceKey = '';
 
 	constructor(readonly setup: LiveSetup, board: Board = copyBoard(setup.board)) {
@@ -147,8 +156,40 @@ export class LiveWorld {
 		return until;
 	}
 
+	/** The floor's rent per hour: every tier at its price, and on-demand tiers the scaler added at a premium. */
+	lease() {
+		let extra = 0;
+		for (const n of this.board.nodes)
+			if (n.autoscale && n.level > n.autoscale.min) extra += (onDemandPremium - 1) * machines[n.kind].price * (n.level - n.autoscale.min);
+		return hourly(this.board) + extra;
+	}
+
+	/** Moves each autoscaled machine a tier toward its demand. Runs at sample boundaries, from the service alone. */
+	private scale(at: number) {
+		let changed = false;
+		for (let i = 0; i < this.board.nodes.length; i++) {
+			const n = this.board.nodes[i], auto = n.autoscale;
+			if (!auto) { delete this.scalers[n.id]; continue; }
+			const s = this.scalers[n.id] ??= { busy: 0, readyAt: null, changedAt: at };
+			s.busy += (this.factory.utilization(n.id) - s.busy) * scalerSmoothing;
+			let level = n.level;
+			if (s.readyAt !== null) {
+				if (at >= s.readyAt) { level = Math.min(auto.max, n.level + 1); s.readyAt = null; }
+			} else if (at - s.changedAt >= scalerCooldownMs) {
+				if (s.busy > scaleUpAt && n.level < auto.max) s.readyAt = at + auto.warmMs;
+				else if (n.level > auto.min && s.busy * n.level / (n.level - 1) < scaleDownBelow) level = n.level - 1;
+			}
+			if (level === n.level) continue;
+			this.board.nodes[i] = { ...n, level };
+			s.changedAt = at;
+			changed = true;
+		}
+		if (changed) this.factory.rewire();
+	}
+
 	private closeSample(at: number) {
-		this.meters.close(hourly(this.board), this.factory.queuedJobs());
+		this.scale(at);
+		this.meters.close(this.lease(), this.factory.queuedJobs());
 		const wasWon = this.won;
 		this.streak.sample(at, this.sampleMs, id => this.meters.value(id));
 		if (!wasWon && this.won) this.note({ at, text: 'Every promise held for the whole stretch.', kind: 'won' });
@@ -247,6 +288,8 @@ export class LiveWorld {
 			if (i < 0 || b.nodes[i].kind !== edit.machine.kind) return 'No such machine';
 			// Cabling decides where a machine writes and replicates from; an update keeps that.
 			const old = b.nodes[i], next = structuredClone(edit.machine);
+			// A scaled machine keeps the tier the scaler gave it, within its new bounds.
+			if (old.autoscale && next.autoscale) next.level = Math.min(next.autoscale.max, Math.max(next.autoscale.min, old.level));
 			for (const key of ['sourceId', 'writerId', 'replicationCable'] as const)
 				if (old[key] !== undefined && next[key] === undefined) Object.assign(next, { [key]: old[key] });
 			b.nodes[i] = next;
@@ -286,7 +329,7 @@ export class LiveWorld {
 	checkpoint(): LiveSave {
 		return structuredClone({
 			now: this.now_, nextSample: this.nextSample, board: this.board, journal: this.journal,
-			factory: this.factory.checkpoint(), meters: this.meters.save(), streak: this.streak.save(), log: this.log,
+			factory: this.factory.checkpoint(), meters: this.meters.save(), streak: this.streak.save(), log: this.log, scalers: this.scalers,
 		});
 	}
 
@@ -301,6 +344,7 @@ export class LiveWorld {
 		world.streak.restore(save.streak);
 		for (const entry of save.journal) world.journal.push(entry);
 		for (const entry of save.log) world.log.push(entry);
+		world.scalers = structuredClone(save.scalers ?? {});
 		return world;
 	}
 
