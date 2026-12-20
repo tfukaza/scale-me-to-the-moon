@@ -28,13 +28,6 @@ Thumbs.db
 screenshots/
 *.png
 *.jpeg
-!docs/game/art/pipe-library.png
-!docs/game/art/client-preview.png
-!docs/game/art/customers.png
-!docs/game/art/endpoint-join.png
-!docs/game/art/disassemble.png
-!docs/game/art/client-newsletter.png
-!app/src/routes/preview/blueprint-library/pipes.png
 
 # Claude
 .claude/

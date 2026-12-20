@@ -1,16 +1,16 @@
 # Curriculum and progression
 
-See the [system design coverage audit](system-design-coverage.md) for gaps and proposed additions.
+See the system design coverage audit for gaps and proposed additions.
 
 **The playable progression is the live campaign** ([course](../../app/src/lib/campaign/live/course.ts), [chapters](simulation-engine.md#scenario-inventory)): The Order Desk (New Grad: serve, survive a restart, ride a rush, pay the bills), The Parts Store (Junior: survivor capacity, caching a hot product, replicas for a wide catalog, scaling on a budget), The Video School (Senior: the video-site interview from first design to a zone drill) and The Launch Season (Staff: autoscaling, warm headroom, scale out and up). Every level runs live and is won by holding its promises for an unbroken stretch. The rest of this page describes the earlier roof-program campaign; treat it as source material for future live levels.
 
-The earlier progression used the [rocket Campaign map](campaign-architecture.md) and [course registry](../../app/src/lib/pallet/works/course.ts). Each scenario owns one installation across four to six goals. Check the previous build against every new requirement. Keep the customer’s order visible from the initial request to the final consequence.
+The earlier progression used the rocket Campaign map and course registry. Each scenario owns one installation across four to six goals. Check the previous build against every new requirement. Keep the customer’s order visible from the initial request to the final consequence.
 
-The first Campaign opens [Rae’s Node.js roof](node-platforms.md#programming-the-roof). Follow a save and two pickups before introducing the second counter. Keep the installed program for the shared-storage, disk-capacity and connection-limit follow-ups. The Tutorial still teaches guided construction independently.
+The first Campaign opens Rae’s Node.js roof. Follow a save and two pickups before introducing the second counter. Keep the installed program for the shared-storage, disk-capacity and connection-limit follow-ups. The Tutorial still teaches guided construction independently.
 
-In [The blueprint depot](node-platforms.md#one-package-per-row), use one table for five shifts. A short list can be wrong, a correct list can arrive late, and an index can hold up the next save. Let players see which happened by following a returned row.
+In The blueprint depot, use one table for five shifts. A short list can be wrong, a correct list can arrive late, and an index can hold up the next save. Let players see which happened by following a returned row.
 
-The first 36 goals teach the belt program. In the later installations put the decision at the equipment that owns it. Slide a hash boundary between disks. Fit Pod stamps against host slots. Patch a route to a queue, watch the worker take the ticket, and compare a signed reply across both legs of a WAN cable. A camera change should keep the same instant on the clock. The [conversion record](roof-conversion.md) links the playtests.
+The first 36 goals teach the belt program. In the later installations put the decision at the equipment that owns it. Slide a hash boundary between disks. Fit Pod stamps against host slots. Patch a route to a queue, watch the worker take the ticket, and compare a signed reply across both legs of a WAN cable. A camera change should keep the same instant on the clock. The conversion record links the playtests.
 
 The earlier desk inventory below uses [chapters.ts](../../app/src/lib/campaign/chapters.ts) plus Your first web server. Treat its boards as source material. A hidden scenario cannot be a prerequisite.
 
@@ -32,11 +32,11 @@ Guide wiring on the floor. Use a `connect` or `disconnect` cue with the actual s
 
 Each goal should make sense on its own. Introduce the customer and what changed, explain the problem before naming a new tool, then state the target and first experiment. On success, connect the measured outcome to the decision that produced it. In Order fulfillment the shop reserves Lina’s bag, the clerk needs her new address, and the shop then asks the dispatcher to check payment too.
 
-Closing a completed scenario’s result opens **What you learned**. Add a short [recap](../../app/src/lib/campaign/recaps.ts) for each scenario. Cover the whole scenario in terms that hold for different passing designs and goal orders. Keep numbers from the player’s attempt in the goal debrief. Name the work saved and the cost someone else paid. Give a concrete situation where that trade could reverse, such as logging every click but rarely reading the log. Practice and failed runs return to the experiment.
+Closing a completed scenario’s result opens **What you learned**. Add a short recap for each scenario. Cover the whole scenario in terms that hold for different passing designs and goal orders. Keep numbers from the player’s attempt in the goal debrief. Name the work saved and the cost someone else paid. Give a concrete situation where that trade could reverse, such as logging every click but rarely reading the log. Practice and failed runs return to the experiment.
 
 ## New Grad
 
-The [New Grad kit study](new-grad-kits.md) tests the same 19 chapters on a separate practice floor. See the [36 comparisons](new-grad-kit-results.md) for where each decision holds under new demand. Campaign progression stays independent.
+The New Grad kit study tests the same 19 chapters on a separate practice floor. See the 36 comparisons for where each decision holds under new demand. Campaign progression stays independent.
 
 Fourteen Tutorials introduce the foundations. Five Campaigns ask players to combine them. Each row lists the new decision and the knowledge it builds on.
 
@@ -45,7 +45,7 @@ Fourteen Tutorials introduce the foundations. Five Campaigns ask players to comb
 | Your first web server | Wire a request path and verify latency and read-your-writes | Modem and floor controls |
 | Catalog launch | Compare database capacity with limiting concurrent work through PgBouncer | Working web app and database |
 | Guestbook | Trade shared access for a single-host embedded store | Working remote database and readback |
-| [Moonrise Publishing · Part 1 — The publishing platform](sql-vs-nosql.md) | Balance index upkeep, joins and copying a byline | PostgreSQL holds the newsroom data |
+| Moonrise Publishing · Part 1 — The publishing platform | Balance index upkeep, joins and copying a byline | PostgreSQL holds the newsroom data |
 | Orbit Books · Part 1 — The expanding catalog | Separate product shape from shared supplier identity | Compare PostgreSQL tables, JSONB and MongoDB documents |
 | Moonrise Replication · Part 1 — The morning edition | Offload public reads, then protect the editor’s read-your-writes guarantee | A working PostgreSQL path. Place one read replica and wire both replication and queries |
 | Festival poster | Speed up repeat scans, correct a printed link with a purge, then preserve bookmarked artwork with immutable URLs | Node.js holds the original files. Cloudflare caching carries forward after opening day |
@@ -64,7 +64,7 @@ Fourteen Tutorials introduce the foundations. Five Campaigns ask players to comb
 
 ## Junior
 
-[Junior rocket kit study](junior-kits.md) maps the 25 visible chapters to the experimental practice boards with measured alternatives for all 52 goals.
+Junior rocket kit study maps the 25 visible chapters to the experimental practice boards with measured alternatives for all 52 goals.
 
 Junior and Senior Campaigns start with the traffic source and any infrastructure that is part of the problem. Existing records belong to the workload. Growing pains keeps the running cluster because the player must move live data. A guided example runs on a separate board and cannot earn credit. A passing design carries into the next goal. Judge the service by its customer promises, with no minimum machine count.
 
@@ -96,15 +96,15 @@ Worker recovery and the introductory bid race remain internal fixtures. Old link
 
 ## Later difficulties
 
-Senior integrates estimates, traffic shifts, failures and cost on one growing board. [Make a video site](senior-capstones.md) is the current six-goal example. Stay online remains hidden. Aim for independent end-to-end designs from requirements and a near-empty board at Staff.
+Senior integrates estimates, traffic shifts, failures and cost on one growing board. Make a video site is the current six-goal example. Stay online remains hidden. Aim for independent end-to-end designs from requirements and a near-empty board at Staff.
 
-[The spare nozzle](scripts/nozzle-reservations.md) combines a local stock transaction, durable worker handoff, and idempotent refunds at a separate settlement service. Its four shifts follow the same paid reservations through a write abort, a restart, and seeded loss in both directions.
+The spare nozzle combines a local stock transaction, durable worker handoff, and idempotent refunds at a separate settlement service. Its four shifts follow the same paid reservations through a write abort, a restart, and seeded loss in both directions.
 
-Follow [Scaling and uptime](scaling.md) from a single late request to a regional bottleneck and a 64-host launch. Keep early equipment small enough to follow one order. Make later promises depend on what happens across a sustained wave, including recovery.
+Follow Scaling and uptime from a single late request to a regional bottleneck and a 64-host launch. Keep early equipment small enough to follow one order. Make later promises depend on what happens across a sustained wave, including recovery.
 
 ### Regional infrastructure campaigns
 
-[Regional clusters](regional-clusters.md) follow the earlier wired scenarios within each tier. Each goal supplies an editable design. The same customer demand plays again after every change.
+Regional clusters follow the earlier wired scenarios within each tier. Each goal supplies an editable design. The same customer demand plays again after every change.
 
 | Difficulty | Scenario | Decision and evidence |
 | --- | --- | --- |
@@ -134,7 +134,7 @@ Use [the same rules for every puzzle](../../AGENTS.md#every-puzzle-uses-the-same
 
 Read each goal in play order, including the first failed result, its coaching, the next prompt and the closing recap. Give each explanation one home. A worked example should apply the concept, the board cue should point to the next action, and the recap should draw out a consequence. Keep essential targets and direct-entry context. Move optional background to Review lesson when it would otherwise repeat an earlier step.
 
-Keep the difficulty consistent across the menu, routes, installed mission and available equipment. Give each wired scenario one Build menu and one set of inspector controls for all its goals. A setting may depend on the selected machine, its connections or another setting. Keep earlier choices visible and editable when the workload changes. Carry the installation forward and declare each goal’s promises. A cold start can use a prepared position. Test the actual editor, a passing alternative, a failed attempt and a restart. Compare outcomes under matched seeds and record them in playtest notes. See [the playtest checklist](campaign.md#reviewing-tutorials-and-workshops).
+Keep the difficulty consistent across the menu, routes, installed mission and available equipment. Give each wired scenario one Build menu and one set of inspector controls for all its goals. A setting may depend on the selected machine, its connections or another setting. Keep earlier choices visible and editable when the workload changes. Carry the installation forward and declare each goal’s promises. A cold start can use a prepared position. Test the actual editor, a passing alternative, a failed attempt and a restart. Compare outcomes under matched seeds and record them in playtest notes. See the playtest checklist.
 
 ## Staff AI interviews
 
@@ -145,10 +145,10 @@ Choose any Campaign independently. Public fiber and Node.js are wired for the fi
 | Build an AI agent platform | Route support and review work within a shared token and lease budget | Expose a status API, protect support during a surge and resume after two worker failures | POST latency, GET volume, completion visibility, retries, lost runs and repeated checks |
 | Enterprise knowledge assistant | Combine indexed retrieval with cached answers | Recheck access and policy versions | Token use, stale citations, latency and exposure |
 | LLM inference platform | Balance batch delay and worker capacity | Absorb longer summaries with one slot unavailable | Chat first token, completed summaries, utilization and lease |
-| [The returns desk](scripts/returns-desk.md) | Protect edited proposals during human review and keep workers available | Recover a lost payment reply, retrieve a current policy and coordinate two specialist agents | Receipts, unauthorized and duplicate payments, citation versions, retrieval tokens and specialist timings |
+| The returns desk | Protect edited proposals during human review and keep workers available | Recover a lost payment reply, retrieve a current policy and coordinate two specialist agents | Receipts, unauthorized and duplicate payments, citation versions, retrieval tokens and specialist timings |
 
-After Continue, practice aloud before opening the reference design. On a miss, use Explain result to open the optional review. The self-review covers API contracts, sizing, evaluation and alternatives. The measured score only covers simulated outcomes. See the [scenario scripts](scripts/) for sources.
+After Continue, practice aloud before opening the reference design. On a miss, use Explain result to open the optional review. The self-review covers API contracts, sizing, evaluation and alternatives. The measured score only covers simulated outcomes. See the scenario scripts for sources.
 
 ## Puzzle design review
 
-See the [review of all 44 playable New Grad and Junior scenarios](puzzle-review.md). Numbered parts continue one story in desk order across difficulties. The part number does not lock progression or transfer a board between scenarios.
+See the review of all 44 playable New Grad and Junior scenarios. Numbered parts continue one story in desk order across difficulties. The part number does not lock progression or transfer a board between scenarios.
