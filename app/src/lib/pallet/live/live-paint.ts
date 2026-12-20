@@ -13,6 +13,7 @@ import type { ServiceArt } from '../../factory/service-art';
 import { engineKindOf } from '../../game/live/floor-board';
 import { WorkshopCamera } from '$lib/render/workshop-camera';
 import type { Point } from '../../game/polyline';
+import { along, cablePath, distanceTo, jackets, paintCable } from './live-cable';
 
 /** The camera's world origin sits at the canvas origin; the view translates and scales around it. */
 export const liveCamera = new WorkshopCamera({ w: 0, h: 0 });
@@ -135,18 +136,12 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 		plate(c, b.at, tiles, depth, down.has(b.id) ? '#f3d7d7' : '#e4e6ea', chosen ? reply : b.id === view.hover ? '#6b7280' : '#b7bcc4');
 	}
 
-	// Cables run deck to deck. One that carries no requests is drawn dashed.
+	// Fibers run wall to wall along the tile axes. One that carries no requests wears a grey jacket.
 	for (const cable of floor.cables()) {
-		const a = groundOf(cable.from.at), b = groundOf(cable.to.at);
-		c.beginPath();
-		c.moveTo(a.x, a.y);
-		c.lineTo(b.x, b.y);
-		c.setLineDash(carried.has(cable.id) ? [] : [4, 4]);
-		c.strokeStyle = carried.has(cable.id) ? '#4b5563' : '#a3a8b0';
-		c.lineWidth = 2;
-		c.stroke();
+		const path = cablePath(cable.from, cable.to);
+		if (paintCable(c, sheets, path, carried.has(cable.id) ? jackets.carried : jackets.idle)) continue;
+		line(c, path, carried.has(cable.id) ? '#4b5563' : '#a3a8b0', 2);
 	}
-	c.setLineDash([]);
 
 	for (const b of buildings) {
 		const level = b.setting('level', 1);
@@ -165,9 +160,8 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 		if (leg.t0 > now || leg.t1 <= now) continue;
 		const from = byId.get(leg.from), to = byId.get(leg.to);
 		if (!from || !to) continue;
-		const a = groundOf(from.at), b = groundOf(to.at);
 		const t = leg.t1 > leg.t0 ? (now - leg.t0) / (leg.t1 - leg.t0) : 1;
-		const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t;
+		const { x, y } = along(cablePath(from, to), t);
 		c.fillStyle = '#fff';
 		c.fillRect(Math.round(x) - 4, Math.round(y) - 4, 8, 8);
 		c.fillStyle = leg.lost ? lost : leg.reply ? reply : ink;
@@ -177,15 +171,9 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 	if (view.lead) {
 		const from = byId.get(view.lead.from), to = view.lead.to ? byId.get(view.lead.to) : undefined;
 		if (from) {
-			const a = groundOf(from.at), b = to ? groundOf(to.at) : view.lead.at;
-			c.beginPath();
-			c.moveTo(a.x, a.y);
-			c.lineTo(b.x, b.y);
-			c.strokeStyle = to ? ok : reply;
-			c.lineWidth = 3;
-			c.stroke();
-			c.fillStyle = to ? ok : reply;
-			c.fillRect(Math.round(b.x) - 4, Math.round(b.y) - 4, 8, 8);
+			// A loose lead ends in the plug in hand; a snapped one shows the fiber as it will be laid.
+			const path = cablePath(from, to ?? liveCamera.onPlane(view.lead.at, 0));
+			if (!paintCable(c, sheets, path, to ? jackets.snapped : jackets.pulled, to ? 0.85 : 1)) line(c, path, to ? ok : reply, 3);
 		}
 	}
 
@@ -197,6 +185,14 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 		machine(c, sheets, type, at, 1, 0, view.realMs);
 		c.globalAlpha = 1;
 	}
+}
+
+function line(c: CanvasRenderingContext2D, path: readonly Point[], color: string, width: number) {
+	c.beginPath();
+	path.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
+	c.strokeStyle = color;
+	c.lineWidth = width;
+	c.stroke();
 }
 
 function queue(c: CanvasRenderingContext2D, p: Point, count: number) {
@@ -238,10 +234,8 @@ export function buildingAt(floor: Floor, at: PlaneRecord, margin = 0, accepts: (
 export function cableAt(floor: Floor, p: Point, reach = 6) {
 	let best: { id: string; d: number } | undefined;
 	for (const cable of floor.cables()) {
-		const a = groundOf(cable.from.at), b = groundOf(cable.to.at);
-		const dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy || 1;
-		const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len));
-		const d = Math.hypot(a.x + dx * t - p.x, a.y + dy * t - p.y);
+		// The sprite stands a few pixels above the deck line it follows.
+		const d = distanceTo(cablePath(cable.from, cable.to), { x: p.x, y: p.y + 4 });
 		if (d <= reach && (!best || d < best.d)) best = { id: cable.id, d };
 	}
 	return best?.id;
