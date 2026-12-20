@@ -1,5 +1,3 @@
-import type { Fault } from '../construction/kit';
-import { Receipt } from './receipts';
 // Fixed costs of staging a tray, serialization, and reception. Only the middle
 // four milliseconds of each send belong to the fiber, regardless of placement.
 export type Side = 0 | 1;
@@ -20,7 +18,7 @@ export interface Order extends Item {
 	limit: number;
 	min?: number;
 	group?: number;
-	fault?: Fault;
+	fault?: 'before' | 'after';
 }
 
 export type Leg = 'arrive' | 'sort' | 'forward' | 'wait' | 'service' | 'return' | 'miss' | 'fill' | 'done';
@@ -40,6 +38,6 @@ export interface Tray {
 	fetched: boolean;
 	dispatched: number;
 	droppedAt?: number;
-	receipt?: Receipt;
+	receipt?: { matched?: number };
 	landing: Side;
 }

@@ -1,4 +1,3 @@
-import type { TargetFault } from '../redundancy/fault';
 
 /** Trial incidents have their own random stream so a replay keeps the same traffic. */
 export type Hazard = 'app-outage' | 'disk-pressure' | 'sink-outage';
@@ -29,6 +28,13 @@ export const drills = {
 		duration: 10,
 	},
 } as const;
+/** Identity and simulated interval of a fault at one machine. */
+export interface TargetFault {
+	target: string;
+	label: string;
+	start: number;
+	end: number;
+}
 export interface Incident extends TargetFault {
 	kind: Hazard;
 	seed: number;

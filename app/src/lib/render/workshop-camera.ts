@@ -1,7 +1,6 @@
 import { floorAspectRatio, project, unproject } from '../factory/isometric';
 import { tileSize } from '../factory/topology';
 import type { Point } from '../game/polyline';
-import type { Board } from '../pallet/scene';
 import { backToFront, type WorldSprite } from './sprite-depth';
 import { groundOffset, halfTile } from '../factory/deck-grid';
 
@@ -33,7 +32,7 @@ function native(p: Point, pivot?: Point) {
 	};
 }
 
-export function deckOrigin({ w, h }: Pick<Board, 'w' | 'h'>) {
+export function deckOrigin({ w, h }: { w: number; h: number }) {
 	return { cx: Math.round(w / 2), cy: Math.round(h / 2) };
 }
 
@@ -44,7 +43,7 @@ export function placedAt(parent: WorldPoint, { x, y }: Point) {
 
 export class WorkshopCamera {
 	private readonly origin: ReturnType<typeof deckOrigin>;
-	constructor(board: Pick<Board, 'w' | 'h'>, readonly unit = 1) {
+	constructor(board: { w: number; h: number }, readonly unit = 1) {
 		this.origin = deckOrigin(board);
 	}
 

@@ -11,7 +11,7 @@ import { ModuleHost } from '../game/resources/module-host';
 import { fifo } from '../game/work-queue';
 import { messageHopMs as hop, type Packet } from '../game/traffic';
 import type { Board } from './topology';
-import type { RunEvent } from '../measure/run';
+import type { RunEvent } from './monitor';
 
 interface Update extends Delivery {
 	post: number;

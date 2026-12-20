@@ -14,7 +14,7 @@ import { audienceRow, newService, RecentAudience, restoreService, sampleService,
 import { Records, newStorage } from './records';
 import { surgeLength, Surges } from './surges';
 import { CustomerMonitor } from './monitor';
-import { type RunEvent } from '../measure/run';
+import { type RunEvent } from './monitor';
 import { inWindow, type Incident } from './incidents';
 import { Connections } from './connections';
 import type { PublicIngress } from './public-ingress';

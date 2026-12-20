@@ -117,3 +117,27 @@ export class CustomerMonitor {
 		return { run: this.run, metrics, history, bulletin };
 	}
 }
+
+export type EventKind = 'traffic' | 'device' | 'detection' | 'impact' | 'recovery' | 'result';
+
+export interface RunEvent {
+	at: number;
+	kind: EventKind;
+	label: string;
+	detail?: string;
+	target?: string;
+	critical?: boolean;
+}
+export interface CaseLog {
+	name: string;
+	events: RunEvent[];
+	elapsed?: number;
+	passed?: boolean;
+}
+export interface RunLog {
+	version: 1;
+	seed: number;
+	cases: CaseLog[];
+}
+/** Known before playback. Positions use the progress bar unit (seconds by default). */
+export interface PlannedEvent { at: number; label: string }

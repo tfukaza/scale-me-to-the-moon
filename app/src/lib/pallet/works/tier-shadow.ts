@@ -1,4 +1,5 @@
-import { tierRise } from './host-layout';
+/** How far one storey of a stacked host rises, in pixels. */
+export const tierRise = 88;
 import { halfTile } from '$lib/render/workshop-camera';
 
 // Same registration as the two halves of the supporting frame.

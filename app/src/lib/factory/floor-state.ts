@@ -3,7 +3,6 @@ import type { CacheReading } from './cache-window';
 import type { ConnectionReading } from './connection-pool';
 import type { TrafficView } from '../game/traffic';
 import type { QueueLine } from '../game/resources/broker';
-import type { SlotRow } from './traffic-playback';
 
 export interface FloorState {
 	board: Board;
@@ -25,4 +24,14 @@ export interface FloorState {
 	connections?(id: string): ConnectionReading | undefined;
 	/** Limits drawn as rows of slots under a machine, such as a send buffer or worker threads. */
 	slots?(id: string): readonly SlotRow[] | undefined;
+}
+/**
+ * A machine's limit drawn as `capacity` outlines that its packets fill, such as a send buffer or a server's admission
+ * slots. The first `serviceSlots` are where packets are served (the link's wire, the server's threads) and are drawn
+ * brighter; the rest hold packets waiting their turn.
+ */
+export interface SlotRow {
+	readonly label: string;
+	readonly capacity: number;
+	readonly serviceSlots: number;
 }

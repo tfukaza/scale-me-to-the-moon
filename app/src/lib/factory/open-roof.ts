@@ -1,15 +1,13 @@
 import type { RoofSize } from '../game/resources/node-program';
 import { exitFor, sharedLift, returnTile, tileOwners, type Grid } from '../game/resources/module-grid';
-import { spillMotion } from '../pallet/works/grid-motion';
+import { spillMotion, type ProgramTrace } from '../pallet/works/grid-motion';
 import { conveyorPhase, gridLayout, gridPainter, intakeShutterArt, moduleArt, packHatchArt, paintDeckEdge, paintDeckLoadWindow } from '../pallet/works/grid-floor';
 import { serviceDeckRise } from './deck-grid';
 import { gridCargo } from '../pallet/works/grid-cargo';
 import { halfTile } from '$lib/render/workshop-camera';
 import type { Machine } from './topology';
-import type { ProgramTrace } from '../pallet/works/roof-program';
-import { supportArt } from '../pallet/works/platform-art';
-import { roofTierShadow, tierSupport } from '../pallet/works/tier-shadow';
-import { tierRise } from '../pallet/works/host-layout';
+const supportArt = '/machines/pallet-support.png';
+import { roofTierShadow, tierRise, tierSupport } from '../pallet/works/tier-shadow';
 
 type RoofProgram = NonNullable<Machine['program']>;
 
@@ -84,7 +82,7 @@ function fittedRoof(art: RoofArt, grid: Grid, mount: MountedRoof['mount']) {
 	const tickets: ProgramTrace[] = [];
 	const rack = grid.some(block => block?.kind === 'pack');
 	const renderer = () => gridPainter(raster, art, layout, grid, tickets, true, false,
-		undefined, undefined, undefined, false, false);
+		undefined, undefined, false, false);
 	let paint = renderer();
 	let shadowLayer: { canvas: HTMLCanvasElement; pen: CanvasRenderingContext2D; mask: HTMLCanvasElement } | undefined;
 	let idle = false;

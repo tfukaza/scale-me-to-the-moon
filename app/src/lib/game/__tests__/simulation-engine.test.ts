@@ -3,7 +3,6 @@ import { AIWorkload } from '../../campaign/ai-workload';
 import { lineAt, lineTotals, nextReady, runLine, type LineHost } from '../infrastructure/service-line';
 import { host, workload, type Demand } from '../infrastructure/plan';
 import { InfrastructureRun } from '../infrastructure/runtime';
-import { runScale, type ScalePolicy } from '../../pallet/works/scale-run';
 import { copyAt, findRead, findTrip, lineTrip, saveTrip } from '../infrastructure/line-trip';
 import { Engine } from '../engine/engine';
 import { LiveWorld, type JournalEntry, type LiveSetup } from '../live/world';
@@ -31,8 +30,6 @@ import { packPage } from '../resources/packing-slip';
 import { FeedProjection, PublicationHistory } from '../resources/feed-projection';
 import { servingLayout } from '../placeables/layouts';
 import type { ModuleType } from '../placeables/catalog';
-import { programFor, programPins, restoreRoof } from '../../pallet/works/roof-program';
-import { connect, emptyBuild, placeBuilding, topology } from '../../pallet/works/build-graph';
 
 it('samples directed link loss independently and resumes its next draw from a checkpoint', () => {
 	const profile = [{ from: 'a', to: 'b', probability: 0.5 }, { from: 'b', to: 'a', probability: 1 }];
@@ -114,29 +111,6 @@ describe('Simulation clock', () => {
 		expect(far.legs).toHaveLength(8);
 		expect(far.legs.map(leg => leg.end - leg.start)).toEqual(Array(8).fill(4));
 		expect(far.served[0] - far.sent[0]).toBeGreaterThan(4 * 4);
-	});
-
-	it('separates capacity waits from deliveries and follows the same offered read after a refit', () => {
-		const policy: ScalePolicy = { warm: 1, reserved: 2, limit: 4, base: 8, max: 8, zones: 2 };
-		const demand: Demand = {
-			duration: 10, requests: [{ service: 'web', version: 1, at: 2, until: 9, rate: 120, deadline: 100 }],
-			faults: [{ kind: 'shortage', target: 'West', at: 0, until: 4 }, { kind: 'host', target: 'H17', at: 0, until: 2 }],
-		};
-		const cold = runScale(policy, demand, 52);
-		expect(cold.at(0)).toMatchObject({ waiting: 7, warming: 1 });
-		expect(cold.at(8000).constraints).toEqual([{ kind: 'limit', host: 2, count: 4 }]);
-		const waits = cold.at(0).constraints;
-		expect(waits.map(w => w.kind).sort()).toEqual(['boot', 'limit', 'power', 'sold']);
-		const boot = waits.find(w => w.kind === 'boot')!.host;
-		const placed = cold.nextHostChange(0, boot)!;
-		const ready = cold.nextHostChange(placed, boot)!;
-		expect(cold.at(ready).hosts[boot]).toMatchObject({ pod: 'ready', served: 0 });
-		expect(cold.firstReturnAfterStart(ready, boot)).toBeGreaterThan(ready);
-		const warm = runScale({ ...policy, warm: 4, reserved: 0 }, demand, 52);
-		const miss = cold.failure!;
-		expect(cold.recheck(miss)).toMatchObject({ at: miss.at, kind: 'missed' });
-		expect(warm.recheck(miss)).toMatchObject({ ordinal: miss.ordinal, kind: 'served' });
-		expect(warm.recheck({ ...miss, dispatched: miss.dispatched + 1 })).toBeUndefined();
 	});
 
 	it('can serve a stale rendering after the stored edition changes, but cannot invent a missing edition', () => {
@@ -409,52 +383,9 @@ describe('Load balancer', () => {
 		const direct = new PacketLine(load, route, 1).finish();
 		expect(hosts(direct)).toEqual([1, 1, 1, 1]);
 	});
-	it('derives roles from a placed construction: wired hosts share the work, an unwired host idles', () => {
-		const palette = [{ type: 'nodejs', kind: 'app', name: 'Node.js' }, { type: 'nginx', kind: 'app', name: 'LB' }] as const;
-		let build = emptyBuild();
-		for (const type of ['nginx', 'nodejs', 'nodejs', 'nodejs', 'nodejs'] as const) build = placeBuilding(build, type, null);
-		for (const end of [2, 3, 4, 0]) build = connect(build, 1, end);
-		const plan = topology({ pads: [{ kind: 'client', name: 'Dock' }], palette }, build);
-		const requests = [0, 10, 20, 30, 40, 50].map((at, key) => ({ at, key }));
-		const line = new PacketLine({ ...plan.load, requests }, { ...stockRoute, ...plan.route }, 1).finish();
-		expect(hosts(line)).toEqual([2, 3, 4, 2, 3, 4]);
-		expect(line.marks.some(m => m.pad === 5 || m.from === 5)).toBe(false);
-		expect(plan.buildings.map(b => b.inPath)).toEqual([true, true, true, true, true, false]);
-	});
-	it('runs each host on its own program: a host without an intake stops its requests', () => {
-		const palette = [{ type: 'nodejs', kind: 'app', name: 'Host' }, { type: 'nginx', kind: 'app', name: 'LB' }] as const;
-		let build = emptyBuild();
-		for (const type of ['nginx', 'nodejs', 'nodejs'] as const) build = placeBuilding(build, type, null);
-		for (const end of [2, 3, 0]) build = connect(build, 1, end);
-		const plan = topology({ pads: [{ kind: 'client', name: 'Dock' }], palette }, build);
-		const served = { grid: roofGrid({ 1: { kind: 'read', direction: 3, source: 'storage' }, 4: { kind: 'in', direction: 0 }, 5: belt(3), 6: reply, 7: reply }), width: 4 };
-		const bare = { grid: Array(16).fill(null), width: 4 };
-		const requests = [0, 10, 20, 30].map((at, key) => ({ at, key, put: 1 }));
-		const line = new PacketLine({ ...plan.load, requests }, { ...stockRoute, ...plan.route, programs: [served, bare] }, 1).finish();
-		const stops = (pad: number) => line.traces.filter(t => t.pad === pad).map(t => t.stop);
-		expect(stops(2)).toEqual([undefined, undefined]);
-		expect(stops(3)).toEqual(['no-input', 'no-input']);
-		// Without a fitted local file the same program finds no storage.
-		const bare2 = new PacketLine({ ...plan.load, requests }, { ...stockRoute, ...plan.route, programs: [served, served], localStores: [true, false] }, 1).finish();
-		expect(bare2.traces.filter(t => t.pad === 2).map(t => t.stop)).toEqual([undefined, undefined]);
-		expect(bare2.traces.filter(t => t.pad === 3).every(t => t.stop === 'no-source')).toBe(true);
-	});
 });
 
 describe('Table queries', () => {
-	it('restores older SQL query settings onto the starter Builder when its old roof cannot be cropped', () => {
-		const query = { fields: [{ key: '*', label: 'All' }, { key: 'author', label: 'Author' }], limits: [0, 3] };
-		const roof = { offset: 0, width: 4, speed: 1, query };
-		const send = { kind: 'read', direction: 3, source: 'storage' } as const;
-		const savedQuery = { field: 'author', limit: 3 };
-		const old = roofGrid({ 0: { ...send, query: savedQuery }, 4: intake, 5: reply, 6: reply, 20: belt(0) }, { width: 4, height: 6 });
-		const starter = roofGrid({ 0: send, 4: { kind: 'query', direction: 3, query: { field: '*', limit: 0 } }, 5: reply, 6: reply, 8: intake });
-		const migrated = restoreRoof(roof, programPins(old, query), programPins(starter, query));
-		expect(migrated).toBeDefined();
-		const { grid } = programFor(roof, migrated!);
-		expect(grid[0]?.query).toBeUndefined();
-		expect(grid[4]?.query).toEqual(savedQuery);
-	});
 
 	it('charges for skipped candidates and fills the newest page using both ticket fields in either order', () => {
 		const catalog = new AssemblyCatalog({

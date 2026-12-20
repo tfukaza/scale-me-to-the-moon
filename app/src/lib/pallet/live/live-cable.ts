@@ -8,7 +8,7 @@ import { intakeOf, moduleSeat, portOf, seatCell } from '../../game/placeables/po
 import type { Point } from '../../game/polyline';
 import { fiber } from '../fiber';
 import { ethernetArt } from '../../factory/ethernet-jack';
-import { fiberColors } from '../works/fiber-bundles';
+import { fiberColors } from '../fiber-material';
 import { liveCamera, type SpriteSheets } from './live-paint';
 
 type Box = { readonly u: number; readonly v: number; readonly hu: number; readonly hv: number };

@@ -1,10 +1,9 @@
 import { polylineLength, type Point } from '../game/polyline';
 import { cableCurve } from './ethernet-jack';
-import { mountRise } from './floor-exhaust';
 
 // Routing and editing live on the floor. Both plugs meet the centerline of
 // the pedestal wall. Only the light travels along the optical core.
-export const socketRise = mountRise / 2;
+export const socketRise = 8;
 interface Fiber {
 	mounts: Point[];
 	pts: Point[];

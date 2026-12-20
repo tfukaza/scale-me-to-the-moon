@@ -1,5 +1,17 @@
-import { pixelDigits } from '../../factory/traffic-playback';
 import { animationFrameMs, elapsedFrames } from '../../ui/animation-frames';
+
+const digits = ['111101101101111', '010110010010111', '111001111100111', '111001111001111', '101101111001001',
+	'111100111001111', '111100111101111', '111001001001001', '111101111101111', '111101111001111'];
+/** Print a numeric identifier without the count chip's plus sign or cap. */
+function pixelDigits(sink: Pick<CanvasRenderingContext2D, 'fillRect'>, text: string, x: number, y: number, size: number) {
+	let left = x;
+	for (const char of text) {
+		const bits = digits[char.charCodeAt(0) - 48];
+		for (let i = 0; i < 15; i++) if (bits[i] === '1') sink.fillRect(left + (i % 3) * size, y + Math.floor(i / 3) * size, size, size);
+		left += 4 * size;
+	}
+	return left - x - size;
+}
 
 // A quiet interval closes a group. Both durations use the same replay
 // mapping as the work, so Pause freezes the count and the fragments.

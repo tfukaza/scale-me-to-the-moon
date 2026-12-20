@@ -1,4 +1,4 @@
-import type { RunLog } from '../measure/run';
+import type { RunLog } from './monitor';
 
 export interface ScoreRow {
 	id: string;

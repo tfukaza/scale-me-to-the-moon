@@ -1,17 +1,12 @@
-import { ethernetArt } from '../../factory/ethernet-jack';
-import { machineSprite } from '../../factory/machine-sprites';
 import { opposite, exitFor, coupling, tileOwners, clockwise, returnTile, isRouter, waitingIntake, type Block, type Call, type Direction, type Grid } from '../../game/resources/module-grid';
-import { liftSignals } from './roof-fibers';
-import { fiber } from '../fiber';
 import { aperture } from '../cargo';
 import { settledQueueShutter } from '../vault';
 import { WorkshopCamera, halfTile } from '$lib/render/workshop-camera';
 import { Platform } from '../../game/placeables/entities';
-import { claimStaging, commitLamps, coupled, departureStaging, followStaging, gridDrives, inBelt, intakeInlet, liftDepth, mergeTrays, outBelt, packRack, packTrays, refusedPackMotion, replyGate, trainMotion, type Drive, type GridMotion } from './grid-motion';
+import type { QueryTrip } from '../../game/resources/query-line';
+import { type ProgramTrace, type QueryOptions, claimStaging, commitLamps, coupled, departureStaging, followStaging, gridDrives, inBelt, intakeInlet, liftDepth, mergeTrays, outBelt, packRack, packTrays, refusedPackMotion, replyGate, trainMotion, type Drive, type GridMotion } from './grid-motion';
 import { elapsedFrames } from '../../ui/animation-frames';
-import { gridCargo as cargo, gridLoad, kitFrame, pipeFrame, pipeLight, renditionFrame } from './grid-cargo';
-import type { yardPainter } from './roof-yard';
-import type { ProgramTrace, QueryOptions, TableReplay } from './roof-program';
+import { gridCargo as cargo, gridLoad, kitFrame, pipeFrame, renditionFrame } from './grid-cargo';
 import frames from './module-grid.json';
 
 export { kitFrame };
@@ -26,14 +21,9 @@ export const intakeShutterArt = '/machines/intake-shutters.png';
 export const packHatchArt = '/machines/pack-hatch.png';
 const gate = '/machines/reply-gate.webp';
 const atlas: Record<string, number[]> = frames;
-const machines = [
-	{ id: 'redis', sprite: machineSprite('cache'), jacket: '#dd8d75' },
-	{ id: 'postgres', sprite: machineSprite('primary'), jacket: '#78bcea' },
-];
-
-export async function gridArt(kit = false, table = false) {
+export async function gridArt(table = false) {
 	const images: Record<string, HTMLImageElement> = {};
-	const urls = kit ? [sheet, cargo] : [sheet, cargo, ...ethernetArt, ...machines.map(m => m.sprite.readUrl)];
+	const urls = [sheet, cargo];
 	urls.push(intakeShutterArt, packHatchArt);
 	if (table) urls.push(gate);
 	await Promise.all(urls.map(async url => {
@@ -139,12 +129,6 @@ export function gridLayout(width: number, height: number, yard?: { w: number; h:
 	}));
 	const centers = seats.map(s => camera.pixel(s.at));
 	const order = camera.sprites(seats).map(s => s.part.id);
-	const edge = (index: number, u: number, v: number, z = -37) => camera.pixel(index === 0
-		? { u: u - width * size / 2, v, z } : { u: v, v: u - height * size / 2, z });
-	const services = machines.map((machine, i) => ({
-		...machine, foot: edge(i, -2, -0.5, -43),
-		lead: [edge(i, 0.3, 2), edge(i, -1, 2), edge(i, -1, -0.5)],
-	}));
 	const edges: Record<'skirt' | 'rim' | 'rim-light' | 'rear-rim', { x: number; y: number; frame: number[] }[]> = {
 		skirt: [], rim: [], 'rim-light': [], 'rear-rim': [],
 	};
@@ -166,7 +150,7 @@ export function gridLayout(width: number, height: number, yard?: { w: number; h:
 			edges['rear-rim'].push({ ...p, frame: atlas['rear-rim' + variant + rear] });
 		}
 	}
-	return { w, h, centers, order, services, width, stride, edges };
+	return { w, h, centers, order, width, stride, edges };
 }
 
 /** Only the ground floor has skirting. The gray trim shares its lip's pivot. */
@@ -323,26 +307,10 @@ export function gridCastings(grid: Grid, width: number, query?: QueryOptions) {
 
 export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnType<typeof gridLayout>,
 	grid: Grid, traces: readonly ProgramTrace[], kit = false, broker = false,
-	yard?: ReturnType<typeof yardPainter>, query?: QueryOptions, trips?: TableReplay['trips'], paired = false, skirting = true) {
+	query?: QueryOptions, trips?: readonly QueryTrip[], paired = false, skirting = true) {
 	const ctx = canvas.getContext('2d')!;
-	const { w, h, centers, services, order, width } = layout;
+	const { w, h, centers, order, width } = layout;
 	const { images } = art;
-	const lines = kit ? [] : services.map(s => {
-		const calls: Call[] = [], replies: Call[] = [];
-		for (const trace of traces) for (const { call, returnOnly } of trace.steps) {
-			if (call?.source !== s.id) continue;
-			if (!returnOnly) calls.push(call);
-			replies.push(call);
-		}
-		return { ...s, cable: fiber(ctx, images, s.jacket, s.lead), calls, replies };
-	});
-	const jacks = new Map(lines.map(line => [line.id, line.lead[0]]));
-	const signals = yard?.connect(centers, grid, traces) ?? (!kit && liftSignals(
-		new WorkshopCamera(layout), centers, grid, traces, (send, returning) => {
-			const jack = jacks.get(send.source);
-			return jack && { jack, tint: pipeLight(returning?.cargo ?? returning?.value) ?? '#fff5dc' };
-		},
-	));
 	const { cells, inputs, owners, outlets, belts } = gridCastings(grid, width, query);
 	const lamps = paired && grid.map((b, i) => b?.kind === 'read' ? {
 		strip: atlas[casting(b) + ':proof'], signal: commitLamps(i, b.source === 'paired', traces),
@@ -376,23 +344,6 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 		// Resizing the backing raster resets the context flags.
 		ctx.imageSmoothingEnabled = false;
 		ctx.clearRect(0, 0, w, h);
-		yard?.floor(ctx, now, reduced);
-		for (const { calls, replies, cable, foot, sprite } of lines) {
-			// A disk owns one service lane. The wire can carry other
-			// requests and replies while that lane is occupied.
-			const working = calls.find(c => now >= c.start && now < c.end);
-			const col = working ? Math.floor(6 * (now - working.start) / (working.end - working.start)) : 0;
-			ctx.drawImage(images[sprite.readUrl], col * 136, working ? 132 : 0, 136, 132, foot.x - 68, foot.y - 100, 136, 132);
-			cable.install();
-			for (const call of calls) {
-				if (now >= call.depart && now < call.arrive) cable.pulse(ctx, now - call.depart);
-			}
-			for (const call of replies) {
-				if (now >= call.end && now < call.returned)
-					cable.pulse(ctx, now - call.end, true, pipeLight(call.cargo ?? call.value) ?? '#fff5dc');
-			}
-		}
-
 		// Rebuild each frame from the measured spans, including on seeks.
 		// Several packets may drive different parts of the same machine.
 		loads.length = drives.length = 0;
@@ -495,7 +446,6 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 			const { x, y } = centers[index];
 			paintBeltJoint(ctx, art, x, y, side, connected);
 		}
-		if (signals) signals(ctx, now, reduced);
 		// The illuminated edge is part of the deck raster. A CSS polygon
 		// would smooth diagonals across the machine's physical pixel grid.
 		if (edges) for (const i of edges) rim(ctx, centers[i], layout.stride, false, '#75d7cf');
@@ -552,7 +502,6 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 			if (jaw && pose >= 0) stamp(ctx, art, jaw, pose, center.x, center.y);
 		}
 		while (register < registers.length) paintRegister(registers[register++]);
-		yard?.front(ctx, reduced);
 		return occupied;
 	};
 }

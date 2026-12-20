@@ -1,4 +1,16 @@
-import { colorTape } from '../factory/lunar-crates';
+/** Tints the taped band of a crate, keeping the band's own shading. */
+function colorTape(pixels: Uint8ClampedArray, mask: Uint8ClampedArray, color: number) {
+	const r = (color >> 16) / 255;
+	const g = ((color >> 8) & 255) / 255;
+	const b = (color & 255) / 255;
+	for (let i = 0; i < pixels.length; i += 4) {
+		const light = mask[i];
+		if (!light || !pixels[i + 3]) continue;
+		pixels[i] = light * r;
+		pixels[i + 1] = light * g;
+		pixels[i + 2] = light * b;
+	}
+}
 
 // One template per silhouette. The material mask follows each template.
 // Column two packs the three die-cut shapes into R, G and B respectively.

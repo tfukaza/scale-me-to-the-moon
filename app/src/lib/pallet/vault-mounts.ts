@@ -1,4 +1,3 @@
-import type { Pad } from './works/types';
 import { boxSeat } from './cargo';
 import type { Point } from '../game/polyline';
 import { groundOffset, type WorldPoint, type WorkshopCamera } from '$lib/render/workshop-camera';
@@ -44,7 +43,3 @@ export function registerVault(camera: WorkshopCamera, base: WorldPoint) {
 }
 
 export type VaultMounts = ReturnType<typeof vaultMounts>;
-
-export function postgresPads(pads: readonly Pad[]) {
-	return pads.map(pad => pad.type === 'postgresql' || pad.type === 'postgresql-replica');
-}

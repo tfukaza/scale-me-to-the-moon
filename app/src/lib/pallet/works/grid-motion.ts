@@ -1,7 +1,30 @@
 import type { Point } from '../../game/polyline';
 import { beltPitch, clockwise, coupling, exitFor, isRouter, isSplitter, neighbor, opposite, spillMs, tileOwners, type Block, type Call, type Direction, type Grid, type Step, type Trace, type TrainTrace } from '../../game/resources/module-grid';
 import type { QueryTrip } from '../../game/resources/query-line';
-import type { ProgramTrace } from './roof-program';
+import type { RequestSlip } from '../../game/resources/order';
+
+/** A walk as the deck draws it: the engine's trace, plus where its tray waits at a Pack or a merge. */
+export type ProgramTrace = Trace & {
+	/** The tray is held at a Pack with the others it will be packed with. */
+	readonly parkedAtPack?: boolean;
+	readonly packInputs?: readonly Trace[];
+	/** A refused tray stays on the deck only while the Pack clears it. */
+	readonly packRefusal?: { readonly clearAt: number; readonly until: number };
+	readonly mergeLane?: 0 | 1;
+	readonly parkedAtMerge?: boolean;
+	readonly mergeInputs?: readonly Trace[];
+	/** A write kept in two places: when the local copy committed, and when the far copy's acknowledgement came back. */
+	readonly pair?: { readonly local?: number; readonly ack?: number };
+	/** When the request's result was settled, if before the walk's end. */
+	readonly outcome?: { readonly at: number };
+	/** What the customer asked for, for the label on the tray. */
+	readonly submission?: RequestSlip;
+};
+/** The fields and row limits a query module can be set to. */
+export interface QueryOptions {
+	readonly fields: readonly { key: string; label: string; cargo?: string }[];
+	readonly limits: readonly number[];
+}
 
 export interface GridMotion {
 	rendition?: number;

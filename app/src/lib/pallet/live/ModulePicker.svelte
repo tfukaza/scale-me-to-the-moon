@@ -15,7 +15,7 @@
 	let art = $state.raw<Awaited<ReturnType<typeof gridArt>>>();
 	$effect(() => {
 		let gone = false;
-		void gridArt(true).then(result => { if (!gone) art = result; });
+		void gridArt().then(result => { if (!gone) art = result; });
 		return () => { gone = true; };
 	});
 	function paint(canvas: HTMLCanvasElement, choice: ModuleChoice) {
