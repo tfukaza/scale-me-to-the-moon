@@ -13,7 +13,7 @@
 
 <script lang="ts" generics="Item extends PickerItem">
 	import type { Snippet } from 'svelte';
-	import GameWindow from '../GameWindow.svelte';
+	import Window from './Window.svelte';
 	import type { Glyph } from '$lib/factory/pixel-glyphs';
 
 
@@ -50,7 +50,7 @@
 	}
 </script>
 
-<GameWindow {title} {icon} {open} {dismiss} size="wide" modeless>
+<Window {title} {icon} {open} onclose={dismiss} size="wide">
 	{#if groups.length > 1}
 		<div class="tabs" role="tablist">
 			{#each ['', ...groups] as g}
@@ -73,7 +73,7 @@
 	{:else}
 		<p class="empty">{empty}</p>
 	{/if}
-</GameWindow>
+</Window>
 
 <style>
 	.tabs { display: flex; gap: var(--ui-seam); margin-bottom: var(--ui-gap); }

@@ -25,9 +25,6 @@
 	inherits: false;
 	initial-value: 0;
 }
-@keyframes scene-cycle {
-	to { --scene-phase: 1; }
-}
 
 :root {
 	--lunar-reading: var(--lunar-pixel);
@@ -66,38 +63,6 @@
 
 button, input, select, textarea, code, pre, kbd, samp {
 	font-family: inherit;
-}
-
-.measure-frame,
-dialog.frame-backdrop::backdrop {
-	position: fixed;
-	inset: 0;
-	box-sizing: border-box;
-	border: 3px solid var(--lunar-cyan);
-}
-
-.measure-frame {
-	z-index: 20;
-	pointer-events: none;
-}
-
-.game-window .window-frame .window-body [data-window-content] {
-	position: static;
-	inset: auto;
-	width: auto;
-	min-width: 0;
-	max-width: none;
-	max-height: none;
-	margin: 0;
-	overflow: visible;
-	border: 0;
-	background: transparent;
-	padding: 0;
-}
-
-.game-window :is(input, select, textarea, button, a):focus-visible {
-	outline: 2px dotted currentColor;
-	outline-offset: -3px;
 }
 
 /* Goal-to-goal navigation holds the old board until the new one is ready, then crossfades. */

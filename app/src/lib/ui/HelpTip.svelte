@@ -21,7 +21,7 @@
 		const anchor = trigger.getBoundingClientRect();
 		const width = document.documentElement.clientWidth;
 		const height = document.documentElement.clientHeight;
-		const scroller = trigger.closest('.window-body');
+		const scroller = trigger.closest('.kit-body');
 		const bounds = scroller?.getBoundingClientRect();
 		if (anchor.bottom <= (bounds?.top ?? 0) || anchor.top >= (bounds?.bottom ?? height)) {
 			hide();
@@ -165,7 +165,7 @@
 		aria-describedby={id}
 		onclick={toggle}>{label}</button>
 	{/if}
-	<span role="tooltip" {id} popover="auto" bind:this={tooltip}
+	<span class="tip-note" role="tooltip" {id} popover="auto" bind:this={tooltip}
 		ontoggle={event => {
 			visible = event.currentTarget.matches(':popover-open');
 			if (!visible) {
@@ -202,15 +202,7 @@
 		position: fixed;
 		inset: auto;
 		margin: 0;
-		box-sizing: border-box;
 		width: max-content;
 		max-width: min(260px, calc(100vw - 16px));
-		padding: 4px 7px;
-		border: 1px solid #111;
-		background: var(--tooltip-paper);
-		color: #000;
-		font: 13px/1.4 var(--lunar-pixel);
-		white-space: normal;
-		overflow-wrap: anywhere;
 	}
 </style>

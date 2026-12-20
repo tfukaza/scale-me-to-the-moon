@@ -60,9 +60,7 @@ table { white-space: normal; }
 select:active { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='100%25' shape-rendering='crispEdges'%3E%3Crect width='16' height='100%25' fill='gray'/%3E%3Csvg y='100%25' overflow='visible'%3E%3Crect y='-1' width='16' height='1' fill='gray'/%3E%3C/svg%3E%3Crect x='1' y='1' width='14' height='100%25' fill='silver'/%3E%3Csvg y='100%25' overflow='visible'%3E%3Crect x='1' y='-1' width='14' height='1' fill='gray'/%3E%3C/svg%3E%3Csvg x='50%25' y='50%25' overflow='visible'%3E%3Cpath d='M-3-1h7v1h-1v1h-1v1h-1v1h-1v-1h-1v-1h-1v-1h-1z' fill='black'/%3E%3C/svg%3E%3C/svg%3E"); }
 .title-bar { background: var(--desktop-title); color: white; }
 select:focus,
-ul.tree-view a:focus,
-table > tbody > tr.highlighted,
-.progress-indicator > .progress-indicator-bar {
+table > tbody > tr.highlighted {
 	background-color: var(--primary);
 }
 select:focus { color: white; }
@@ -111,21 +109,19 @@ label > input:is([type=checkbox], [type=radio]) {
 @media (max-width: 810px), (max-height: 540px) {
 	:root { --desktop-gap: 4px; }
 }
-.desktop-frame, .desktop-window {
+.desktop-window {
 	box-sizing: border-box;
 	border: 0;
 	background: var(--desktop-face);
 	font-family: var(--lunar-pixel);
 	font-size: inherit;
 }
-.desktop-frame { padding: 0; }
 .desktop-window { padding: calc(var(--ui-seam) * 2); }
 .desktop-panel :is(button, input, select, summary, a):focus-visible {
 	outline: 2px dotted currentColor;
 	outline-offset: -3px;
 }
 .desktop-panel :is(button, input, select):disabled { opacity: 0.55; }
-
 
 .game-titlebar {
 	color: white;
@@ -146,7 +142,7 @@ label > input:is([type=checkbox], [type=radio]) {
 	[data-drag-handle] { cursor: move; touch-action: none; user-select: none; }
 	[data-drag-handle] :is(button, a, input, select, textarea, label, summary) { cursor: default; }
 }
-.game-key, .game-keys button:not(.help-trigger) {
+.game-keys button:not(.help-trigger) {
 	min-width: 0;
 	min-height: var(--ui-key-height);
 	padding: var(--ui-key-padding);
@@ -154,19 +150,7 @@ label > input:is([type=checkbox], [type=radio]) {
 	color: var(--lunar-text);
 	text-shadow: none;
 }
-.game-key {
-	background: var(--lunar-raised);
-	cursor: pointer;
-}
-:is(.game-key, .desktop-panel.game-keys button):is(.primary, [aria-selected=true], [aria-pressed=true]) {
-	background: var(--desktop-title);
-	color: white;
-}
-.game-key.primary:enabled:hover { background: var(--primary-hover); }
-.game-field {
-	width: 100%;
-}
-.game-field, .desktop-panel select {
+.desktop-panel select {
 	min-width: 0;
 	min-height: var(--ui-key-height);
 	padding-block: 3px;
@@ -174,13 +158,8 @@ label > input:is([type=checkbox], [type=radio]) {
 	color: var(--desktop-title);
 	background-color: var(--desktop-paper);
 }
-:is(select.game-field, .desktop-panel select) {
-	padding-inline: 4px var(--ui-select-arrow);
-	cursor: pointer;
-}
-:is(select.game-field, .desktop-panel select):focus { background-color: var(--primary); color: white; }
 
-.game-window :is(input:not([type=checkbox], [type=radio], [type=range]), textarea) {
+.kit-window :is(input:not([type=checkbox], [type=radio], [type=range]), textarea) {
 	font: var(--game-label);
 	color: var(--primary);
 }
@@ -219,3 +198,15 @@ label > input:is([type=checkbox], [type=radio]) {
 [data-callout][data-side='left']::after { left: calc(100% - 1px); border-left-color: var(--callout-paper); }
 [data-callout][data-side='right']::before { right: 100%; border-right-color: var(--callout-line); }
 [data-callout][data-side='right']::after { right: calc(100% - 1px); border-right-color: var(--callout-paper); }
+
+/* The one yellow note: a control's hover tip and the coach's step. */
+.tip-note {
+	box-sizing: border-box;
+	padding: 4px 7px;
+	border: 1px solid #111;
+	background: var(--tooltip-paper);
+	color: #000;
+	font: 13px/1.4 var(--lunar-pixel);
+	white-space: normal;
+	overflow-wrap: anywhere;
+}

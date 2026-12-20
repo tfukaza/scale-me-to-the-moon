@@ -1,0 +1,168 @@
+:root:has(.title-screen) {
+	--hud-gap: clamp(12px, 2.1vmin, 28px);
+	color-scheme: dark;
+	--base: var(--lunar-night);
+	--panel: var(--lunar-panel);
+	--panel2: var(--lunar-raised);
+	--edge: var(--lunar-edge);
+	--ink: var(--lunar-light);
+	--muted: var(--lunar-muted);
+	--faint: var(--lunar-stone);
+	--orange: var(--lunar-sand);
+}
+:where(.title-screen), :where(.title-screen) * {
+	box-sizing: border-box;
+}
+body:where(:has(.title-screen)) {
+	margin: 0;
+	background: var(--base);
+	font-family: var(--body);
+	color: var(--ink);
+	font-size: 14px;
+	-webkit-font-smoothing: antialiased;
+}
+:where(.title-screen) button,
+:where(.title-screen) input,
+:where(.title-screen) select {
+	font: inherit;
+}
+:where(.title-screen) button,
+:where(.title-screen) a {
+	touch-action: manipulation;
+}
+:where(.title-screen) button {
+	cursor: pointer;
+}
+:where(.title-screen) button:disabled {
+	cursor: default;
+	opacity: 0.42;
+}
+:where(.title-screen) button:focus-visible,
+:where(.title-screen) a:focus-visible,
+:where(.title-screen) input:focus-visible,
+:where(.title-screen) select:focus-visible {
+	outline: 2px solid var(--lunar-sand);
+	outline-offset: 3px;
+}
+:where(.title-screen) button {
+	color: inherit;
+}
+:where(.title-screen) a {
+	color: inherit;
+	text-decoration: none;
+}
+:where(.title-screen) h1,
+:where(.title-screen) h2,
+:where(.title-screen) h3,
+:where(.title-screen) p {
+	margin: 0;
+}
+:where(.title-screen) button,
+:where(.title-screen) select {
+	border: 0;
+}
+:where(.title-screen) button svg,
+:where(.title-screen) a svg {
+	flex-shrink: 0;
+}
+main:where(.title-screen) {
+	max-width: 1740px;
+	padding: 28px clamp(20px, 3vw, 54px) 0;
+	margin: auto;
+}
+:where(.title-screen) h1 {
+	font-size: clamp(31px, 2.6vw, 45px);
+	font-weight: 650;
+	line-height: 1.15;
+	margin: 7px 0;
+}
+:where(.title-screen) .secondary {
+	border-radius: 5px;
+	height: 35px;
+	padding: 0 13px;
+	font-weight: 600;
+	font-size: 12px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	white-space: nowrap;
+}
+@media (min-width: 960px) and (pointer: fine) {
+	:where(.title-screen) .secondary {
+		height: auto;
+		min-height: var(--ui-key-height);
+		padding: var(--ui-key-padding);
+		gap: var(--ui-gap);
+	}
+}
+:where(.title-screen) .secondary {
+	background: var(--lunar-panel);
+	color: var(--lunar-text);
+	border: 1px solid var(--lunar-track);
+}
+:where(.title-screen) .secondary:hover {
+	background: var(--lunar-track);
+	border-color: var(--lunar-rim);
+}
+:where(.title-screen) .tabs {
+	display: flex;
+	align-items: center;
+	gap: 1px;
+	margin-left: auto;
+}
+:where(.title-screen) footer span {
+	display: inline-flex;
+	gap: 6px;
+	align-items: center;
+}
+:where(.title-screen) .tabs {
+	border: 1px solid var(--lunar-track);
+	border-radius: 4px;
+	padding: 2px;
+}
+:where(.title-screen) .tabs button {
+	background: none;
+	color: var(--lunar-stone);
+	font-size: 10px;
+	padding: 3px 8px;
+	border-radius: 2px;
+}
+:where(.title-screen) footer {
+	display: flex;
+	justify-content: space-between;
+	margin: 14px 0 15px;
+	font: 9px var(--mono);
+	color: var(--lunar-stone);
+}
+@media (max-width: 700px) {
+	main:where(.title-screen) {
+		padding: 18px 12px 0;
+	}
+	:where(.title-screen) footer {
+		font-size: 8px;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	:where(.title-screen), :where(.title-screen) * {
+		scroll-behavior: auto !important;
+		animation-duration: 0.001ms !important;
+	}
+}
+
+/* The scene and console share the viewport; only secondary workspaces scroll. */
+:root:has(.title-screen) {
+	--finish: url('/hud-finish.png') top left / calc(8 * var(--art-unit,1px)) calc(64 * var(--art-unit,1px)) repeat-x;
+}
+
+@property --flight {
+	syntax: '<number>';
+	inherits: false;
+	initial-value: 0;
+}
+
+.title-screen {
+	--orbital-scene: var(--lunar-inset) url('/orbital-sky.webp') 0 0 / calc(960 * var(--art-unit,1px)) auto repeat;
+}
+
+/* Floor inspectors keep their controls reachable while the evidence scrolls. */

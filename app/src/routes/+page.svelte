@@ -6,12 +6,12 @@
 	import { pixelDensity } from '$lib/factory/pixel-density';
 	import { onMount } from 'svelte';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
-	import GameWindow from '$lib/ui/GameWindow.svelte';
+	import Window from '$lib/ui/kit/Window.svelte';
 	import FullscreenButton from '$lib/factory/FullscreenButton.svelte';
 	import { goto } from '$app/navigation';
 	import { asset } from '$app/paths';
 	import { page } from '$app/state';
-	import './factory.css';
+	import './menu.css';
 	const title = 'Scale Me to the Moon';
 	let grid = $state({ unit: 1, wordmark: 832, floor: 900, compact: false });
 	const wordmark = $derived(`/wordmark-${grid.wordmark}.png`);
@@ -79,14 +79,14 @@
 		<small class="release-version">{releaseLabel}</small>
 	</div>
 	<div class="scenario-picker">
-		<GameWindow open={campaignsOpen} title="Campaigns" icon="Campaign" size="wide" height="min(560px, 86svh)" closeLabel="Close campaigns"
-			dismiss={closeDesk} onclose={() => campaignLink?.focus({ preventScroll: true })}>
+		<Window open={campaignsOpen} modal title="Campaigns" icon="Campaign" size="wide" height="min(560px, 86svh)" closeLabel="Close campaigns"
+			onclose={closeDesk} onclosed={() => campaignLink?.focus({ preventScroll: true })}>
 			{#if campaignsOpen}
 				{#await import('$lib/pallet/live/CampaignBrowser.svelte') then { default: CampaignBrowser }}
 					<CampaignBrowser />
 				{/await}
 			{/if}
-		</GameWindow>
+		</Window>
 	</div>
 </main>
 

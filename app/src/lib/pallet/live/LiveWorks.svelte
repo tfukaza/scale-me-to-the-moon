@@ -6,7 +6,6 @@
 	import ToolButton from '$lib/ui/kit/ToolButton.svelte';
 	import Window from '$lib/ui/kit/Window.svelte';
 	import PickerWindow, { type PickerItem } from '$lib/ui/kit/PickerWindow.svelte';
-	import GameWindow from '$lib/ui/GameWindow.svelte';
 	import TimeControls from './TimeControls.svelte';
 	import OrbitalTraffic from '$lib/factory/OrbitalTraffic.svelte';
 	import Objectives from './Objectives.svelte';
@@ -727,7 +726,7 @@
 		</Window>
 	{/if}
 
-	<GameWindow open={levelsOpen} title="Levels" icon="Campaign" dismiss={() => (levelsOpen = false)}>
+	<Window open={levelsOpen} modal title="Levels" icon="Campaign" onclose={() => (levelsOpen = false)}>
 		<ol class="levels">
 			{#each liveCourse as entry (entry.key)}
 				<li>
@@ -738,15 +737,15 @@
 				</li>
 			{/each}
 		</ol>
-	</GameWindow>
+	</Window>
 
-	<GameWindow open={wonOpen} title="Promise kept" icon="Check" tone="success" dismiss={() => (wonOpen = false)}>
+	<Window open={wonOpen} modal title="Promise kept" icon="Check" onclose={() => (wonOpen = false)}>
 		<p>Every promise held for {(current.level.holdMs / 1000).toFixed(1)} s without a break. The service keeps running if you want to keep watching.</p>
 		{#snippet footer()}
 			<button type="button" onclick={() => (wonOpen = false)}>Keep playing</button>
 			{#if next}<button type="button" class="default" onclick={() => switchTo(next)}>Next: {next.level.title}</button>{/if}
 		{/snippet}
-	</GameWindow>
+	</Window>
 </div>
 
 <style>

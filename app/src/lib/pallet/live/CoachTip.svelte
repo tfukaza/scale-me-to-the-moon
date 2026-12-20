@@ -28,7 +28,7 @@
 {#if box}
 	<div class="ring" style:left={box.x - 4 + 'px'} style:top={box.y - 4 + 'px'} style:width={box.w + 8 + 'px'} style:height={box.h + 8 + 'px'}></div>
 {/if}
-<div class="coach" role="status" aria-live="polite" bind:clientWidth={width} bind:clientHeight={height}
+<div class="coach tip-note" role="status" aria-live="polite" bind:clientWidth={width} bind:clientHeight={height}
 	style:left={placed.left + 'px'} style:top={placed.top + 'px'}>
 	<span class="count">{step} / {total}</span>
 	<p>{text}</p>
@@ -42,13 +42,10 @@
 		position: fixed;
 		z-index: 6;
 		max-width: 280px;
-		padding: 6px 10px;
-		background: var(--tooltip-paper, #ffffe1);
-		border: 1px solid #0a0a0a;
 		pointer-events: none;
 	}
-	.count { display: block; font: 11px 'Space Mono', monospace; opacity: 0.6; }
-	p { margin: 2px 0 0; font-size: 13px; line-height: 1.35; }
+	.count { display: block; font-size: 11px; opacity: 0.6; }
+	p { margin: 2px 0 0; }
 	.arrow {
 		position: absolute;
 		bottom: 100%;
@@ -56,9 +53,9 @@
 		height: 0;
 		transform: translateX(-50%);
 		border: 7px solid transparent;
-		border-bottom-color: #0a0a0a;
+		border-bottom-color: #111;
 	}
-	.arrow.down { bottom: auto; top: 100%; border-bottom-color: transparent; border-top-color: #0a0a0a; }
+	.arrow.down { bottom: auto; top: 100%; border-bottom-color: transparent; border-top-color: #111; }
 	.ring {
 		position: fixed;
 		z-index: 6;
