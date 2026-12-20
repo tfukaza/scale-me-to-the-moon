@@ -35,7 +35,7 @@ export function trafficAhead(view: TrafficView | undefined, at: number) {
 	if (!view) return false;
 	for (let i = view.legs.length - 1; i >= 0; i--) if (view.legs[i].t1 >= at) return true;
 	for (let i = view.stays.length - 1; i >= 0; i--) if (view.stays[i].end >= at) return true;
-	if (view.mounted) for (const mounted of view.mounted) if (trafficAhead(mounted, at)) return true;
+	for (const w of view.walks ?? []) if (w.trace.end >= at) return true;
 	return false;
 }
 

@@ -51,8 +51,8 @@ export interface LiveView {
 	readonly lead?: { readonly from: string; readonly at: Point; readonly to?: string; readonly seats?: CableRecord['seats'] };
 	/** Real ms since the crane last sent a request out and last took a reply in; they light its glass cores. */
 	readonly crane?: { readonly sent: number; readonly returned: number };
-	/** When each stopped tray burst, in real ms, so its burst and callout play out at screen pace. */
-	readonly spills?: SpillSignals;
+	/** When each loss was first shown, in real ms, so its burst and callout play out at screen pace. */
+	readonly losses?: LossSignals;
 	/** Sites on the deck, drawn under everything; a zone whose id is in `down` is dark. */
 	readonly zones?: readonly Zone[];
 	/** The module cell an armed module would go on, on top of its platform's deck. */
@@ -327,18 +327,28 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 		}
 	}
 
-	// A stopped tray bursts over everything, with the same chips and "LOST" callout as a cut fiber.
-	if (view.spills && spills.length) {
-		const pen = labelPen(c);
-		for (const s of spills) {
-			const age = view.spills.age(s.id, view.realMs);
-			paintPacketBurst(c, s.x, s.y, age, still);
-			c.save();
-			c.translate(-labelShift, -labelShift);
-			pen.labels.draw(s.x + labelShift, s.y + labelShift, 1, age, still);
-			c.restore();
+	// Every loss bursts over everything with the same chips and "LOST" callout: a tray that stopped on a deck, a
+	// packet a building turned away, a request that never came out of a fiber.
+	if (view.losses) {
+		const labels = labelPen(c);
+		const burst = (x: number, y: number, count: number, age: number) => {
+			paintPacketBurst(c, x, y, age, still);
+			labels.draw(x, y, count, age, still);
+		};
+		for (const s of spills) burst(s.x, s.y, 1, view.losses.age(s.id, view.realMs));
+		for (const place of view.losses.places()) {
+			const age = view.realMs - place.since;
+			const b = place.node ? byId.get(place.node) : undefined;
+			const cable = place.cable ? cableBetween.get(place.cable) ?? cableBetween.get(place.cable.split('>').reverse().join('>')) : undefined;
+			if (b) {
+				const p = groundOf(b.at);
+				burst(p.x, p.y - lossRise, place.count, age);
+			} else if (cable) {
+				const p = midway(cablePath(cable.from, cable.to, cable.seats));
+				if (p) burst(p.x, p.y, place.count, age);
+			}
 		}
-		pen.labels.reset();
+		labels.reset();
 	}
 
 	if (view.cell) {
@@ -378,53 +388,88 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 	}
 }
 
+/** A place a packet was lost, other than on a deck: over a building, or on the fiber between two. */
+export interface LossPlace { readonly node?: string; readonly cable?: string; readonly count: number; readonly since: number }
+
+/**
+ * When each packet was lost, in real ms, so its burst and callout play out at screen pace: a tray that stopped on a
+ * deck, a packet a building turned away or dropped, and a request lost on a fiber. The record says what was lost and
+ * where; this only remembers when the floor first showed it, and never changes the service. Losses at one building or
+ * on one fiber within a callout's hold share one callout, which counts them.
+ */
+export class LossSignals {
+	private readonly trays = new Map<number, number>();
+	private readonly counted = new Set<string>();
+	private readonly spots = new Map<string, { node?: string; cable?: string; count: number; since: number }>();
+	private last = -Infinity;
+	/** Notes what was lost between the last frame and `now`; returns how many, for one sound per frame. */
+	update(traffic: TrafficView, now: number, realMs: number) {
+		if (now < this.last) {
+			this.trays.clear();
+			this.counted.clear();
+			this.spots.clear();
+		}
+		let fresh = 0;
+		// A request a platform turned away because its tray stopped is shown where the tray stopped.
+		let stopped: Map<string, GridTrace[]> | undefined;
+		for (const w of traffic.walks ?? []) {
+			const t = w.trace;
+			if (!t.stop || !t.steps.length) continue;
+			const at = w.node + '/' + t.key;
+			const list = (stopped ??= new Map()).get(at);
+			if (list) list.push(t);
+			else stopped.set(at, [t]);
+			if (t.end > now || t.end <= this.last || this.trays.has(t.id)) continue;
+			this.trays.set(t.id, realMs);
+			fresh++;
+		}
+		const lose = (key: string, place: string, node?: string, cable?: string) => {
+			if (this.counted.has(key)) return;
+			this.counted.add(key);
+			const spot = this.spots.get(place);
+			if (spot && realMs - spot.since < lossHoldMs) spot.count++;
+			else this.spots.set(place, { node, cable, count: 1, since: realMs });
+			fresh++;
+		};
+		for (const s of traffic.stays) {
+			if (!s.lost || s.end > now || s.end <= this.last) continue;
+			if (stopped?.get(s.node + '/' + s.key)?.some(t => t.steps[0].arrive <= s.end + 1 && t.end >= s.arrive - 1)) continue;
+			lose(s.id + '@' + s.node + '@' + s.arrive, s.node, s.node);
+		}
+		// A failure on its way home is a reply; only a request that never arrived was lost on the fiber.
+		for (const leg of traffic.legs) {
+			if (!leg.lost || leg.reply || leg.t1 > now || leg.t1 <= this.last) continue;
+			lose(leg.id + '@' + leg.cable + '@' + leg.t0, leg.cable, undefined, leg.cable);
+		}
+		this.last = now;
+		if (this.trays.size > 400) for (const [id, at] of this.trays) if (realMs - at > lossHoldMs) this.trays.delete(id);
+		if (this.counted.size > 2000) this.counted.clear();
+		for (const [place, spot] of this.spots) if (realMs - spot.since > lossHoldMs) this.spots.delete(place);
+		return fresh;
+	}
+	/** Real ms since the tray burst; a burst seen only now (a seek, a first frame) starts fresh. */
+	age(id: number, realMs: number) {
+		const at = this.trays.get(id);
+		if (at === undefined) { this.trays.set(id, realMs); return 0; }
+		return realMs - at;
+	}
+	/** The buildings and fibers with a loss still showing. */
+	places(): Iterable<LossPlace> { return this.spots.values(); }
+}
+
+const labelPens = new WeakMap<CanvasRenderingContext2D, ReturnType<typeof lossLabels>>();
+/** The callout pen for one canvas. The floor pans and zooms, so its callouts have no edges to stay inside. */
+function labelPen(c: CanvasRenderingContext2D) {
+	let pen = labelPens.get(c);
+	if (!pen) labelPens.set(c, pen = lossLabels(c));
+	return pen;
+}
+
 /**
  * When the launch dock's crane last sent a request out and last took a reply in, in real ms, for its glass cores.
  * The record says when each leg crossed; this only remembers the latest crossing at the dock, as the factory
  * floor's `contact` does, and never changes the service.
  */
-export class SpillSignals {
-	private readonly seen = new Map<number, number>();
-	private last = -Infinity;
-	/** Notes trays that stopped between the last frame and `now`; returns how many, for one sound per frame. */
-	update(traffic: TrafficView, now: number, realMs: number) {
-		if (now < this.last) this.seen.clear();
-		let fresh = 0;
-		for (const w of traffic.walks ?? []) {
-			const t = w.trace;
-			if (!t.stop || !t.steps.length || t.end > now || t.end <= this.last || this.seen.has(t.id)) continue;
-			this.seen.set(t.id, realMs);
-			fresh++;
-		}
-		this.last = now;
-		if (this.seen.size > 400) for (const [id, at] of this.seen) if (realMs - at > lossHoldMs) this.seen.delete(id);
-		return fresh;
-	}
-	/** Real ms since the tray burst; a burst seen only now (a seek, a first frame) starts fresh. */
-	age(id: number, realMs: number) {
-		const at = this.seen.get(id);
-		if (at === undefined) { this.seen.set(id, realMs); return 0; }
-		return realMs - at;
-	}
-}
-
-/** The callout pen works in canvas pixels from the top left; the floor's world can sit anywhere, so shift into its quadrant. */
-const labelShift = 1e5;
-const pens = new WeakMap<CanvasRenderingContext2D, { labels: ReturnType<typeof lossLabels> }>();
-function labelPen(c: CanvasRenderingContext2D) {
-	let pen = pens.get(c);
-	if (!pen) {
-		const shim = {
-			get fillStyle() { return c.fillStyle; }, set fillStyle(v) { c.fillStyle = v; },
-			get globalAlpha() { return c.globalAlpha; }, set globalAlpha(v) { c.globalAlpha = v; },
-			fillRect: (x: number, y: number, w: number, h: number) => c.fillRect(x, y, w, h),
-			canvas: { width: 4 * labelShift },
-		};
-		pens.set(c, pen = { labels: lossLabels(shim) });
-	}
-	return pen;
-}
-
 export class CraneSignals {
 	private sentAt = -Infinity;
 	private returnedAt = -Infinity;
@@ -451,6 +496,24 @@ function pulse(c: CanvasRenderingContext2D, line: NonNullable<ReturnType<typeof 
 	line.pulse(c, elapsed, backward, leg.lost ? light.fault : leg.reply ? light.reply : light.request, 0, undefined, false, raised);
 }
 const afterglowMs = 6 * messageHopMs / 4;
+/** How far above a building's foot its loss bursts, about the top of a standard machine. */
+const lossRise = 40;
+
+/** The point half way along a path. */
+function midway(path: readonly Point[]): Point | undefined {
+	let total = 0;
+	for (let i = 1; i < path.length; i++) total += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+	let left = total / 2;
+	for (let i = 1; i < path.length; i++) {
+		const span = Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+		if (span >= left && span > 0) {
+			const t = left / span;
+			return { x: path[i - 1].x + (path[i].x - path[i - 1].x) * t, y: path[i - 1].y + (path[i].y - path[i - 1].y) * t };
+		}
+		left -= span;
+	}
+	return path[0];
+}
 
 /** The crane's strand for the fiber painter, keyed so a cached fiber follows the crane if it moves. */
 function craneLead(id: string, crane: ReturnType<typeof modem>): CraneLead {

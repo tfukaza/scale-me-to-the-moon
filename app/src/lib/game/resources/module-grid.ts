@@ -3,6 +3,7 @@ import { modules, type ModuleType } from '../placeables/catalog';
 import { meetsRevision, type RevisionCheck } from './observed-revision';
 import type { RowBinding } from './row-binding';
 import type { Value } from './rows';
+import type { RequestSlip } from './order';
 import type { CollectionFitting, CollectionAssemblyVisit, ResultLabel } from './collection-assembly';
 
 /** Clockwise from the right. A call faces forward, with its inlet behind. */
@@ -192,6 +193,18 @@ export interface Trace {
 	parkedAtMerge?: boolean;
 	/** The two trays a Merge joined into this one, the waiting one first. */
 	mergeInputs?: readonly Trace[];
+	/** The tray is held at a Pack with the others it will be packed with. */
+	parkedAtPack?: boolean;
+	/** The trays a Pack made into this one. */
+	packInputs?: readonly Trace[];
+	/** A refused tray stays on the deck only while the Pack clears it. */
+	packRefusal?: { readonly clearAt: number; readonly until: number };
+	/** A write kept in two places: when the local copy committed, and when the far copy's acknowledgement came back. */
+	pair?: { readonly local?: number; readonly ack?: number };
+	/** When the request's result was settled, if before the walk's end. */
+	outcome?: { readonly at: number };
+	/** What the customer asked for, for the label on the tray. */
+	submission?: RequestSlip;
 }
 export const clockwise = [1, 2, 3, 0] as const;
 export const opposite = [2, 3, 0, 1] as const;

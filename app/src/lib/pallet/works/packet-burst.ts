@@ -79,13 +79,13 @@ export function paintPacketBurst(c: CanvasRenderingContext2D, x: number, y: numb
 // packet and a whole wave, so the number can change without moving its tip.
 const lost = ['100100100100111', '111101101101111', '111100111001111', '111010010010010'];
 
-type LabelPen = Pick<CanvasRenderingContext2D, 'fillRect' | 'fillStyle' | 'globalAlpha'> & {
-	readonly canvas: { readonly width: number };
-};
+type LabelPen = Pick<CanvasRenderingContext2D, 'fillRect' | 'fillStyle' | 'globalAlpha'>;
+/** The edges callouts stay inside. A side left out has no edge, as on a floor that pans. */
+export interface LabelBounds { readonly left?: number; readonly top?: number; readonly right?: number }
 
 /** One short callout per contact. Reuse the occupied rows on later frames
  * and leave both sparks visible if adjacent outlets fail together. */
-export function lossLabels(c: LabelPen) {
+export function lossLabels(c: LabelPen, { left: west = -Infinity, top: north = -Infinity, right: east = Infinity }: LabelBounds = {}) {
 	const rows: { x: number; y: number; width: number }[] = [];
 	let used = 0;
 	return {
@@ -94,17 +94,17 @@ export function lossLabels(c: LabelPen) {
 			if (age < 0 || age >= lossHoldMs) return;
 			const digits = String(count);
 			const width = 40 + 8 * digits.length;
-			let top = Math.max(0, Math.round(y) - 43);
+			let top = Math.max(north, Math.round(y) - 43);
 			// Grow away from a busy intake or a load against the top
 			// edge. Keep the tip on the contact as the count widens.
 			const anchor = Math.round(x);
-			const offset = top >= 16 && align === 'center' ? width / 2 : anchor >= width - 6 ? width - 6 : 6;
-			const left = Math.max(0, Math.min(c.canvas.width - width, anchor - offset));
+			const offset = top - north >= 16 && align === 'center' ? width / 2 : anchor - west >= width - 6 ? width - 6 : 6;
+			const left = Math.max(west, Math.min(east - width, anchor - offset));
 			let below = false;
 			for (let i = 0; i < used; i++) {
 				const other = rows[i];
 				if (left < other.x + other.width + 2 && left + width + 2 > other.x && Math.abs(top - other.y) < 22) {
-					if (other.y < 22) below = true;
+					if (other.y - north < 22) below = true;
 					top = other.y + (below ? 22 : -22);
 					i = -1;
 				}

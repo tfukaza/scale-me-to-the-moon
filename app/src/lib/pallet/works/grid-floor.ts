@@ -1,9 +1,9 @@
-import { opposite, exitFor, coupling, tileOwners, clockwise, returnTile, isRouter, waitingIntake, type Block, type Direction, type Grid } from '../../game/resources/module-grid';
+import { opposite, exitFor, coupling, tileOwners, clockwise, returnTile, isRouter, waitingIntake, type Block, type Direction, type Grid, type Trace } from '../../game/resources/module-grid';
 import { aperture } from '../cargo';
 import { settledQueueShutter } from '../vault';
 import { WorkshopCamera, halfTile } from '$lib/render/workshop-camera';
 import { Platform } from '../../game/placeables/entities';
-import { type ProgramTrace, type QueryOptions, claimStaging, commitLamps, coupled, departureStaging, followStaging, gridDrives, inBelt, intakeInlet, liftDepth, mergeTrays, outBelt, packRack, packTrays, refusedPackMotion, trainMotion, type Drive, type GridMotion } from './grid-motion';
+import { type QueryOptions, claimStaging, commitLamps, coupled, departureStaging, followStaging, gridDrives, inBelt, intakeInlet, liftDepth, mergeTrays, outBelt, packRack, packTrays, refusedPackMotion, trainMotion, type Drive, type GridMotion } from './grid-motion';
 import { elapsedFrames } from '../../ui/animation-frames';
 import { gridCargo as cargo, gridLoad, kitFrame, pipeFrame, renditionFrame } from './grid-cargo';
 import frames from './module-grid.json';
@@ -302,7 +302,7 @@ export function gridCastings(grid: Grid, width: number, query?: QueryOptions) {
 }
 
 export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnType<typeof gridLayout>,
-	grid: Grid, traces: readonly ProgramTrace[], kit = false, broker = false,
+	grid: Grid, traces: readonly Trace[], kit = false, broker = false,
 	query?: QueryOptions, paired = false, skirting = true) {
 	const ctx = canvas.getContext('2d')!;
 	const { w, h, centers, order, width } = layout;
@@ -334,7 +334,7 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 	const depth = (p: GridMotion) => centers[p.index].y + p.y;
 	const backToFront = (a: GridMotion, b: GridMotion) => depth(a) - depth(b) || a.index - b.index;
 
-	return (now: number, reduced = false, tracking?: number, failed = false, outline = -1, focus?: ProgramTrace,
+	return (now: number, reduced = false, tracking?: number, failed = false, outline = -1, focus?: Trace,
 		blockedBy?: number, edges?: number[], trail?: number[], belt = conveyorPhase(now, reduced)) => {
 		// Resizing the backing raster resets the context flags.
 		ctx.imageSmoothingEnabled = false;

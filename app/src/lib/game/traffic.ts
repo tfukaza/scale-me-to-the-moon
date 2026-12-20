@@ -45,8 +45,6 @@ export interface TrafficView {
 	readonly stays: readonly TrafficStay[];
 	/** The simulated time up to which entries are complete. */
 	readonly now: number;
-	/** The records of floors mounted on this one, already in this floor's machine ids and on its clock. */
-	readonly mounted?: readonly TrafficView[];
 	/** Trays crossing server platforms' modules: each walk's cells and times, by the platform it crosses. */
 	readonly walks?: readonly TrafficWalk[];
 }

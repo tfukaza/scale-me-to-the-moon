@@ -1,5 +1,5 @@
-import { exitFor, sharedLift, returnTile, tileOwners, type Grid } from '../game/resources/module-grid';
-import { spillMotion, type ProgramTrace } from '../pallet/works/grid-motion';
+import { exitFor, sharedLift, returnTile, tileOwners, type Grid, type Trace } from '../game/resources/module-grid';
+import { spillMotion } from '../pallet/works/grid-motion';
 import { conveyorPhase, gridLayout, gridPainter, intakeShutterArt, moduleArt, packHatchArt, paintDeckEdge, paintDeckLoadWindow } from '../pallet/works/grid-floor';
 import { serviceDeckRise } from './deck-grid';
 import { gridCargo } from '../pallet/works/grid-cargo';
@@ -72,7 +72,7 @@ function fittedRoof(art: RoofArt, grid: Grid, mount: MountedRoof['mount']) {
 	const raster = document.createElement('canvas');
 	raster.width = layout.w;
 	raster.height = layout.h;
-	const tickets: ProgramTrace[] = [];
+	const tickets: Trace[] = [];
 	const rack = grid.some(block => block?.kind === 'pack');
 	const renderer = () => gridPainter(raster, art, layout, grid, tickets, true, false, undefined, false, false);
 	let paint = renderer();
@@ -83,11 +83,11 @@ function fittedRoof(art: RoofArt, grid: Grid, mount: MountedRoof['mount']) {
 	let rasterVersion = 0;
 	let shadowVersion = -1;
 	function draw(ctx: CanvasRenderingContext2D, x: number, y: number, now: number, still: boolean,
-		traces: readonly ProgramTrace[], selected?: number, focus?: number, belt = -1, shaded = false) {
+		traces: readonly Trace[], selected?: number, focus?: number, belt = -1, shaded = false) {
 		const resting = !traces.length && selected === undefined;
 		if (!idle || !resting || belt !== phase) {
 			tickets.length = 0;
-			let ticket: ProgramTrace | undefined;
+			let ticket: Trace | undefined;
 			for (const trace of traces) {
 				tickets.push(trace);
 				if (trace.id === focus) ticket = trace;

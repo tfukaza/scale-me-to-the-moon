@@ -27,7 +27,7 @@
 	import { machines } from '$lib/factory/topology';
 	import { liveCourse } from '$lib/campaign/live/course';
 	import { maxTier, setupOf } from '$lib/campaign/live/level';
-	import { buildingAt, cableAt, CraneSignals, liveCamera, paintLive, SpillSignals, SpriteSheets, type LiveView } from './live-paint';
+	import { buildingAt, cableAt, CraneSignals, liveCamera, LossSignals, paintLive, SpriteSheets, type LiveView } from './live-paint';
 	import BuildingThumb from './BuildingThumb.svelte';
 	import ModulePicker from './ModulePicker.svelte';
 	import { ghostTiles, mounting, seated, type ModuleChoice } from './platform-modules';
@@ -68,7 +68,8 @@
 	let pan = { x: 0, y: 0 };
 	const sheets = new SpriteSheets(() => {});
 	const craneSignals = new CraneSignals();
-	const spillSignals = new SpillSignals();
+	const lossSignals = new LossSignals();
+	let lossSounded = -Infinity;
 	const down = new Set<string>();
 
 	/** Opens `entry`: its saved attempt when there is one, otherwise a new attempt on its starting floor. */
@@ -192,10 +193,14 @@
 		const now = loop.clock.playhead;
 		const docks = new Set(live.floor.buildings().filter(b => b.def.art === 'modem').map(b => b.id));
 		const crane = craneSignals.update(live.world.traffic, docks, now, realMs);
-		if (spillSignals.update(live.world.traffic, now, realMs)) playCue('spill');
+		// One sound for a run of losses, not one for each.
+		if (lossSignals.update(live.world.traffic, now, realMs) && realMs - lossSounded > 350) {
+			lossSounded = realMs;
+			playCue('spill');
+		}
 		paintLive(c, {
 			floor: live.floor, board: live.world.board, traffic: live.world.traffic, now,
-			down: live.world.downAt(now, down), realMs, selected, hover, pending, ghost, lead, zones: current.level.zones, cell: cellHover, crane, spills: spillSignals,
+			down: live.world.downAt(now, down), realMs, selected, hover, pending, ghost, lead, zones: current.level.zones, cell: cellHover, crane, losses: lossSignals,
 		}, sheets);
 		coachBox = locate(coaching?.step.target, coachBox);
 	}

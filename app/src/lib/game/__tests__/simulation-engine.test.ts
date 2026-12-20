@@ -741,6 +741,22 @@ describe('live service', () => {
 		const served = LiveFloor.open(floorSetup);
 		served.advanceTo(1500);
 		expect(served.world.meters.value('uptime')).toBeGreaterThan(90);
+		// One record with no gap between a fiber and the deck: a tray stands on the In the moment its request's
+		// light lands, and each Call sends as its fiber lights and takes the answer as the reply lands.
+		const record = served.world.traffic;
+		let joined = 0;
+		for (const { node, trace } of record.walks!) {
+			if (trace.end > 1400) continue;
+			const legs = record.legs.filter(l => l.id === trace.id);
+			if (!legs.length) continue;
+			expect(legs.some(l => l.to === node && !l.reply && l.t1 === trace.steps[0].arrive)).toBe(true);
+			for (const { call } of trace.steps) if (call) {
+				expect(legs.some(l => l.from === node && !l.reply && Math.abs(l.t0 - call.depart) < 1e-6)).toBe(true);
+				expect(legs.some(l => l.from === node && l.reply && Math.abs(l.t1 - call.returned) < 1e-6)).toBe(true);
+				joined++;
+			}
+		}
+		expect(joined).toBeGreaterThan(10);
 		// Lifting the Call unplugs the database cable: the service stops reaching storage.
 		const call = served.floor.toRecord().buildings.find(b => b.id === 'app')!.modules!.find(m => m.type === 'read')!;
 		expect(served.run({ kind: 'unmount', id: call.id, host: 'app' })).toBeUndefined();

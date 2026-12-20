@@ -1,21 +1,6 @@
 import type { Point } from '../../game/polyline';
 import { beltPitch, clockwise, coupling, exitFor, isRouter, isSplitter, neighbor, opposite, tileOwners, type Block, type Call, type Direction, type Grid, type Step, type Trace, type TrainTrace } from '../../game/resources/module-grid';
-import type { RequestSlip } from '../../game/resources/order';
 
-/** A walk as the deck draws it: the engine's trace, plus where its tray waits at a Pack or a merge. */
-export type ProgramTrace = Trace & {
-	/** The tray is held at a Pack with the others it will be packed with. */
-	readonly parkedAtPack?: boolean;
-	readonly packInputs?: readonly Trace[];
-	/** A refused tray stays on the deck only while the Pack clears it. */
-	readonly packRefusal?: { readonly clearAt: number; readonly until: number };
-	/** A write kept in two places: when the local copy committed, and when the far copy's acknowledgement came back. */
-	readonly pair?: { readonly local?: number; readonly ack?: number };
-	/** When the request's result was settled, if before the walk's end. */
-	readonly outcome?: { readonly at: number };
-	/** What the customer asked for, for the label on the tray. */
-	readonly submission?: RequestSlip;
-};
 /** The fields and row limits a query module can be set to. */
 export interface QueryOptions {
 	readonly fields: readonly { key: string; label: string; cargo?: string }[];
@@ -58,7 +43,7 @@ const liftPose = (lift: number) => Math.round(-lift * 4 / liftDepth) - 1;
 /** One lamp per commitment requested by this Call. The remote lamp
  * needs the returning ACK, not just the remote write. If the return
  * stroke is lost, the dispatch can still have a local commit. */
-export function commitLamps(index: number, both: boolean, traces: readonly ProgramTrace[]) {
+export function commitLamps(index: number, both: boolean, traces: readonly Trace[]) {
 	const visits: { start: number; end: number; local: number; confirmed: number }[] = [];
 	for (const t of traces) {
 		if (!t.pair || t.initial === undefined) continue;
@@ -202,7 +187,7 @@ function filingVisit(step: Step) {
 
 /** A partial order stays filed in the die after its carrier clears the
  * receiver. Replay the recorded sheet count until the first crimp. */
-export function packRack(index: number, traces: readonly ProgramTrace[], grid?: Grid) {
+export function packRack(index: number, traces: readonly Trace[], grid?: Grid) {
 	const changes: { at: number; ready: number; sheets: number; filingAt?: number }[] = [];
 	for (const { steps, parkedAtPack, stop } of traces) {
 		if (parkedAtPack) continue;
@@ -422,7 +407,7 @@ function seatMerge(pallet: GridMotion, direction: Direction, lane: 0 | 1, stride
 	return pallet;
 }
 
-function incomingMerge(trace: ProgramTrace, step: Step, next: Step | undefined, grid?: Grid, width?: number) {
+function incomingMerge(trace: Trace, step: Step, next: Step | undefined, grid?: Grid, width?: number) {
 	if (next?.merge?.lane !== undefined) return { index: next.index, lane: next.merge.lane };
 	if (next || trace.stop || trace.mergeLane === undefined || step.out === undefined || !grid || !width) return;
 	const block = grid[step.index];
@@ -454,7 +439,7 @@ function leaveMerge(input: Trace, merge: Step, next: Step, progress: number, str
 
 /** Follow the same measured belt contacts half a tile behind the lead
  * tray. The Pack press draws the rear tray in from its own inlet lip. */
-export function mergeTrays(trace: ProgramTrace, now: number, stride: Point, grid: Grid,
+export function mergeTrays(trace: Trace, now: number, stride: Point, grid: Grid,
 	lead: GridMotion | undefined, loads: GridMotion[]) {
 	const rear = trace.mergeInputs?.[0], steps = trace.steps;
 	const [merge, next] = steps;
@@ -486,7 +471,7 @@ export function mergeTrays(trace: ProgramTrace, now: number, stride: Point, grid
 
 /** Park the earlier trays on their own lips. Draw them into the die
  * during the reserved collecting stroke before the jaws close. */
-export function packTrays(trace: ProgramTrace, now: number, stride: Point, loads: GridMotion[]) {
+export function packTrays(trace: Trace, now: number, stride: Point, loads: GridMotion[]) {
 	const inputs = trace.packInputs;
 	const step = trace.steps[0];
 	if (!inputs || !step || now < step.arrive) return;
@@ -503,7 +488,7 @@ export function packTrays(trace: ProgramTrace, now: number, stride: Point, loads
 /** A query car uses the same well and conveyor contacts as a scalar call.
  * The public train uses Reply's bed. Both sample the intervals booked by
  * the simulator for that car, including waits between successive cars. */
-export function trainMotion(trace: ProgramTrace, now: number, stride: Point, grid: Grid,
+export function trainMotion(trace: Trace, now: number, stride: Point, grid: Grid,
 	width: number, loads: GridMotion[], drives: Drive[]) {
 	const previousCount = loads.length;
 	function sample(train: TrainTrace, reply: boolean) {
@@ -563,7 +548,7 @@ export function trainMotion(trace: ProgramTrace, now: number, stride: Point, gri
  * an empty cell or the deck's rim it slides off and falls; onto a module that refuses it, it stalls just inside. The
  * spill lasts `spillMs` past the last step, and the trace ends where the tray bursts.
  */
-export function spillMotion(trace: ProgramTrace, now: number, stride: Point, grid: Grid, width: number): GridMotion | undefined {
+export function spillMotion(trace: Trace, now: number, stride: Point, grid: Grid, width: number): GridMotion | undefined {
 	const last = trace.steps.at(-1);
 	if (!trace.stop || !last || last.out === undefined || now < last.end || now > trace.end) return;
 	const span = Math.max(1e-6, trace.end - last.end);
@@ -588,7 +573,7 @@ export function spillMotion(trace: ProgramTrace, now: number, stride: Point, gri
 }
 
 /** Sample a measured trace in tile-local art pixels. Positive lift is up. */
-export function gridMotion(trace: ProgramTrace, now: number, stride: Point, grid?: Grid, width?: number): GridMotion | undefined {
+export function gridMotion(trace: Trace, now: number, stride: Point, grid?: Grid, width?: number): GridMotion | undefined {
 	const steps = trace.steps;
 	if (!steps.length || now < steps[0].arrive) return;
 	if (trace.stop && grid && width && steps.at(-1)!.out !== undefined && now >= steps.at(-1)!.end)
@@ -771,7 +756,7 @@ export function gridMotion(trace: ProgramTrace, now: number, stride: Point, grid
 	return pallet;
 }
 
-export function refusedPackMotion(trace: ProgramTrace, now: number, stride: Point, grid: Grid, width: number) {
+export function refusedPackMotion(trace: Trace, now: number, stride: Point, grid: Grid, width: number) {
 	const committed = trace.steps.at(-1);
 	const window = trace.packRefusal;
 	if (trace.stop !== 'schema' || !window || !committed || grid[committed.index]?.kind !== 'pack' ||
@@ -807,7 +792,7 @@ export function inBelt(block: Block, side: Direction) {
 
 /** Append only the parts moved by this request. A second request can operate
  * the other lift on the same call while the first is waiting for the CPU. */
-export function gridDrives(trace: ProgramTrace, now: number, stride: Point, grid: Grid, drives: Drive[] = [], width?: number) {
+export function gridDrives(trace: Trace, now: number, stride: Point, grid: Grid, drives: Drive[] = [], width?: number) {
 	const pallet = gridMotion(trace, now, stride, grid, width);
 	const steps = trace.steps;
 	const parked = trace.parkedAtMerge && steps.at(-1)?.merge;

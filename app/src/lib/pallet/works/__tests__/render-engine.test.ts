@@ -9,7 +9,6 @@ import { serviceDeckRise } from '../../../factory/deck-grid';
 import { roofMount } from '../../../factory/open-roof';
 import { conveyorPhase, gridCastings, kitFrame } from '../grid-floor';
 import { claimStaging, coupled, departureStaging, followStaging, gridDrives, gridMotion, intakeInlet, liftDepth, mergeTrays, packRack, packTrays, trainMotion, type Drive, type GridMotion } from '../grid-motion';
-import type { ProgramTrace } from '../grid-motion';
 import { atOffset, placedAt, WorkshopCamera } from '$lib/render/workshop-camera';
 import { QueueLine, type Delivery } from '../../../game/resources/broker';
 import { fiber } from '../../fiber';
@@ -22,6 +21,13 @@ import { InferenceStream } from '../../../campaign/ai-workload';
 import mysqlAtlas from '../mysql.json';
 import { deckBounds, machineGrid, type Board } from '../../../factory/topology';
 import type { TrafficLeg } from '../../../game/traffic';
+import { liveCamera, LossSignals } from '../../live/live-paint';
+import { cablePath } from '../../live/live-cable';
+import { Floor } from '../../../game/placeables/floor';
+import { Platform } from '../../../game/placeables/entities';
+import { portOf } from '../../../game/placeables/ports';
+import { servingLayout } from '../../../game/placeables/layouts';
+import { lossHoldMs } from '../packet-burst';
 
 const board = { w: 960, h: 560 };
 const base = { u: 0, v: 0, z: 0, pad: 0, tiles: 4 };
@@ -152,7 +158,7 @@ it('starts both committed Splitter loads at the divider and reaches a booked inl
 	expect(gridMotion(brieflyWaiting, 17, stride, grid)).toMatchObject({ x: -12, y: -7 });
 
 	const fitted = grid.with(7, { kind: 'merge', direction: 2 });
-	const parked: ProgramTrace = { ...branch(1, 15), end: 15, parkedAtMerge: true,
+	const parked: Trace = { ...branch(1, 15), end: 15, parkedAtMerge: true,
 		steps: [{ ...divider, out: 1 }, { index: 7, arrive: 15, start: 15, end: 15, merge: { lane: 0, received: 1, total: 2 } }] };
 	expect(gridMotion(parked, 15, stride, fitted)).toMatchObject({ index: 7, x: 24, y: -14 });
 	expect(gridMotion(parked, 19, stride, fitted)).toMatchObject({ index: 7, x: -6, y: 3.5 });
@@ -160,7 +166,7 @@ it('starts both committed Splitter loads at the divider and reaches a booked inl
 
 it('keeps the two live Pack inputs and the committed output on their physical path', () => {
 	const stride = { x: 24, y: 14 };
-	const first: ProgramTrace = { id: 1, key: 'x', initial: 'cone', at: 0, end: 10, parkedAtPack: true, steps: [
+	const first: Trace = { id: 1, key: 'x', initial: 'cone', at: 0, end: 10, parkedAtPack: true, steps: [
 		{ index: 3, arrive: 0, start: 0, end: 10, out: 0 },
 		{ index: 4, arrive: 10, start: 10, end: 10 },
 	] };
@@ -168,7 +174,7 @@ it('keeps the two live Pack inputs and the committed output on their physical pa
 		{ index: 1, arrive: 0, start: 0, end: 12, out: 1 },
 		{ index: 4, arrive: 12, start: 12, end: 12 },
 	] };
-	const merged: ProgramTrace = { id: 3, key: 'x', at: 12, end: 20, packInputs: [first, last],
+	const merged: Trace = { id: 3, key: 'x', at: 12, end: 20, packInputs: [first, last],
 		steps: [{ index: 4, arrive: 12, start: 12, end: 20 }] };
 	expect(gridMotion(first, 11, stride)).toMatchObject({ index: 4, x: -12, y: -7, lift: 0, value: 'cone' });
 	const collected: GridMotion[] = [];
@@ -176,7 +182,7 @@ it('keeps the two live Pack inputs and the committed output on their physical pa
 	expect(collected).toMatchObject([{ index: 4, x: -12, y: -7, lift: 0, value: 'cone' }]);
 	expect(gridMotion(merged, 12, stride)).toMatchObject({ index: 4, x: 12, y: -7, lift: 0, value: 'nozzle' });
 	expect(gridMotion(merged, 19.99, stride)).toMatchObject({ index: 4, x: 0, y: 0, lift: 0, value: 'nozzle' });
-	const committed: ProgramTrace = { ...merged, end: 27, steps: [
+	const committed: Trace = { ...merged, end: 27, steps: [
 		{ ...merged.steps[0], packed: 'rocket', out: 0 },
 		{ index: 5, arrive: 20, start: 20, end: 27 },
 	] };
@@ -189,14 +195,14 @@ it('parks the Merge lanes separately and walks the joined payload into Pack thro
 	const stride = { x: 24, y: 14 };
 	const grid: Grid = [null, { kind: 'turn', direction: 1 }, null, { kind: 'turn', direction: 0 },
 		{ kind: 'merge', direction: 0 }, { kind: 'pack', direction: 1 }, null, null, null];
-	const first: ProgramTrace = { id: 1, key: 'x', initial: 'cone', at: 0, end: 10, parkedAtMerge: true, steps: [
+	const first: Trace = { id: 1, key: 'x', initial: 'cone', at: 0, end: 10, parkedAtMerge: true, steps: [
 		{ index: 3, arrive: 0, start: 0, end: 10, out: 0 },
 		{ index: 4, arrive: 10, start: 10, end: 10, merge: { lane: 0, received: 1, total: 2 } },
 	] };
-	const last: ProgramTrace = { id: 2, key: 'x', initial: 'nozzle', at: 0, end: 12, mergeLane: 1, steps: [
+	const last: Trace = { id: 2, key: 'x', initial: 'nozzle', at: 0, end: 12, mergeLane: 1, steps: [
 		{ index: 1, arrive: 0, start: 0, end: 12, out: 1 },
 	] };
-	const joined: ProgramTrace = { id: 3, key: 'x', at: 12, end: 24, mergeInputs: [first, { ...last, steps: [
+	const joined: Trace = { id: 3, key: 'x', at: 12, end: 24, mergeInputs: [first, { ...last, steps: [
 		...last.steps, { index: 4, arrive: 12, start: 12, end: 12, merge: { lane: 1, received: 2, total: 2 } },
 	] }], steps: [
 		{ index: 4, arrive: 12, start: 12, end: 12, out: 0, merge: { received: 2, total: 2 } },
@@ -207,7 +213,7 @@ it('parks the Merge lanes separately and walks the joined payload into Pack thro
 	expect(across.x).toBeCloseTo(-6);
 	expect(across.y).toBeCloseTo(3.5);
 	expect(gridMotion(first, 15, stride, grid)).toMatchObject({ index: 4, x: 6, y: -3.5, value: 'cone' });
-	const tailAt = (trace: ProgramTrace, now: number, fitted = grid) => {
+	const tailAt = (trace: Trace, now: number, fitted = grid) => {
 		const loads: GridMotion[] = [];
 		mergeTrays(trace, now, stride, fitted, gridMotion(trace, now, stride, fitted), loads);
 		return loads[0];
@@ -224,7 +230,7 @@ it('parks the Merge lanes separately and walks the joined payload into Pack thro
 	expect(gridMotion(joined, 22, stride, grid)).toMatchObject({ index: 5, x: 0, y: 0, value: 'nozzle' });
 
 	const bend: Grid = [...grid.slice(0, 5), { kind: 'turn', direction: 1 }, null, null, { kind: 'pack', direction: 2 }];
-	const routed: ProgramTrace = { ...joined, end: 25, steps: [joined.steps[0],
+	const routed: Trace = { ...joined, end: 25, steps: [joined.steps[0],
 		{ index: 5, arrive: 12, start: 12, end: 16, out: 1 },
 		{ index: 8, arrive: 16, start: 17, end: 25 },
 	] };
@@ -553,3 +559,56 @@ it('couples adjacent rows through a shared seam without joining nearby results f
 	expect(coupled(after, gridMotion(tail, 22, stride)!)).toBe(true);
 	expect(gridMotion(lead, 20.5, stride)).toEqual(seam);
 });
+
+it('shows each lost packet once where it was lost: on a deck, at a building or on a fiber', () => {
+	const leg = (id: number, from: string, to: string, t1: number, lost: boolean, reply = false) =>
+		({ id, kind: 'read' as const, key: id, cable: from + '>' + to, from, to, t0: t1 - 4, t1, reply, lost });
+	const stay = (id: number, node: string, end: number, lost: boolean) =>
+		({ id, kind: 'read' as const, key: id, node, arrive: end - 2, start: end - 1, end, rejected: lost, lost });
+	const tray: Trace = { id: 7, key: '7', at: 8, end: 12, stop: 'unwired', steps: [{ index: 0, arrive: 8, start: 8, end: 12, out: 0 }] };
+	const traffic = {
+		legs: [leg(1, 'modem', 'app', 5, false), leg(2, 'app', 'db', 9, true), leg(3, 'app', 'modem', 9, true, true)],
+		stays: [stay(4, 'db', 10, true), stay(5, 'db', 11, true), stay(6, 'db', 11, false), stay(7, 'app', 12, true)],
+		walks: [{ node: 'app', trace: tray }],
+		now: 30,
+	};
+	const losses = new LossSignals();
+	expect(losses.update(traffic, 4, 1000)).toBe(0);
+	// One request lost on the fiber, two turned away at the database, one tray spilled on the deck. The error on
+	// its way home and the platform's refusal of the spilled tray's request are the same losses, not more.
+	expect(losses.update(traffic, 20, 1016)).toBe(4);
+	expect([...losses.places()].map(({ node, cable, count }) => ({ node, cable, count })))
+		.toEqual([{ node: 'db', cable: undefined, count: 2 }, { node: undefined, cable: 'app>db', count: 1 }]);
+	expect(losses.age(7, 1516)).toBe(500);
+	expect(losses.update(traffic, 21, 1032)).toBe(0);
+	// A callout holds for its time and then clears.
+	losses.update(traffic, 22, 1016 + lossHoldMs + 1);
+	expect([...losses.places()]).toEqual([]);
+});
+
+it('ends every cable on a platform at the edge of the cell its In or Call stands on', () => {
+	const floor = Floor.fromRecord({
+		buildings: [
+			{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+			{ id: 'app', type: 'nodejs', at: { u: 8, v: 1 }, modules: servingLayout('app', 4, 4) },
+			{ id: 'db', type: 'postgresql', at: { u: 16, v: -2 } },
+		],
+		cables: [{ id: 'c1', type: 'cable', from: 'modem', to: 'app' }, { id: 'c2', type: 'cable', from: 'app', to: 'db' }],
+	});
+	let ends = 0;
+	for (const cable of floor.cables()) for (const end of [cable.from, cable.to]) {
+		if (!(end instanceof Platform)) continue;
+		const port = portOf(cable, end)!;
+		const path = cablePath(cable.from, cable.to, cable.seats);
+		const tip = end === cable.from ? path[0] : path.at(-1)!;
+		// The light in the fiber stops where the tray appears: under the module, half a tile from its centre.
+		const cell = end.cellPosition(port.cell);
+		const foot = liveCamera.project({ u: cell.u, v: cell.v, z: 0 });
+		const half = liveCamera.project({ u: cell.u + 0.5, v: cell.v, z: 0 });
+		const reach = Math.hypot(half.x - foot.x, half.y - foot.y);
+		expect(Math.hypot(tip.x - foot.x, tip.y - foot.y)).toBeCloseTo(reach, 0);
+		ends++;
+	}
+	expect(ends).toBe(2);
+});
+
