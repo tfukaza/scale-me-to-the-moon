@@ -22,8 +22,8 @@ const rolePorts: Record<Role, { inputs: readonly Protocol[]; outputs: readonly P
 const small = { tiles: 2 } as const;
 const wide = { tiles: 2.5 } as const;
 const vault = { tiles: 3 } as const;
-/** The Node.js roof grid. Its rise is the deck height the roof art draws at. */
-export const nodeRoof = { cols: 6, rows: 6, rise: 12, storey: 14 } as const;
+/** The server platform's module deck. Its rise is the height the deck art draws at. */
+export const platformDeck = { cols: 4, rows: 4, rise: 12, storey: 14 } as const;
 
 type Entry = Omit<BuildingDef, 'inputs' | 'outputs'> & Partial<Pick<BuildingDef, 'inputs' | 'outputs'>>;
 function building(entry: Entry): BuildingDef {
@@ -38,8 +38,8 @@ export const buildings = {
 	cron: building({ name: 'Cron', category: 'Compute', roles: ['cron'], footprint: small, art: 'cron', instrument: true }),
 
 	// Application hosts
-	nodejs: building({ name: 'Server platform', category: 'Compute', roles: ['app', 'worker'], footprint: small, art: 'nodejs',
-		badge: 'nodejs', roof: nodeRoof, inputs: ['http', 'job'], outputs: ['http', 'query', 'event', 'job', 'record'],
+	nodejs: building({ name: 'Server platform', category: 'Compute', roles: ['app', 'worker'], footprint: { tiles: 4 }, art: 'nodejs',
+		badge: 'nodejs', deck: platformDeck, inputs: ['http', 'job'], outputs: ['http', 'query', 'event', 'job', 'record'],
 		shop: { kind: 'app', price: 8, tier: 'New Grad' } }),
 	'api-host': building({ name: 'Node.js API', category: 'Compute', roles: ['app', 'worker'], footprint: small, art: 'api-host' }),
 	'app-server': building({ name: 'App server', category: 'Compute', roles: ['app'], footprint: small, art: 'app-server' }),
@@ -122,7 +122,7 @@ export const buildings = {
 } satisfies Record<string, BuildingDef>;
 export type BuildingType = keyof typeof buildings;
 
-/** Roof modules on a platform. A packet spends `durationMs` in each one. */
+/** Modules on a server platform. A packet spends `durationMs` in each one. */
 export const modules = {
 	in: { name: 'Intake', durationMs: 7 },
 	turn: { name: 'Belt / Turn', durationMs: 4 },

@@ -54,6 +54,20 @@ export function waitingIntake(grid: Grid, trace: Trace, at: number) {
 }
 
 export type Stop = 'no-input' | 'multiple-inputs' | 'unwired' | 'backwards' | 'no-source' | 'cycle' | 'no-value' | 'already-saved' | 'schema' | 'packet-loss';
+/** Why a request stopped on a platform, for the player. */
+export const stopText: Record<Stop, string> = {
+	'packet-loss': 'The packet was lost on the fiber.',
+	schema: 'Call received a package of the wrong type.',
+	'no-input': 'Add an intake to receive requests.',
+	'multiple-inputs': 'Keep just one intake.',
+	unwired: 'The outgoing belt has no connection.',
+	backwards: 'The belt meets an output. Turn the inlet toward it.',
+	'no-source': 'Connect the Call to storage.',
+	cycle: 'A loop sent the pallet back to the same module.',
+	'no-value': 'Reply has no receipt or copy.',
+	'already-saved': 'Already saved. Send the receipt to Reply.',
+};
+
 export interface CallRefusal {
 	readonly detail: string;
 	readonly pool?: string;
@@ -188,6 +202,9 @@ const palletSpan = 1 / 2;
 export function moduleDuration(kind: Block['kind'], speed = 1): number {
 	return modules[kind].durationMs / speed;
 }
+
+/** How long a stopped tray rides on past its last module before it falls or stalls and bursts. Only the picture. */
+export const spillMs = 6;
 
 export function returnDuration(speed = 1): number {
 	return resumeMs / speed;
@@ -347,6 +364,55 @@ export function splitPaths(grid: Grid, width: number, index: number, visited: re
 	if (typeof a !== 'number') return a;
 	if (typeof b !== 'number') return b;
 	return [{ direction: first, target: a }, { direction: second, target: b }] as const;
+}
+
+/** Where a walk ends: at a Call that must hear back from storage, at the Reply, or stopped with a reason. */
+export type WalkEnd = { readonly call: number } | { readonly reply: number } | { readonly stop: Stop | 'unsupported' };
+
+/**
+ * The modules a tray crosses on a platform, from the In (`from` unset) or out of a Call that heard back (`from` the
+ * Call, `found` whether storage had the row), until it reaches the next Call, the Reply or a stop. `value` is what
+ * the tray carries, which a Filter tests. `visited` is the tray's path so far, plain data so a saved run can resume
+ * it. This is the one routing rule for every service that runs a platform's modules.
+ */
+export function walkModules(grid: Grid, width: number, visited: readonly number[], value: string | undefined,
+	from?: { readonly call: number; readonly found: boolean }): { cells: number[]; outs: (Direction | undefined)[]; side?: Direction; end: WalkEnd } {
+	const cells: number[] = [], outs: (Direction | undefined)[] = [];
+	if (!tileOwners(grid, width)) return { cells, outs, end: { stop: 'unwired' } };
+	const path = [...visited];
+	let index: number, out: Direction | undefined;
+	const side = from && exitFor(grid[from.call]!, from.found);
+	const done = (end: WalkEnd) => ({ cells, outs, side, end });
+	if (from) {
+		index = from.call;
+		out = side;
+	} else {
+		const intake = intakeIndex(grid);
+		if (typeof intake !== 'number') return done({ stop: intake });
+		index = intake;
+	}
+	for (;;) {
+		if (out === undefined) {
+			cells.push(index);
+			outs.push(undefined);
+			path.push(index);
+			const block = grid[index]!;
+			if (block.kind === 'read' && cells.length > 1) return done({ call: index });
+			if (block.kind === 'reply') return done({ reply: index });
+			if (block.kind !== 'in' && block.kind !== 'turn' && !(block.kind === 'filter' && !isSplitter(block)))
+				return done({ stop: 'unsupported' });
+			const step = { index, arrive: 0, start: 0, end: 0 } as Step;
+			routeStep(step, block, undefined, value);
+			out = step.out;
+			if (out === undefined) return done({ stop: 'unwired' });
+			// The tray leaves this way, whether or not anything takes it on the other side.
+			outs[outs.length - 1] = out;
+		}
+		const next = nextModule(grid, width, index, out, path);
+		if (typeof next !== 'number') return done({ stop: next });
+		index = next;
+		out = undefined;
+	}
 }
 
 export interface GridProgram {

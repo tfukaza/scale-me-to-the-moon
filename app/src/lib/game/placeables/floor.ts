@@ -1,7 +1,7 @@
 // The one mutation API for a floor of placeables. Place, move and remove
 // buildings, mount modules on platforms and lay cables between ports here;
 // callers never edit the entity lists directly.
-import type { FloorRecord, Footprint, Role, WorldPoint } from './defs';
+import type { CableRecord, FloorRecord, Footprint, Role, WorldPoint } from './defs';
 import { buildingDef, isBuildingType, portsMatch, type CableType, type ModuleType } from './catalog';
 import { Building, Cable, Platform } from './entities';
 
@@ -43,7 +43,7 @@ export class Floor {
 	static building(type: string, at: WorldPoint, id: string,
 		options: { role?: Role; size?: Footprint; grid?: Platform['grid'] } = {}) {
 		if (!isBuildingType(type)) throw new RangeError('Unknown building type ' + type);
-		return buildingDef(type).roof ? new Platform(id, type, at, options.role, options.size, options.grid)
+		return buildingDef(type).deck ? new Platform(id, type, at, options.role, options.size, options.grid)
 			: new Building(id, type, at, options.role, options.size);
 	}
 	move(id: string, at: WorldPoint) {
@@ -67,11 +67,11 @@ export class Floor {
 		return host instanceof Platform ? host.mount(id, type, cell, direction) : undefined;
 	}
 	/** Lays a cable when an output of `from` matches an input of `to`. */
-	connect(fromId: string, toId: string, type: CableType = 'cable', options: { id?: string; reply?: 'block' } = {}) {
+	connect(fromId: string, toId: string, type: CableType = 'cable', options: { id?: string; reply?: 'block'; seats?: CableRecord['seats'] } = {}) {
 		const from = this.byId.get(fromId), to = this.byId.get(toId);
 		if (!from || !to || from === to || !portsMatch(from.def, to.def)) return;
 		if (this.cableList.some((c) => c.from === from && c.to === to)) return;
-		const cable = new Cable(options.id ?? this.nextId(type), type, from, to, options.reply);
+		const cable = new Cable(options.id ?? this.nextId(type), type, from, to, options.reply, options.seats);
 		this.cableList.push(cable);
 		return cable;
 	}
@@ -94,13 +94,13 @@ export class Floor {
 			const building = floor.place(b.type, { u: b.at.u, v: b.at.v, z: 0 }, { id: b.id, role: b.role, size: b.size });
 			if (!building) throw new RangeError('Overlapping building ' + b.id);
 			for (const [key, value] of Object.entries(b.settings ?? {})) building.settings.set(key, value);
-			for (const m of b.roof ?? []) {
+			for (const m of b.modules ?? []) {
 				if (!(building instanceof Platform) || !building.mount(m.id, m.type as ModuleType, m.cell, m.direction))
 					throw new RangeError('Cannot mount ' + m.id + ' on ' + b.id);
 			}
 		}
 		for (const c of record.cables) {
-			if (!floor.connect(c.from, c.to, c.type as CableType, { id: c.id, reply: c.reply }))
+			if (!floor.connect(c.from, c.to, c.type as CableType, { id: c.id, reply: c.reply, seats: c.seats }))
 				throw new RangeError('Cannot connect ' + c.id);
 		}
 		return floor;

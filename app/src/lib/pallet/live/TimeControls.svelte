@@ -17,7 +17,7 @@
 
 <nav class="time desktop-panel" aria-label="Time">
 	<ToolButton label={paused ? 'Play' : 'Pause'} help={(paused ? 'Play' : 'Pause') + ' (Space)'} icon={paused ? 'Play' : 'Pause'}
-		pressed={paused} onclick={ontoggle} />
+		data-ui="time.pause" pressed={paused} onclick={ontoggle} />
 	<div class="speeds" role="group" aria-label="Speed">
 		{#each liveSpeeds as s, i (s)}
 			<button type="button" class="speed" aria-pressed={speed === s && !paused} title={s + '× (' + (i + 1) + ')'}

@@ -45,6 +45,6 @@
 	.kit-body { min-height: 0; min-width: 0; padding: var(--ui-inset); overflow: auto; }
 	.kit-footer {
 		display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap;
-		gap: var(--ui-gap); padding: var(--ui-gap) var(--ui-inset); background: var(--lunar-inset);
+		gap: var(--ui-gap); padding: var(--ui-gap) var(--ui-inset);
 	}
 </style>

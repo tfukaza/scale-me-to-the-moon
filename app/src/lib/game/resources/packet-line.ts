@@ -9,8 +9,9 @@ import { kitInsert } from './order';
 import { RowStore } from './rows';
 import { valueMs } from './storage-access';
 import { ModuleLine, type ModuleStage } from './module-line';
-import { gridHost, type GridProgram, type Stop, type Trace } from './module-grid';
+import { gridHost, stopText, type GridProgram, type Stop, type Trace } from './module-grid';
 export type { GridProgram } from './module-grid';
+export { stopText } from './module-grid';
 import type { Mark, CacheChange } from '../packet-mark';
 import type { Supply } from './packing-slip';
 
@@ -82,18 +83,6 @@ export interface GridTrace extends Trace {
 	/** The actual client delivery or the mark where this request stopped. */
 	outcome?: Mark;
 }
-export const stopText: Record<Stop, string> = {
-	'packet-loss': 'The packet was lost on the fiber.',
-	schema: 'Call received a package of the wrong type.',
-	'no-input': 'Add an intake to receive requests.',
-	'multiple-inputs': 'Keep just one intake.',
-	unwired: 'The outgoing belt has no connection.',
-	backwards: 'The belt meets an output. Turn the inlet toward it.',
-	'no-source': 'Connect the Call to storage.',
-	cycle: 'A loop sent the pallet back to the same module.',
-	'no-value': 'Reply has no receipt or copy.',
-	'already-saved': 'Already saved. Send the receipt to Reply.',
-};
 export interface Route {
 	/** A connected local program replaces the fixed application stages. */
 	program?: GridProgram;

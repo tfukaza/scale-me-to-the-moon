@@ -8,20 +8,30 @@
 	import PickerWindow, { type PickerItem } from '$lib/ui/kit/PickerWindow.svelte';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
 	import TimeControls from './TimeControls.svelte';
+	import OrbitalTraffic from '$lib/factory/OrbitalTraffic.svelte';
 	import Objectives from './Objectives.svelte';
+	import CoachTip from './CoachTip.svelte';
+	import { currentStep, validateCoach, type CoachFacts } from './coach';
 	import { startPaceLoop } from '$lib/ui/pace-loop';
 	import { livePace, liveSpeeds } from '$lib/game/pace';
 	import { LiveFloor, type FloorCommand } from '$lib/game/live/live-floor';
 	import type { LiveSnapshot } from '$lib/game/live/world';
-	import { engineKindOf } from '$lib/game/live/floor-board';
+	import { engineKindOf, moduleProgram } from '$lib/game/live/floor-board';
+	import { tileOwners } from '$lib/game/resources/module-grid';
+	import { portOf } from '$lib/game/placeables/ports';
 	import { buildingDef, portsMatch, type BuildingType } from '$lib/game/placeables/catalog';
 	import { playCue, playPull } from '$lib/audio/cues';
-	import type { PlaneRecord } from '$lib/game/placeables/defs';
+	import type { CableRecord, PlaneRecord } from '$lib/game/placeables/defs';
+	import { edgeSeat, handSeat, intakeSeat, seatCell } from './live-cable';
+	import type { ModuleType } from '$lib/game/placeables/catalog';
 	import { machines } from '$lib/factory/topology';
 	import { liveCourse } from '$lib/campaign/live/course';
-	import { goalText } from './meter-format';
 	import { maxTier, setupOf } from '$lib/campaign/live/level';
-	import { buildingAt, cableAt, liveCamera, paintLive, spriteOf, SpriteSheets } from './live-paint';
+	import { buildingAt, cableAt, CraneSignals, liveCamera, paintLive, SpillSignals, SpriteSheets, type LiveView } from './live-paint';
+	import BuildingThumb from './BuildingThumb.svelte';
+	import ModulePicker from './ModulePicker.svelte';
+	import { ghostTiles, mounting, seated, type ModuleChoice } from './platform-modules';
+	import { Platform } from '$lib/game/placeables/entities';
 	import { loadCampaign, storeCampaign, type CampaignSave } from './live-save';
 
 	type Tool = { kind: 'select' } | { kind: 'build'; type: BuildingType } | { kind: 'cable' } | { kind: 'remove' };
@@ -39,24 +49,32 @@
 	let selected = $state<string>();
 	let hover = $state<string>();
 	let pending = $state<string>();
-	let ghost = $state<{ type: string; at: PlaneRecord; ok: boolean }>();
+	let ghost = $state<{ type: string; at: PlaneRecord; ok: boolean; size?: { tiles: number; depth: number } }>();
 	let notice = $state<string>();
 	let version = $state(0);
-	let pickerOpen = $state(false), levelsOpen = $state(false), logOpen = $state(false), objectivesOpen = $state(true);
+	let pickerOpen = $state(false), levelsOpen = $state(false), logOpen = $state(false), objectivesOpen = $state(false);
 	let wonOpen = $state(false);
-	let lead = $state<{ from: string; at: { x: number; y: number }; to?: string }>();
+	let lead = $state<{ from: string; at: { x: number; y: number }; to?: string; seats?: CableRecord['seats'] }>();
 	let undo: FloorCommand[][] = [];
+	/** The module picked in a platform's window, and how many times R has turned it. */
+	let armed = $state<{ choice: ModuleChoice; quarter: number }>();
+	let cellHover = $state.raw<LiveView['cell']>();
+	/** Where the coach's target is on screen, refreshed each frame because the floor pans and zooms. */
+	let coachBox = $state<{ x: number; y: number; w: number; h: number }>();
 
 	let canvas = $state<HTMLCanvasElement>();
 	let size = { w: 0, h: 0, dpr: 1 };
 	let zoom = $state(2);
 	let pan = { x: 0, y: 0 };
 	const sheets = new SpriteSheets(() => {});
+	const craneSignals = new CraneSignals();
+	const spillSignals = new SpillSignals();
 	const down = new Set<string>();
 
 	/** Opens `entry`: its saved attempt when there is one, otherwise a new attempt on its starting floor. */
 	function open(entry: (typeof liveCourse)[number], fresh: boolean) {
 		const attempt = fresh ? undefined : save.attempts[entry.key];
+		introOpen = !fresh;
 		if (attempt) {
 			try {
 				seed = attempt.seed;
@@ -66,7 +84,6 @@
 			}
 		}
 		seed = fresh ? seed + 1 : 1;
-		introOpen = !fresh;
 		return LiveFloor.open(setupOf(entry.level, seed));
 	}
 
@@ -81,6 +98,7 @@
 		undo = [];
 		wonOpen = false;
 		levelsOpen = false;
+		objectivesOpen = false;
 		version++;
 		const url = new URL(page.url);
 		url.searchParams.set('level', entry.key);
@@ -97,7 +115,8 @@
 	let loop: ReturnType<typeof startPaceLoop> | undefined;
 	onMount(() => {
 		loop = startPaceLoop({
-			active: () => !paused,
+			// The service waits behind the opening overview and starts with its Start button.
+			active: () => !paused && !introOpen,
 			pace: () => livePace,
 			speed: () => speed,
 			traffic: () => live.world.traffic,
@@ -165,20 +184,77 @@
 		if (!c || !loop) return;
 		const { w, h, dpr } = size;
 		c.setTransform(1, 0, 0, 1, 0, 0);
-		c.fillStyle = '#f4f5f7';
-		c.fillRect(0, 0, canvas!.width, canvas!.height);
+		// The floor is drawn over the orbital sky behind the canvas.
+		c.clearRect(0, 0, canvas!.width, canvas!.height);
 		c.imageSmoothingEnabled = false;
 		c.setTransform(dpr * zoom, 0, 0, dpr * zoom, Math.round(dpr * (w / 2 + pan.x)), Math.round(dpr * (h / 2 + pan.y)));
 		grid(c);
 		const now = loop.clock.playhead;
+		const docks = new Set(live.floor.buildings().filter(b => b.def.art === 'modem').map(b => b.id));
+		const crane = craneSignals.update(live.world.traffic, docks, now, realMs);
+		if (spillSignals.update(live.world.traffic, now, realMs)) playCue('spill');
 		paintLive(c, {
 			floor: live.floor, board: live.world.board, traffic: live.world.traffic, now,
-			down: live.world.downAt(now, down), realMs, selected, hover, pending, ghost, lead, zones: current.level.zones,
+			down: live.world.downAt(now, down), realMs, selected, hover, pending, ghost, lead, zones: current.level.zones, cell: cellHover, crane, spills: spillSignals,
 		}, sheets);
+		coachBox = locate(coaching?.step.target, coachBox);
+	}
+
+	// The coach reads what the floor shows (tool, picker, clock, buildings, cables) and points at the next control.
+	const coachFacts = $derived.by((): CoachFacts => {
+		void version;
+		const built = new Set<string>(), wired = new Set<string>(), fitted = new Set<string>();
+		for (const b of live.floor.buildings()) {
+			built.add(b.type);
+			if (b instanceof Platform) for (const m of b.modules) fitted.add(m.type);
+		}
+		for (const c of live.floor.cables()) {
+			wired.add(c.from.type + '|' + c.to.type);
+			wired.add(c.to.type + '|' + c.from.type);
+		}
+		return {
+			flags: { paused, picker: pickerOpen, objectives: objectivesOpen, won: snapshot.wonAt !== null,
+				platform: !!selected && live.floor.get(selected) instanceof Platform },
+			placing: tool.kind === 'build' ? tool.type : undefined, built, wired, fitted,
+		};
+	});
+	const coaching = $derived(current.level.coach && !introOpen ? currentStep(current.level.coach, coachFacts) : undefined);
+	$effect(() => {
+		const steps = current.level.coach;
+		if (!import.meta.env.DEV || !steps) return;
+		const problems = validateCoach(steps, name => name.startsWith('building.') || name.startsWith('module.') || ['tool.buildings', 'tool.objectives', 'time.pause', 'objectives.goals'].includes(name) || name.startsWith('picker.'));
+		if (problems.length) console.error(current.key + ': ' + problems.join('; '));
+	});
+
+	/** The screen box of a coach target: a control marked with data-ui, or a building of a type on the floor. */
+	function locate(target: string | undefined, last: typeof coachBox): typeof coachBox {
+		let box: typeof coachBox;
+		if (target?.startsWith('building.')) {
+			const type = target.slice('building.'.length);
+			const b = live.floor.buildings().find(x => x.type === type);
+			if (b && canvas) {
+				const rect = canvas.getBoundingClientRect(), { tiles, depth } = b.footprint();
+				const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([du, dv]) =>
+					liveCamera.project({ u: b.at.u + du * tiles / 2, v: b.at.v + dv * depth / 2, z: 0 }));
+				const top = liveCamera.anchor({ u: b.at.u, v: b.at.v, z: 0 }).y - 70;
+				const xs = corners.map(p => p.x), ys = corners.map(p => p.y);
+				const sx = (x: number) => rect.left + rect.width / 2 + pan.x + x * zoom;
+				const sy = (y: number) => rect.top + rect.height / 2 + pan.y + y * zoom;
+				const x = sx(Math.min(...xs)), y = sy(Math.min(top, ...ys));
+				box = { x, y, w: sx(Math.max(...xs)) - x, h: sy(Math.max(...ys)) - y };
+			}
+		} else if (target) {
+			const el = document.querySelector('[data-ui="' + target + '"]');
+			const r = el?.getBoundingClientRect();
+			if (r && r.width) box = { x: r.left, y: r.top, w: r.width, h: r.height };
+		}
+		// Keep the same object while nothing moved, so Svelte has nothing to redraw.
+		if (box && last && Math.abs(box.x - last.x) < 0.5 && Math.abs(box.y - last.y) < 0.5 && Math.abs(box.w - last.w) < 0.5 && Math.abs(box.h - last.h) < 0.5) return last;
+		return box;
 	}
 
 	function grid(c: CanvasRenderingContext2D) {
-		c.strokeStyle = '#e3e5e9';
+		c.strokeStyle = 'rgba(255, 255, 255, 0.07)';
 		c.lineWidth = 1 / zoom;
 		c.beginPath();
 		for (let i = -20; i <= 40; i++) {
@@ -190,12 +266,14 @@
 		c.stroke();
 	}
 
+	let lastDeck: PlaneRecord | undefined;
 	/** The view point and deck point under the pointer. */
 	function pointer(e: PointerEvent) {
 		const rect = canvas!.getBoundingClientRect();
 		const view = { x: (e.clientX - rect.left - rect.width / 2 - pan.x) / zoom, y: (e.clientY - rect.top - rect.height / 2 - pan.y) / zoom };
 		const deck = liveCamera.onPlane(view, 0);
-		return { view, deck: { u: deck.u, v: deck.v } };
+		lastDeck = { u: deck.u, v: deck.v };
+		return { view, deck: lastDeck };
 	}
 	const snap = (at: PlaneRecord) => ({ u: Math.round(at.u), v: Math.round(at.v) });
 
@@ -216,26 +294,52 @@
 		version++;
 	}
 
-	function place(type: BuildingType, at: PlaneRecord) {
-		const result = live.place(type, at);
+	function place(type: BuildingType, at: PlaneRecord, size?: { tiles: number; depth: number }) {
+		const result = live.place(type, at, { size });
 		if (typeof result === 'string') return say(result);
 		undo.push([{ kind: 'remove', id: result.id }]);
 		snapshot = live.world.snapshot();
 		version++;
 	}
 
-	function connect(a: string, b: string) {
-		let result = live.connect(a, b);
-		if (typeof result === 'string') result = live.connect(b, a);
+	function connect(a: string, b: string, seats?: CableRecord['seats']) {
+		let result = live.connect(a, b, 'cable', seats);
+		// The ports may only fit the other way round; the seats stay with their buildings.
+		if (typeof result === 'string') result = live.connect(b, a, 'cable', seats && { from: seats.to, to: seats.from });
 		if (typeof result === 'string') return say(result);
-		undo.push([{ kind: 'disconnect', id: result.id }]);
+		const inverse: FloorCommand[] = [{ kind: 'disconnect', id: result.id }];
+		// A cable that brings requests into a server platform plugs into its In module: the In appears where it lands.
+		const cable = live.floor.cables().find(c => c.id === result.id);
+		const host = cable?.to;
+		if (cable && host instanceof Platform && !intakeSeat(host)) {
+			const { col, row, inward } = seatCell(host, cable.seats?.to ?? edgeSeat(host, cable.from.at));
+			if (!moduleAt(host, col, row) && typeof live.mount(host.id, 'in', { col, row }, inward) !== 'string')
+				inverse.unshift({ kind: 'unmount', id: host.id + '/' + col + ',' + row, host: host.id });
+		}
+		// A cable out of a platform to storage plugs into a Call: the Call appears on the edge cell it leaves from,
+		// when a Call fits there (it faces out through its wall and needs the two cells beside it free).
+		const caller = cable?.from;
+		if (cable && caller instanceof Platform && !portOf(cable, caller)) {
+			const { col, row } = seatCell(caller, cable.seats?.from ?? edgeSeat(caller, cable.to.at));
+			const { cols, rows } = caller.grid, index = row * cols + col;
+			const call = seated({ kind: 'read', source: 'storage', direction: 3 }, index, cols, rows, 0);
+			const grid = [...moduleProgram(caller).grid];
+			grid[index] = call;
+			if (!moduleAt(caller, col, row) && tileOwners(grid, cols)) {
+				const { type, direction } = mounting(call);
+				if (typeof live.mount(caller.id, type, { col, row }, direction) !== 'string')
+					inverse.unshift({ kind: 'unmount', id: caller.id + '/' + col + ',' + row, host: caller.id });
+			} else say('A Call does not fit on that edge cell, so the cable carries nothing yet. Fit a Call where it plugs in.');
+		}
+		undo.push(inverse);
+		snapshot = live.world.snapshot();
 		version++;
 	}
 
 	function disconnect(id: string) {
 		const cable = live.floor.cables().find(c => c.id === id);
 		if (!cable) return;
-		act([{ kind: 'disconnect', id }], [{ kind: 'connect', id, from: cable.from.id, to: cable.to.id, type: cable.type as 'cable' }]);
+		act([{ kind: 'disconnect', id }], [{ kind: 'connect', id, from: cable.from.id, to: cable.to.id, type: cable.type as 'cable', seats: cable.seats }]);
 	}
 
 	function remove(id: string) {
@@ -245,7 +349,7 @@
 		const restore: FloorCommand[] = [{ kind: 'place', id, type: record.type, at: record.at, role: record.role, size: record.size }];
 		for (const [key, value] of Object.entries(record.settings ?? {})) restore.push({ kind: 'set', id, key, value });
 		for (const c of live.floor.cables()) if (c.from.id === id || c.to.id === id)
-			restore.push({ kind: 'connect', id: c.id, from: c.from.id, to: c.to.id, type: c.type as 'cable' });
+			restore.push({ kind: 'connect', id: c.id, from: c.from.id, to: c.to.id, type: c.type as 'cable', seats: c.seats });
 		act([{ kind: 'remove', id }], restore);
 		if (selected === id) selected = undefined;
 	}
@@ -270,8 +374,76 @@
 		version++;
 	}
 
-	/** A press either pans the floor (on empty deck) or pulls a cable out of the building under it. */
-	let drag: { x: number; y: number; pan: { x: number; y: number }; moved: boolean; from?: string } | undefined;
+	/** The module cell of `platform` under a deck point: one cell per tile across its footprint. */
+	function moduleCell(platform: Platform, at: PlaneRecord) {
+		const { tiles, depth } = platform.footprint(), { cols, rows } = platform.grid;
+		const col = Math.floor((at.u - (platform.at.u - tiles / 2)) * cols / tiles);
+		const row = Math.floor((at.v - (platform.at.v - depth / 2)) * rows / depth);
+		if (col < 0 || row < 0 || col >= cols || row >= rows) return;
+		const center = { u: platform.at.u - tiles / 2 + (col + 0.5) * tiles / cols, v: platform.at.v - depth / 2 + (row + 0.5) * depth / rows };
+		return { col, row, index: row * cols + col, center, z: platform.def.deck?.rise ?? 0 };
+	}
+	/** What the armed module would look like on `cell`: the cells it takes, whether it fits, and the module itself. */
+	function moduleGhost(platform: Platform, cell: NonNullable<ReturnType<typeof moduleCell>>): LiveView['cell'] {
+		const block = armed?.choice.block;
+		if (!block) return { at: cell.center, z: cell.z, ok: !!moduleAt(platform, cell.col, cell.row) };
+		const { cols, rows } = platform.grid, { tiles: across, depth } = platform.footprint();
+		const seat = seated(block, cell.index, cols, rows, armed!.quarter);
+		const { grid } = moduleProgram(platform);
+		const { tiles, ok: fits } = ghostTiles(grid, cols, cell.index, seat);
+		const centerOf = (i: number) => ({ u: platform.at.u - across / 2 + ((i % cols) + 0.5) * across / cols,
+			v: platform.at.v - depth / 2 + (Math.floor(i / cols) + 0.5) * depth / rows });
+		return { at: cell.center, z: cell.z, ok: fits, tiles: tiles.map(centerOf),
+			ghost: { block: seat, at: platform.at, cols, rows, index: cell.index } };
+	}
+	const moduleAt = (platform: Platform, col: number, row: number) =>
+		platform.modules.find(m => m.cell.col === col && m.cell.row === row && !m.cell.storey);
+
+	/** Fits the armed module on the cell of the selected platform under `at`, or lifts the module there. */
+	function fitModule(platform: Platform, at: PlaneRecord) {
+		if (!armed) return;
+		const cell = moduleCell(platform, at);
+		if (!cell) return;
+		const host = platform.id, here = moduleAt(platform, cell.col, cell.row);
+		const restore: FloorCommand[] = here ? [{ kind: 'mount', id: here.id, host, type: here.type as ModuleType, cell: here.cell, direction: here.direction }] : [];
+		const block = armed.choice.block;
+		if (!block) {
+			if (here) act([{ kind: 'unmount', id: here.id, host }], restore);
+			return;
+		}
+		const { type, direction } = mounting(seated(block, cell.index, platform.grid.cols, platform.grid.rows, armed.quarter));
+		const id = host + '/' + cell.col + ',' + cell.row;
+		act([...(here ? [{ kind: 'unmount', id: here.id, host } as FloorCommand] : []), { kind: 'mount', id, host, type, cell: { col: cell.col, row: cell.row }, direction }],
+			[{ kind: 'unmount', id, host }, ...restore]);
+		playCue('snap');
+	}
+
+	/** Moves a platform's In module to another edge cell. The cable plugged into it moves with it. */
+	function moveIntake(platform: Platform, to?: { col: number; row: number; inward: 'right' | 'down' | 'left' | 'up' }) {
+		const intake = platform.modules.find(m => m.type === 'in' && !m.cell.storey);
+		if (!intake || !to || (intake.cell.col === to.col && intake.cell.row === to.row)) return;
+		if (moduleAt(platform, to.col, to.row)) return say('Another module stands on that cell');
+		const host = platform.id, id = host + '/' + to.col + ',' + to.row;
+		act([{ kind: 'unmount', id: intake.id, host }, { kind: 'mount', id, host, type: 'in', cell: { col: to.col, row: to.row }, direction: to.inward }],
+			[{ kind: 'unmount', id, host }, { kind: 'mount', id: intake.id, host, type: 'in', cell: intake.cell, direction: intake.direction }]);
+		playCue('connect');
+	}
+
+	/** A press either pans the floor (on empty deck), pulls a cable out of the building under it, or, with a server
+	 * platform armed, drags out the platform's rectangle from the cell it started on. */
+	let drag: { x: number; y: number; pan: { x: number; y: number }; moved: boolean; from?: string; corner?: PlaneRecord; at?: PlaneRecord;
+		/** A press on a platform's In module slides the In (and the cable plugged into it) along the platform's edge. */
+		intake?: { platform: Platform; to?: { col: number; row: number; inward: 'right' | 'down' | 'left' | 'up' } } } | undefined;
+	/** Server platforms are dragged out between 3 and 8 cells a side; both end cells count. */
+	const platformSide = { min: 3, max: 8 };
+	const cellOf = (at: PlaneRecord) => ({ u: Math.floor(at.u), v: Math.floor(at.v) });
+	const sized = (type: BuildingType) => !!buildingDef(type).deck;
+	function rectangle(type: BuildingType, a: PlaneRecord, b: PlaneRecord) {
+		const tiles = Math.abs(b.u - a.u) + 1, depth = Math.abs(b.v - a.v) + 1;
+		const at = { u: (Math.min(a.u, b.u) + Math.max(a.u, b.u) + 1) / 2, v: (Math.min(a.v, b.v) + Math.max(a.v, b.v) + 1) / 2 };
+		const big = tiles >= platformSide.min && depth >= platformSide.min && tiles <= platformSide.max && depth <= platformSide.max;
+		return { type, at, size: { tiles, depth }, ok: big && !live.floor.occupied({ ...at, z: 0 }, { tiles, depth }) };
+	}
 	const fits = (a: string, b: string) => {
 		const x = live.floor.get(a), y = live.floor.get(b);
 		return !!x && !!y && a !== b && (portsMatch(x.def, y.def) || portsMatch(y.def, x.def));
@@ -280,11 +452,41 @@
 		if (e.button !== 0) return;
 		canvas!.setPointerCapture(e.pointerId);
 		const pulls = tool.kind === 'select' || tool.kind === 'cable';
-		const from = pulls ? buildingAt(live.floor, pointer(e).deck)?.id : undefined;
-		drag = { x: e.clientX, y: e.clientY, pan: { ...pan }, moved: false, from };
+		const { deck } = pointer(e);
+		const under = pulls ? buildingAt(live.floor, deck)?.id : undefined;
+		const from = armed && under === selected ? undefined : under;
+		const corner = tool.kind === 'build' && sized(tool.type) ? cellOf(deck) : undefined;
+		const host = tool.kind === 'select' && !armed && under ? live.floor.get(under) : undefined;
+		const pressed = host instanceof Platform ? moduleCell(host, deck) : undefined;
+		const intake = host instanceof Platform && pressed && moduleAt(host, pressed.col, pressed.row)?.type === 'in' ? { platform: host } : undefined;
+		drag = { x: e.clientX, y: e.clientY, pan: { ...pan }, moved: false, from: intake ? undefined : from, corner, at: deck, intake };
+		if (corner && tool.kind === 'build') ghost = rectangle(tool.type, corner, corner);
 	}
 	function onpointermove(e: PointerEvent) {
 		const { view, deck } = pointer(e);
+		if (drag?.corner && tool.kind === 'build') {
+			drag.moved = true;
+			ghost = rectangle(tool.type, drag.corner, cellOf(deck));
+			return;
+		}
+		if (drag?.intake) {
+			const { platform } = drag.intake;
+			const target = seatCell(platform, edgeSeat(platform, deck));
+			const { tiles, depth } = platform.footprint(), { cols, rows } = platform.grid;
+			const changed = target.col !== drag.intake.to?.col || target.row !== drag.intake.to?.row;
+			if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) <= 4) return;
+			if (!drag.moved) playCue('grab');
+			drag.moved = true;
+			if (!changed) return;
+			const taken = moduleAt(platform, target.col, target.row);
+			drag.intake.to = target;
+			cellHover = {
+				at: { u: platform.at.u - tiles / 2 + (target.col + 0.5) * tiles / cols, v: platform.at.v - depth / 2 + (target.row + 0.5) * depth / rows },
+				z: platform.def.deck?.rise ?? 0, ok: !taken || taken.type === 'in',
+			};
+			playCue('snap');
+			return;
+		}
 		if (drag) {
 			const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
 			if (drag.moved || Math.hypot(dx, dy) > 4) {
@@ -295,26 +497,51 @@
 					return;
 				}
 				const from = drag.from;
-				const to = buildingAt(live.floor, deck, 1, b => fits(from, b.id))?.id;
-				if (to && to !== lead?.to) playCue('snap');
+				const target = buildingAt(live.floor, deck, 1, b => fits(from, b.id)), to = target?.id;
+				// Each building chooses its own seat: a platform the edge cell under the pointer, others the closest edge.
+				const source = live.floor.get(from);
+				const fromSeat = source && drag.at ? handSeat(source, drag.at) : undefined, toSeat = target ? (target instanceof Platform && intakeSeat(target)) || handSeat(target, deck) : undefined;
+				const seats = fromSeat || toSeat ? { ...(fromSeat ? { from: fromSeat } : {}), ...(toSeat ? { to: toSeat } : {}) } : undefined;
+				const moved = seats?.to && (seats.to.side !== lead?.seats?.to?.side || seats.to.cell !== lead?.seats?.to?.cell);
+				if (to && (to !== lead?.to || moved)) playCue('snap');
 				else if (!to) playPull(Math.hypot(dx, dy));
-				lead = { from, at: view, to };
+				lead = { from, at: view, to, seats };
 				return;
 			}
 		}
 		hover = buildingAt(live.floor, deck)?.id;
-		if (tool.kind === 'build') {
+		const platform = armed && selected ? live.floor.get(selected) : undefined;
+		const cell = platform instanceof Platform ? moduleCell(platform, deck) : undefined;
+		cellHover = cell && platform instanceof Platform ? moduleGhost(platform, cell) : undefined;
+		if (tool.kind === 'build' && sized(tool.type)) {
+			// Before the press, an armed platform shows as one cell where the drag would start.
+			const cell = cellOf(deck);
+			ghost = { type: tool.type, at: { u: cell.u + 0.5, v: cell.v + 0.5 }, ok: true, size: { tiles: 1, depth: 1 } };
+		} else if (tool.kind === 'build') {
 			const at = snap(deck), def = buildingDef(tool.type);
 			ghost = { type: tool.type, at, ok: !live.floor.occupied({ ...at, z: 0 }, def.footprint) };
 		} else ghost = undefined;
 	}
 	function onpointerup(e: PointerEvent) {
-		const pulled = lead, moved = drag?.moved;
+		if (drag?.corner && tool.kind === 'build') {
+			const plan = rectangle(tool.type, drag.corner, cellOf(pointer(e).deck));
+			drag = undefined;
+			ghost = undefined;
+			if (plan.ok) place(plan.type, plan.at, plan.size);
+			else say('Drag out a server platform at least ' + platformSide.min + ' × ' + platformSide.min + ' and at most ' + platformSide.max + ' × ' + platformSide.max + ' on empty deck');
+			return;
+		}
+		const pulled = lead, moved = drag?.moved, slid = drag?.intake;
 		drag = undefined;
+		if (slid && moved) {
+			cellHover = undefined;
+			moveIntake(slid.platform, slid.to);
+			return;
+		}
 		lead = undefined;
 		if (pulled) {
 			if (pulled.to) {
-				connect(pulled.from, pulled.to);
+				connect(pulled.from, pulled.to, pulled.seats);
 				playCue('connect');
 			} else playCue('drop');
 			return;
@@ -336,13 +563,17 @@
 				if (cable) disconnect(cable);
 				return;
 			}
-			default:
+			default: {
+				if (armed && hit && hit.id === selected && hit instanceof Platform) return fitModule(hit, deck);
+				if (hit?.id !== selected) armed = cellHover = undefined;
 				selected = hit?.id;
+			}
 		}
 	}
 
 	function choose(next: Tool) {
 		tool = next;
+		armed = cellHover = undefined;
 		pending = ghost = undefined;
 		if (next.kind !== 'select') selected = undefined;
 	}
@@ -353,6 +584,14 @@
 		const n = Number(e.key);
 		if (n >= 1 && n <= liveSpeeds.length) { speed = liveSpeeds[n - 1]; paused = false; return; }
 		if (e.key === 'Escape') return choose({ kind: 'select' });
+		if (e.key === 'r' && armed) {
+			armed = { ...armed, quarter: armed.quarter + 1 };
+			// Turn the ghost under the pointer with it.
+			const platform = selected ? live.floor.get(selected) : undefined;
+			const cell = platform instanceof Platform && lastDeck ? moduleCell(platform, lastDeck) : undefined;
+			if (cell && platform instanceof Platform) cellHover = moduleGhost(platform, cell);
+			return;
+		}
 		if (e.key === 'c') return choose({ kind: 'cable' });
 		if (e.key === 'x') return choose({ kind: 'remove' });
 		if (e.key === 'b') { pickerOpen = true; return; }
@@ -380,7 +619,8 @@
 	});
 
 	const next = $derived(liveCourse[liveCourse.indexOf(current) + 1]);
-	const toolHint = $derived(tool.kind === 'build' ? 'Click the floor to place ' + buildingDef(tool.type).name + '. Esc to stop.'
+	const toolHint = $derived(tool.kind === 'build' && sized(tool.type) ? 'Press on the floor and drag out a ' + buildingDef(tool.type).name.toLowerCase() + ', 3 × 3 to 8 × 8. Esc to stop.'
+		: tool.kind === 'build' ? 'Click the floor to place ' + buildingDef(tool.type).name + '. Esc to stop.'
 		: tool.kind === 'cable' ? (pending ? 'Now click the building to cable it to.' : 'Click the first building, then the second, or pull from one to the other.')
 		: tool.kind === 'remove' ? 'Click a building or a cable to remove it.' : '');
 </script>
@@ -388,11 +628,15 @@
 <svelte:window {onkeydown} />
 
 <div class="live-works">
+	<div class="sky" aria-hidden="true" style:--world-unit={zoom + 'px'}><OrbitalTraffic paused={paused || introOpen} /></div>
 	<canvas bind:this={canvas} class="floor" class:building={tool.kind !== 'select'}
 		{onpointerdown} {onpointermove} {onpointerup} onpointerleave={() => (hover = ghost = undefined)}
 		aria-label="Factory floor"></canvas>
 
-	{#if objectivesOpen}
+	{#if introOpen}
+		<div class="scrim"></div>
+		<Objectives level={current.level} chapter={current.chapter.title} {snapshot} onclose={() => (introOpen = false)} onstart={() => (introOpen = false)} />
+	{:else if objectivesOpen}
 		<Objectives level={current.level} chapter={current.chapter.title} {snapshot} onclose={() => (objectivesOpen = false)} />
 	{/if}
 
@@ -407,7 +651,12 @@
 	{#if notice}<div class="notice desktop-panel" role="alert">{notice}</div>{/if}
 
 	{#if inspected}
-		<Window title={inspected.building.def.name} icon="Server" class="inspector" key="live-inspector" onclose={() => (selected = undefined)}>
+		<Window title={inspected.building.def.name} icon="Server" class={inspected.building instanceof Platform ? 'inspector platform' : 'inspector'} key="live-inspector"
+			onclose={() => { selected = undefined; armed = cellHover = undefined; }}>
+			{#if inspected.building instanceof Platform}
+				<ModulePicker armed={armed?.choice.id} fitted={inspected.building.modules.length} cells={inspected.building.grid.cols * inspected.building.grid.rows}
+					onarm={choice => { armed = choice ? { choice, quarter: 0 } : undefined; cellHover = undefined; }} />
+			{/if}
 			<p class="facts">
 				{#if inspected.kind}
 					Tier {inspected.tier} · {inspected.capacity} req/s · ${inspected.rent}/hr
@@ -437,12 +686,12 @@
 
 	<Toolbar label="Build">
 		{#snippet overlay()}{#if toolHint}<p class="hint">{toolHint}</p>{/if}{/snippet}
-		<ToolButton label="Buildings" help="Buildings (B)" icon="Building" pressed={tool.kind === 'build'} onclick={() => (pickerOpen = true)} />
+		<ToolButton label="Buildings" help="Buildings (B)" icon="Building" data-ui="tool.buildings" pressed={tool.kind === 'build'} onclick={() => (pickerOpen = true)} />
 		<ToolButton label="Fiber" help="Fiber (C): click two buildings, or pull from one to another" icon="Cable" pressed={tool.kind === 'cable'} onclick={() => choose(tool.kind === 'cable' ? { kind: 'select' } : { kind: 'cable' })} />
 		<ToolButton label="Remove" help="Remove (X)" icon="X" pressed={tool.kind === 'remove'} onclick={() => choose(tool.kind === 'remove' ? { kind: 'select' } : { kind: 'remove' })} />
 		<ToolButton label="Undo" help="Undo (Z)" icon="Undo" onclick={takeBack} />
 		<ToolButton label="Restart level" icon="RotateCcw" onclick={() => switchTo(current, true)} />
-		<ToolButton label="Objectives" icon="Activity" pressed={objectivesOpen} onclick={() => (objectivesOpen = !objectivesOpen)} />
+		<ToolButton label="Objectives" icon="Activity" data-ui="tool.objectives" pressed={objectivesOpen} onclick={() => (objectivesOpen = !objectivesOpen)} />
 		<ToolButton label="Event log" icon="FileText" pressed={logOpen} onclick={() => (logOpen = !logOpen)} />
 		<ToolButton label="Levels" icon="Menu" onclick={() => (levelsOpen = true)} />
 		<ToolButton label="Zoom" help={'Zoom ' + zoom + '×'} icon="ZoomIn" onclick={() => { zoom = zoom >= 3 ? 1 : zoom + 1; centerView(true); }} />
@@ -452,8 +701,12 @@
 
 	<PickerWindow open={pickerOpen} title="Buildings" icon="Building" {items} dismiss={() => (pickerOpen = false)}
 		onpick={item => { choose({ kind: 'build', type: item.type }); pickerOpen = false; }}>
-		{#snippet thumb(item)}<img src={spriteOf(item.type, 1).url} alt="" />{/snippet}
+		{#snippet thumb(item)}<BuildingThumb type={item.type} />{/snippet}
 	</PickerWindow>
+
+	{#if coaching && current.level.coach}
+		<CoachTip text={coaching.step.text} step={coaching.index + 1} total={current.level.coach.length} box={coachBox} />
+	{/if}
 
 	{#if logOpen}
 		<Window title="Event log" icon="FileText" class="log" key="live-log" onclose={() => (logOpen = false)}>
@@ -482,13 +735,6 @@
 		</ol>
 	</GameWindow>
 
-	<GameWindow open={introOpen} title={current.level.title} icon="BookOpen" dismiss={() => (introOpen = false)}>
-		<p class="chapter">{current.chapter.title} · {current.chapter.rank}</p>
-		<p>{current.level.brief}</p>
-		<p class="promise">Keep {current.level.goals.map(goalText).join(', ')} for {(current.level.holdMs / 1000).toFixed(1)} s in a row. The service is already running: pause with Space while you build.</p>
-		{#snippet footer()}<button type="button" class="default" onclick={() => (introOpen = false)}>Start</button>{/snippet}
-	</GameWindow>
-
 	<GameWindow open={wonOpen} title="Promise kept" icon="Check" tone="success" dismiss={() => (wonOpen = false)}>
 		<p>Every promise held for {(current.level.holdMs / 1000).toFixed(1)} s without a break. The service keeps running if you want to keep watching.</p>
 		{#snippet footer()}
@@ -499,8 +745,14 @@
 </div>
 
 <style>
-	.live-works { position: fixed; inset: 0; overflow: hidden; background: #f4f5f7; }
-	.floor { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+	.live-works { position: fixed; inset: 0; overflow: hidden; background: #0c151f; }
+	.sky {
+		position: absolute; inset: 0; pointer-events: none; image-rendering: pixelated;
+		background: #0c151f url('/orbital-sky.webp') 0 0 / calc(960 * var(--world-unit)) calc(640 * var(--world-unit)) repeat;
+	}
+	/* Only the moon and the glints move behind the floor. */
+	.sky :global(.probe) { display: none; }
+	.floor { position: relative; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 	.floor.building { cursor: crosshair; }
 	.ticker {
 		position: fixed; z-index: 3; top: var(--desktop-gap, 8px); left: 50%; transform: translateX(-50%);
@@ -513,6 +765,7 @@
 	.hint { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); margin: 0 0 6px; padding: 2px 8px;
 		white-space: nowrap; font: 12px 'Space Mono', monospace; background: var(--lunar-panel); }
 	:global(.inspector) { position: fixed; z-index: 3; top: var(--desktop-gap, 8px); right: var(--desktop-gap, 8px); width: 240px; }
+	:global(.inspector.platform) { width: 300px; }
 	:global(.log) { position: fixed; z-index: 3; right: var(--desktop-gap, 8px); bottom: 64px; width: 320px; max-height: 40dvh; }
 	.facts { margin: 0 0 8px; font: 12px 'Space Mono', monospace; }
 	.tiers { display: flex; gap: 4px; margin-bottom: 8px; }
@@ -521,8 +774,7 @@
 	.entries .won { color: #2e9e5b; font-weight: bold; }
 	.entries time { color: #666; }
 	.scale { margin: 6px 0 4px; font: 12px 'Space Mono', monospace; }
-	.chapter { margin: 0 0 6px; font: 12px 'Space Mono', monospace; opacity: 0.7; }
-	.promise { font-weight: bold; }
+	.scrim { position: fixed; inset: 0; z-index: 6; background: rgb(27 35 50 / 0.25); }
 	.levels { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 	.levels button { display: flex; gap: 8px; width: 100%; padding: 6px 8px; text-align: left; }
 	.levels button[aria-current='true'] { font-weight: bold; }

@@ -7,12 +7,17 @@ import type { Capacity, Kernel } from '../engine/kernel';
 import type { ReplyContext, Station } from '../engine/station';
 
 import { serveInTurn } from './processor';
+import { afterCall, paceWalk, walkAt, walkFailure, walkWork } from './modules';
 import { routeStore, selfFetching, send, stores, targets } from './routing';
 
 /**
  * An application server. It decides where each request's data comes from: the cache that owns the key, or a
  * database. It also does the caller's half of every cache policy: querying the database after a miss, filling
  * the cache with what came back, and updating or deleting a cached copy after an edit commits.
+ *
+ * A server platform runs its modules: a request walks from the In across the belts to a Call, which is where the
+ * server asks for data as above, and on from the Call to the Reply once the answer is back. Its processor does each
+ * module's work. A platform without a working path turns requests away with the reason (`modules.ts`).
  */
 export interface ApplicationOperation {
 	work(trace: Trace, app: Machine, kernel: Kernel): number;
@@ -22,10 +27,33 @@ export type Application = Partial<Record<NonNullable<Trace['op']>, ApplicationOp
 export class AppStation implements Station {
 	constructor(private readonly operations: Application = {}) {}
 	admit(trace: Trace, node: Machine, at: number, _hop: Hop, k: Kernel, capacity: Capacity) {
-		return serveInTurn(trace, node, at, capacity, this.operations[trace.op ?? 'page']?.work(trace, node, k) ?? 1);
+		const operation = this.operations[trace.op ?? 'page']?.work(trace, node, k) ?? 1;
+		if (!node.program) return serveInTurn(trace, node, at, capacity, operation);
+		const fresh = trace.walk?.node !== node.id;
+		const walk = walkAt(trace, node, at);
+		if (fresh) k.traffic?.walk(node.id, walk.view);
+		const failure = walkFailure(walk.end);
+		const slot = serveInTurn(trace, node, at, capacity, operation * walkWork(node, walk.cells));
+		if ('failure' in slot) {
+			walk.view.end = at;
+			return slot;
+		}
+		paceWalk(walk, node, at, slot.start, slot.end);
+		// The tray crosses the modules it can reach, then stops where the path breaks.
+		return failure ? { failure, wait: Math.round(slot.start - at) } : slot;
 	}
 
-	serve(t: Trace, app: Machine, at: number, _hop: Hop, k: Kernel) {
+	serve(t: Trace, app: Machine, at: number, hop: Hop, k: Kernel) {
+		const walk = app.program ? t.walk : undefined;
+		if (walk && walk.node === app.id && 'reply' in walk.end) {
+			walk.view.end = at;
+			return k.path.reply(t, at);
+		}
+		this.call(t, app, at, hop, k);
+	}
+
+	/** Asks for the request's data: at a platform's Call, or straight away on a server without modules. */
+	private call(t: Trace, app: Machine, at: number, _hop: Hop, k: Kernel) {
 		const operation = this.operations[t.op ?? 'page'];
 		if (operation) return operation.route(k, t, app, at);
 		if (t.op && t.op !== 'page') return k.path.reject(t, at, 'Unsupported application operation.');
@@ -56,10 +84,32 @@ export class AppStation implements Station {
 		}
 		if (t.kind === 'edit' && t.committed && !t.failure && this.afterCommit(t, app, at, link, k)) return true;
 		const fill = reply.fill;
-		if (!fill || t.failure || fill.aside?.from !== link.from) return false;
-		const deadline = k.deadline(t);
-		send(k, fill.aside, at, cable => ({ kind: 'fill', cable, fill, deadline }), deadline);
-		return false;
+		if (fill && !t.failure && fill.aside?.from === link.from) {
+			const deadline = k.deadline(t);
+			send(k, fill.aside, at, cable => ({ kind: 'fill', cable, fill, deadline }), deadline);
+		}
+		return this.resume(t, app, at, k);
+	}
+
+	/**
+	 * The answer to a platform's Call is back: the tray goes on from the Call's exit. The platform takes the request
+	 * in again for the next stretch of modules, which ends at the Reply or at another Call. Returns false when the
+	 * request is not walking this platform, so the reply goes on back.
+	 */
+	private resume(t: Trace, app: Machine, at: number, k: Kernel) {
+		const walk = app.program ? t.walk : undefined;
+		if (!walk || walk.node !== app.id || !('call' in walk.end)) return false;
+		if (t.failure) {
+			// Storage never answered: the tray waits in the Call and the request ends there.
+			walk.view.stop = 'no-value';
+			walk.view.end = at;
+			return false;
+		}
+		afterCall(walk, app, true, at);
+		// The Call's cable is behind the request now; it re-enters the platform over the cable it came in on.
+		t.path!.pop();
+		k.schedule(at, { kind: 'arrival', trace: t, hop: { node: app.id, role: 'web', reason: 'Carry the answer on from the Call' } });
+		return true;
 	}
 
 	/**

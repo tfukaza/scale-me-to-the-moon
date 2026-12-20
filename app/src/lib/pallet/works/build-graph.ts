@@ -50,7 +50,7 @@ export function emptyBuild(): Build {
 /** The largest platform side, in cells (one cell per floor tile). */
 export const platformMax = 8;
 /** True when a type carries modules on a surface the player sizes. */
-export const sizable = (type: string) => isBuildingType(type) && !!buildingDef(type).roof;
+export const sizable = (type: string) => isBuildingType(type) && !!buildingDef(type).deck;
 export function validSize(size: RoofSize) {
 	const side = (n: number) => Number.isInteger(n) && n >= roofMin && n <= platformMax;
 	return side(size.width) && side(size.height);

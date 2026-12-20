@@ -59,14 +59,14 @@ export interface BuildingDef extends PlaceableDef {
 	};
 	/** A single gauge or terminal on a small plinth rather than a machine. */
 	readonly instrument?: true;
-	/** Present on platforms that carry modules on a roof grid. */
-	readonly roof?: RoofDef;
+	/** Present on server platforms: the module deck their modules stand on. */
+	readonly deck?: DeckDef;
 }
 
-export interface RoofDef {
+export interface DeckDef {
 	readonly cols: number;
 	readonly rows: number;
-	/** Height of the roof deck above the floor, in art pixels. */
+	/** Height of the module deck above the floor, in art pixels. */
 	readonly rise: number;
 	/** Height of each extra storey, in art pixels. */
 	readonly storey: number;
@@ -101,7 +101,13 @@ export interface BuildingRecord {
 	/** Only when this building's footprint differs from its type's. */
 	readonly size?: Footprint;
 	readonly settings?: Readonly<Record<string, number>>;
-	readonly roof?: readonly ModuleRecord[];
+	readonly modules?: readonly ModuleRecord[];
+}
+/** Where a cable plugs into a server platform: the wall it leaves through and the cell along that wall, counted
+ * from the low end. It only says where the fiber is drawn, never what the service does. */
+export interface CableSeat {
+	readonly side: 'u-' | 'u+' | 'v-' | 'v+';
+	readonly cell: number;
 }
 export interface CableRecord {
 	readonly id: string;
@@ -109,6 +115,7 @@ export interface CableRecord {
 	readonly from: string;
 	readonly to: string;
 	readonly reply?: 'block';
+	readonly seats?: { readonly from?: CableSeat; readonly to?: CableSeat };
 }
 export interface FloorRecord {
 	readonly buildings: readonly BuildingRecord[];

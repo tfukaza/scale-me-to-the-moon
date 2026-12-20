@@ -6,9 +6,8 @@ import type { RequestClass } from '../../factory/workload';
 import type { BuildingType } from '../../game/placeables/catalog';
 import type { LiveEvent } from '../../game/live/timeline';
 import type { LiveChapter } from './level';
+import { building } from '../../game/placeables/layouts';
 
-const building = (id: string, type: string, u: number, v: number, level?: number): BuildingRecord =>
-	({ id, type, at: { u, v }, ...(level ? { settings: { level } } : {}) });
 const cable = (id: string, from: string, to: string): CableRecord => ({ id, type: 'cable', from, to });
 
 /** Schematic lookups: crews open a few rockets far more than the rest. */

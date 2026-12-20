@@ -120,6 +120,8 @@ export interface Trace {
 	key: number;
 	start: number;
 	steps: { name: string; node?: string; kind?: Kind; wait: number; rejected?: boolean; operation?: string }[];
+	/** The request's walk across a server platform's modules, while it is on one. */
+	walk?: import('../game/stations/modules').ModuleWalk;
 	path?: InstalledHop[];
 	/** Delivered and lost return hops in simulation order, including intermediate cache misses. */
 	replies?: { from: string; to: string; at: number; lost?: boolean }[];

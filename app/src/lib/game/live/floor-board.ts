@@ -1,10 +1,11 @@
 // The bridge from a floor of placeables to the board the live engine runs. A building becomes the machine its
-// catalog type runs as, a platform's roof modules become that machine's program, and a cable becomes a connection
+// catalog type runs as, a platform's modules become that machine's program, and a cable becomes a connection
 // laid in the direction the engine sends requests. Nothing here reads a level: the same floor runs the same way
 // wherever it appears.
 import type { Floor } from '../placeables/floor';
 import { Platform, type Building, type Module } from '../placeables/entities';
 import type { Role } from '../placeables/defs';
+import { cableLive } from '../placeables/ports';
 import { identifyInstallations, tileSize, compatible, type Board, type Kind, type Machine } from '../../factory/topology';
 import type { Block, Direction, Grid } from '../resources/module-grid';
 
@@ -22,11 +23,11 @@ export function engineKindOf(building: Pick<Building, 'def' | 'role'>): Kind | u
 /** Module-grid directions run clockwise from the right. */
 const directionOf: Record<Module['direction'], Direction> = { right: 0, down: 1, left: 2, up: 3 };
 
-/** A platform's roof as a module grid, row by row from the back-left cell. Only the ground storey runs. */
-export function roofProgram(platform: Platform): { grid: Grid; width: number } {
+/** A platform's modules as a grid, row by row from the back-left cell. Only the ground storey runs. */
+export function moduleProgram(platform: Platform): { grid: Grid; width: number } {
 	const { cols, rows } = platform.grid;
 	const grid: (Block | null)[] = Array(cols * rows).fill(null);
-	for (const m of platform.roof) {
+	for (const m of platform.modules) {
 		if ((m.cell.storey ?? 0) !== 0) continue;
 		grid[m.cell.row * cols + m.cell.col] = { kind: m.type as Block['kind'], direction: directionOf[m.direction] };
 	}
@@ -50,7 +51,8 @@ export function machineOf(building: Building, scaleWarmMs = defaultScaleWarmMs):
 	if (max > machine.level) machine.autoscale = { min: machine.level, max, warmMs: scaleWarmMs };
 	const cacheMode = building.def.shop?.cacheMode;
 	if (cacheMode) machine.cacheMode = cacheMode;
-	if (building instanceof Platform && building.roof.length) machine.program = { ...roofProgram(building), traces: [] };
+	// A server platform always runs its modules, so one with none has no In and serves nothing.
+	if (building instanceof Platform) machine.program = { ...moduleProgram(building), traces: [] };
 	return machine;
 }
 
@@ -74,7 +76,8 @@ export function boardOf(floor: Floor, profile: Pick<Board, 'copies'> = {}, scale
 	const board: Board = { nodes, links: [], authorPrimary: true, replicaShare: 100, ...profile };
 	for (const cable of floor.cables()) {
 		const a = byId.get(cable.from.id), b = byId.get(cable.to.id);
-		const direction = a && b && requestDirection(a, b);
+		// On a server platform a cable is a module's connector: without its In or Call it carries nothing.
+		const direction = a && b && cableLive(cable) && requestDirection(a, b);
 		if (!direction) continue;
 		if (board.links.some(([x, y]) => x === direction[0] && y === direction[1])) continue;
 		board.links.push(cable.reply ? [direction[0], direction[1], cable.id, cable.reply] : [direction[0], direction[1], cable.id]);

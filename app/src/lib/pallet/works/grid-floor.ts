@@ -536,7 +536,16 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 				adjacent[pallet.from] = pallet;
 			}
 			const frame = kit ? kitFrame(pallet.value, pallet.receipt, broker, pallet.stamp) : pipeFrame(pallet.value) ?? 0;
-			drawLoad(ctx, art.cargo, pallet.rendition ?? frame, x, y, pallet.lift + (filing ? rise : 0), pallet === followed);
+			if (pallet.spilling === 'fall') {
+				// Off the belt's end there is no well to sink into: the tray tips over the edge and drops in the open.
+				const alpha = ctx.globalAlpha;
+				ctx.globalAlpha = alpha * Math.max(0, 1 + pallet.lift / (liftDepth * 1.6));
+				gridLoad(ctx, art.cargo, pallet.rendition ?? frame, x, y + Math.round(-pallet.lift), false);
+				ctx.globalAlpha = alpha;
+			} else if (pallet.spilling === 'stall') {
+				// Jammed against a module that will not take it: the tray judders in place.
+				gridLoad(ctx, art.cargo, pallet.rendition ?? frame, x + (Math.floor(now / 0.6) % 2 ? 1 : -1), y, false);
+			} else drawLoad(ctx, art.cargo, pallet.rendition ?? frame, x, y, pallet.lift + (filing ? rise : 0), pallet === followed);
 			if (filing)
 				paintPackHatch(ctx, hatchArt, grid[pallet.index]!.direction, hatches[pallet.index], center.x, center.y, true);
 			const jaw = cells[pallet.index].jaw, pose = jawPoses[pallet.index];

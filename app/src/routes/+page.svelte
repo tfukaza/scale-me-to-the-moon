@@ -18,18 +18,9 @@
 	const description = 'Build a backend factory and keep it running under pressure.';
 	const thumbnailAlt = 'Scale Me to the Moon wordmark beneath a pixel-art Moon in a starfield.';
 	const thumbnail = $derived(new URL(asset('/web-thumbnail.jpg'), page.url).href);
-	function titleFloor(layer: HTMLElement) {
-		const controller = new AbortController();
-		void import('$lib/factory/title-floor').then(({ drawTitleFloor }) => {
-			if (!controller.signal.aborted) return drawTitleFloor(layer, controller.signal, () => grid);
-		});
-		return { destroy: () => controller.abort() };
-	}
 
 	let launchLink = $state<HTMLAnchorElement>();
 	const campaignsOpen = $derived(page.url.searchParams.get('window') === 'campaigns');
-	const galleryOpen = $derived(page.url.searchParams.get('window') === 'gallery');
-	let galleryLink = $state<HTMLAnchorElement>();
 	let campaignLink = $state<HTMLAnchorElement>();
 	let resumeCampaign = $state(false);
 
@@ -44,7 +35,7 @@
 </script>
 
 <svelte:window onkeydown={(event) => {
-	if (event.key === 'Enter' && event.target === document.body && !campaignsOpen && !galleryOpen && !event.defaultPrevented &&
+	if (event.key === 'Enter' && event.target === document.body && !campaignsOpen && !event.defaultPrevented &&
 		!event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
 		event.preventDefault();
 		(launchLink ?? campaignLink)?.click();
@@ -72,7 +63,6 @@
 		<h1 style:--pixels={grid.wordmark} style:--lettering={`url("${wordmark}")`}>
 			<img src={wordmark} alt={title} />
 		</h1>
-		<div class="station" style:--pixels={grid.floor} aria-hidden="true"><div class="scene" use:titleFloor></div></div>
 		<div class="actions">
 			<nav class="main-links" aria-label="Main menu">
 				{#if resumeCampaign}
@@ -83,25 +73,16 @@
 				{:else}
 					<a class="launch" bind:this={campaignLink} href="/?window=campaigns" data-sveltekit-noscroll aria-haspopup="dialog"><PixelIcon name="Play" size={24} /><span>Campaign</span></a>
 				{/if}
-				<a bind:this={galleryLink} href="/?window=gallery" data-sveltekit-noscroll aria-haspopup="dialog"><PixelIcon name="Gallery" size={24} /><span>Gallery</span></a>
 			</nav>
 			<div class="display-control"><AudioControls /><FullscreenButton /></div>
 		</div>
 		<small class="release-version">{releaseLabel}</small>
 	</div>
 	<div class="scenario-picker">
-		<GameWindow open={galleryOpen} title="Gallery" icon="Gallery" size="large" height="min(720px, 84dvh)" closeLabel="Close gallery"
-			dismiss={closeDesk} onclose={() => galleryLink?.focus({ preventScroll: true })}>
-			{#if galleryOpen}
-				{#await import('$lib/gallery/GalleryBrowser.svelte') then { default: GalleryBrowser }}
-					<GalleryBrowser />
-				{/await}
-			{/if}
-		</GameWindow>
 		<GameWindow open={campaignsOpen} title="Campaigns" icon="Campaign" size="wide" height="min(560px, 86svh)" closeLabel="Close campaigns"
 			dismiss={closeDesk} onclose={() => campaignLink?.focus({ preventScroll: true })}>
 			{#if campaignsOpen}
-				{#await import('$lib/pallet/works/CampaignBrowser.svelte') then { default: CampaignBrowser }}
+				{#await import('$lib/pallet/live/CampaignBrowser.svelte') then { default: CampaignBrowser }}
 					<CampaignBrowser />
 				{/await}
 			{/if}
@@ -132,7 +113,7 @@
 		min-height: 320px;
 		overflow: hidden;
 	}
-	h1, .station {
+	h1 {
 		--unit: var(--art-unit, 1px);
 		--center: round(nearest, 50cqw - 50%, var(--unit));
 		position: absolute;
@@ -184,11 +165,6 @@
 			opacity: calc(var(--fall) * var(--fall) - var(--rise) * var(--rise));
 		}
 	}
-	.station {
-		transform: translate(var(--center), round(up, 100cqh - 100%, var(--unit)));
-		pointer-events: none;
-	}
-	.station :global(canvas) { display: block; width: 100%; }
 	.actions { display: contents; }
 	.main-links {
 		position: absolute;

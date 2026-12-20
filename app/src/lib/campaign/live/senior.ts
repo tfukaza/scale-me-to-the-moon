@@ -7,9 +7,8 @@ import type { RequestClass } from '../../factory/workload';
 import type { BuildingType } from '../../game/placeables/catalog';
 import type { LiveEvent } from '../../game/live/timeline';
 import type { LiveChapter } from './level';
+import { building } from '../../game/placeables/layouts';
 
-const building = (id: string, type: string, u: number, v: number, level?: number): BuildingRecord =>
-	({ id, type, at: { u, v }, ...(level ? { settings: { level } } : {}) });
 const wire = (from: string, to: string): Omit<CableRecord, 'id'> => ({ type: 'cable', from, to });
 function floor(buildings: readonly BuildingRecord[], cables: readonly Omit<CableRecord, 'id'>[]): FloorRecord {
 	return { buildings: [...buildings], cables: cables.map((c, i) => ({ ...c, id: 'cable-' + (i + 1) })) };

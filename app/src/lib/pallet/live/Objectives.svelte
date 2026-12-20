@@ -6,11 +6,13 @@
 	import type { LiveLevel } from '$lib/campaign/live/level';
 
 	/** The level's promises, read live: each goal's value and lamp, the streak and the money. */
-	let { level, chapter, snapshot, onclose }: {
+	let { level, chapter, snapshot, onclose, onstart }: {
 		level: LiveLevel;
 		chapter: string;
 		snapshot: LiveSnapshot;
 		onclose: () => void;
+		/** Shows the panel as the level's opening overview, centred with a Start button, until this is called. */
+		onstart?: () => void;
 	} = $props();
 
 	let showBrief = $state(true);
@@ -21,17 +23,22 @@
 	const money = $derived(level.economy ? snapshot.meters : undefined);
 </script>
 
-<Window title={chapter} icon="Activity" class="objectives" key="live-objectives" {onclose} closeLabel="Hide objectives">
+<Window title={chapter} icon="Activity" class={onstart ? 'objectives intro' : 'objectives'} key={onstart ? 'live-objectives-intro' : 'live-objectives'}
+	remember={!onstart} onclose={onstart ?? onclose} closeLabel={onstart ? 'Start' : 'Hide objectives'}>
 	<h2>{level.title}</h2>
 	{#if showBrief}
 		<p class="brief">{level.brief}</p>
-		{#if level.hints?.length}
+		{#if level.hints?.length && !level.coach}
 			<ol class="hints">{#each level.hints as hint}<li>{hint}</li>{/each}</ol>
 		{/if}
 	{/if}
+	{#if onstart}
+		<p class="running">The service starts the moment you press Start. Space pauses it while you build.</p>
+	{:else}
 	<button type="button" class="link" onclick={() => (showBrief = !showBrief)}>{showBrief ? 'Hide brief' : 'Show brief'}</button>
+	{/if}
 
-	<table class="goals">
+	<table class="goals" data-ui="objectives.goals">
 		<tbody>
 			{#each snapshot.goals as row}
 				<tr class:kept={row.kept}>
@@ -59,6 +66,10 @@
 			<div><dt>Rent</dt><dd>{format('rentRate', money.rentRate)}</dd></div>
 		</dl>
 	{/if}
+
+	{#snippet footer()}
+		{#if onstart}<button type="button" class="default" onclick={onstart}>Start</button>{/if}
+	{/snippet}
 </Window>
 
 <style>
@@ -70,6 +81,14 @@
 		width: min(340px, calc(100vw - 16px));
 		max-height: calc(100dvh - 120px);
 	}
+	:global(.objectives.intro) {
+		z-index: 7;
+		top: 50%;
+		left: 50%;
+		width: min(420px, calc(100vw - 16px));
+		transform: translate(-50%, -50%);
+	}
+	.running { margin: 0 0 6px; font-size: 12px; font-weight: bold; line-height: 1.4; }
 	h2 { margin: 0 0 4px; font: bold 14px 'Space Mono', monospace; }
 	.brief { margin: 0 0 6px; font-size: 12px; line-height: 1.4; }
 	.hints { margin: 0 0 6px; padding-left: 18px; font-size: 12px; line-height: 1.4; }

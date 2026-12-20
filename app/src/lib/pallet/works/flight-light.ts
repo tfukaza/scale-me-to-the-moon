@@ -6,7 +6,7 @@ import { brokerRelease } from './broker-trace';
 import { reelRelease } from './encoder';
 import type { StationView } from './playback';
 
-const light = {
+export const light = {
 	fault: '#ff695e',
 	reply: '#a5edff',
 	urgent: '#f2a8ab',

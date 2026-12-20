@@ -47,6 +47,13 @@ export interface TrafficView {
 	readonly now: number;
 	/** The records of floors mounted on this one, already in this floor's machine ids and on its clock. */
 	readonly mounted?: readonly TrafficView[];
+	/** Trays crossing server platforms' modules: each walk's cells and times, by the platform it crosses. */
+	readonly walks?: readonly TrafficWalk[];
+}
+/** One request's walk across a platform's modules, in the module grid's trace shape. */
+export interface TrafficWalk {
+	readonly node: string;
+	readonly trace: import('./resources/module-grid').Trace;
 }
 type Entry = TrafficLeg | TrafficStay;
 const endOf = (e: Entry) => ('t1' in e ? e.t1 : e.end);
@@ -57,9 +64,12 @@ export const messageHopMs = 4;
 /** How long finished entries stay readable behind the latest simulated time, so playback can catch up. */
 const trafficRetentionMs = 2500;
 const entryCap = 12000;
+/** Platform walks kept for playback. */
+const walkCap = 400;
 
 export class Traffic implements TrafficView {
 	readonly legs: TrafficLeg[] = [];
+	readonly walks: TrafficWalk[] = [];
 	readonly stays: TrafficStay[] = [];
 	now = 0;
 	/** Messages sent on each cable in the last metered interval. */
@@ -256,6 +266,16 @@ export class Traffic implements TrafficView {
 		this.restoreMessageIds(counting?.background);
 	}
 
+	/** A request starts across a platform's modules. Its trace is filled in as the walk goes on. */
+	walk(node: string, trace: TrafficWalk['trace']) {
+		const before = this.now - this.retainMs;
+		let write = 0;
+		for (const w of this.walks) if (w.trace.end >= before) this.walks[write++] = w;
+		this.walks.length = write;
+		if (this.walks.length >= walkCap) this.walks.splice(0, this.walks.length - walkCap + 1);
+		this.walks.push({ node, trace });
+	}
+
 	/** Entries are complete up to `at`. */
 	advance(at: number) {
 		if (at > this.now) this.now = at;
@@ -265,7 +285,7 @@ export class Traffic implements TrafficView {
 	clear() {
 		for (const leg of this.legs) this.spareLegs.push(leg);
 		for (const stay of this.stays) this.spareStays.push(stay);
-		this.legs.length = this.stays.length = 0;
+		this.legs.length = this.stays.length = this.walks.length = 0;
 		this.latest.clear();
 		this.queued.clear();
 		this.flow.clear();

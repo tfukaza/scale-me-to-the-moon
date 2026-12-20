@@ -14,7 +14,7 @@ export class Building extends Placeable<BuildingDef> {
 	readonly settings = new Map<string, number>();
 	readonly role: Role;
 	/** `size` overrides the catalog footprint for this one building, such as
-	 * a platform whose roof was resized. */
+	 * a platform that was resized. */
 	constructor(id: string, type: string, public at: WorldPoint, role?: Role, public size?: Footprint) {
 		const def = buildingDef(type);
 		super(id, type, def);
@@ -50,48 +50,49 @@ export class Building extends Placeable<BuildingDef> {
 	}
 }
 
-/** A building with a roof grid that carries modules. */
+/** A server platform: a building with a module deck that carries modules. */
 export class Platform extends Building {
-	readonly roof: Module[] = [];
-	/** Roof cells across and deep. The catalog's grid unless this platform's
-	 * roof was resized, such as a campaign roof with one cell per tile. */
+	readonly modules: Module[] = [];
+	/** Module cells across and deep: one cell per tile of a platform sized when it
+	 * was placed, otherwise the catalog's grid. */
 	readonly grid: { readonly cols: number; readonly rows: number };
 	constructor(id: string, type: string, at: WorldPoint, role?: Role, size?: Footprint,
 		grid?: { readonly cols: number; readonly rows: number }) {
 		super(id, type, at, role, size);
-		const roof = this.def.roof;
-		if (!roof) throw new RangeError(type + ' has no roof');
-		this.grid = grid ?? { cols: roof.cols, rows: roof.rows };
+		const deck = this.def.deck;
+		if (!deck) throw new RangeError(type + ' has no module deck');
+		const own = size && this.footprint();
+		this.grid = grid ?? (own ? { cols: Math.round(own.tiles), rows: Math.round(own.depth) } : { cols: deck.cols, rows: deck.rows });
 	}
-	/** The center of a roof cell on the deck. Cells divide the footprint
+	/** The center of a module cell on the deck. Cells divide the footprint
 	 * evenly, centered on the platform; each storey stacks one step higher. */
 	cellPosition(cell: Module['cell']): WorldPoint {
 		const { cols, rows } = this.grid;
-		const { rise, storey } = this.def.roof!;
+		const { rise, storey } = this.def.deck!;
 		const { tiles, depth } = this.footprint();
 		const du = (cell.col + 0.5) * tiles / cols - tiles / 2;
 		const dv = (cell.row + 0.5) * depth / rows - depth / 2;
 		return atOffset(this.at, du, dv, rise + (cell.storey ?? 0) * storey);
 	}
-	/** Places a module on a free roof cell. Returns undefined when the
-	 * cell is outside the roof or already taken. */
+	/** Places a module on a free cell. Returns undefined when the
+	 * cell is outside the deck or already taken. */
 	mount(id: string, type: ModuleType, cell: Module['cell'], direction: Module['direction'] = 'right') {
 		const { cols, rows } = this.grid;
 		if (cell.col < 0 || cell.row < 0 || cell.col >= cols || cell.row >= rows) return;
 		const storey = cell.storey ?? 0;
-		if (this.roof.some((m) => m.cell.col === cell.col && m.cell.row === cell.row && (m.cell.storey ?? 0) === storey)) return;
+		if (this.modules.some((m) => m.cell.col === cell.col && m.cell.row === cell.row && (m.cell.storey ?? 0) === storey)) return;
 		const module = new Module(id, type, this, cell, direction);
-		this.roof.push(module);
+		this.modules.push(module);
 		return module;
 	}
 	unmount(id: string) {
-		const i = this.roof.findIndex((m) => m.id === id);
-		if (i >= 0) this.roof.splice(i, 1);
+		const i = this.modules.findIndex((m) => m.id === id);
+		if (i >= 0) this.modules.splice(i, 1);
 		return i >= 0;
 	}
 	toRecord(): BuildingRecord {
-		const roof = this.roof.map((m) => m.toRecord());
-		return { ...super.toRecord(), ...(roof.length ? { roof } : {}) };
+		const modules = this.modules.map((m) => m.toRecord());
+		return { ...super.toRecord(), ...(modules.length ? { modules } : {}) };
 	}
 }
 
@@ -110,7 +111,8 @@ export class Module extends Placeable<ModuleDef> {
 }
 
 export class Cable extends Placeable<CableDef> {
-	constructor(id: string, type: CableType, readonly from: Building, readonly to: Building, public reply?: 'block') {
+	constructor(id: string, type: CableType, readonly from: Building, readonly to: Building, public reply?: 'block',
+		public seats?: CableRecord['seats']) {
 		super(id, type, cables[type]);
 	}
 	/** A cable sits at the midpoint of its two ends on the deck. */
@@ -119,6 +121,7 @@ export class Cable extends Placeable<CableDef> {
 		return { u: (a.u + b.u) / 2, v: (a.v + b.v) / 2, z: 0 };
 	}
 	toRecord(): CableRecord {
-		return { id: this.id, type: this.type, from: this.from.id, to: this.to.id, ...(this.reply ? { reply: this.reply } : {}) };
+		return { id: this.id, type: this.type, from: this.from.id, to: this.to.id, ...(this.reply ? { reply: this.reply } : {}),
+			...(this.seats ? { seats: this.seats } : {}) };
 	}
 }

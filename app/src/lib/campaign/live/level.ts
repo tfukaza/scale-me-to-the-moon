@@ -9,6 +9,7 @@ import type { Goal } from '../../game/live/streak';
 import type { MeterProfile } from '../../game/live/meters';
 import type { LiveSetup } from '../../game/live/world';
 import type { LiveFloorSetup } from '../../game/live/live-floor';
+import type { CoachStep } from '../../pallet/live/coach';
 
 export interface LiveLevel {
 	readonly id: string;
@@ -16,6 +17,8 @@ export interface LiveLevel {
 	readonly brief: string;
 	/** Short steps the objectives panel lists under the brief. */
 	readonly hints?: readonly string[];
+	/** A step-by-step tutorial that points at each control in turn; when set, it replaces the hint list. */
+	readonly coach?: readonly CoachStep[];
 	readonly start: FloorRecord;
 	/** Building types the player may place. Buildings on the starting floor can always be kept, tiered or removed. */
 	readonly palette: readonly BuildingType[];

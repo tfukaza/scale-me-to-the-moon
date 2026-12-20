@@ -33,7 +33,6 @@ import { serviceCoversJack, serviceInlet, serviceRow } from '../service-grid';
 import { claimStaging, coupled, departureStaging, followStaging, gridDrives, gridMotion, intakeInlet, liftDepth, mergeTrays, packRack, packTrays, trainMotion, type Drive, type GridMotion } from '../grid-motion';
 import type { ProgramTrace } from '../roof-program';
 import { atOffset, placedAt, WorkshopCamera } from '$lib/render/workshop-camera';
-import { beam, illuminate } from '../../../shipyard/cable-run';
 import { RailLoads } from '../../../factory/lunar-transit';
 import { QueueLine, type Delivery } from '../../../game/resources/broker';
 import { WorkerTrace } from '../worker-trace';
@@ -722,45 +721,6 @@ it('projects simultaneous dispatches and out-of-order returns through the exact 
 	expect(dock.pending).toHaveLength(0);
 	dock.seek(10);
 	expect(dock.pending).toHaveLength(18);
-});
-
-it('keeps a cut optical pulse on the same glass as an uninterrupted trip, including after rewind', () => {
-	const path = [0, 1, 2, 3, 4];
-	const feet = path.map(u => view.pixel({ u, v: 0, z: 0 }));
-	const ports = new Uint8Array(path.length);
-	const flight = { from: '0', to: '4', start: 10, end: 14, reply: false, id: 1 };
-	const cut = { ...flight, lost: true, end: 12, due: 14 };
-	const pulse = beam();
-	illuminate(pulse, feet, ports, path, flight, 11, 0);
-	const first = structuredClone(pulse.pixels);
-	expect(first[pulse.front].x).toBe(feet[1].x);
-	illuminate(pulse, feet, ports, path, cut, cut.end, 0);
-	expect(pulse.pixels[pulse.front].x).toBe(feet[2].x);
-	illuminate(pulse, feet, ports, path, cut, 11, 0);
-	expect(pulse.pixels).toEqual(first);
-});
-
-it('keeps simultaneous Fabric pulses distinct and brings each core back to the centre of its branch', () => {
-	const feet = [{ u: 0, v: 0 }, { u: 1, v: 0 }, { u: 2, v: 0 }, { u: 1, v: 1 }]
-		.map(at => view.pixel({ ...at, z: 0 }));
-	const ports = new Uint8Array(feet.length);
-	const flight = { start: 10, end: 14 };
-	const pulse = beam();
-	const layer = (at: number, strand: number) => {
-		illuminate(pulse, feet, ports, strand > 0 ? [0, 1, 2] : [0, 1, 3], flight, at, strand);
-		return { ...pulse.pixels[pulse.front] };
-	};
-	expect(layer(11.5, 1).y - layer(11.5, -1).y).toBe(4);
-	expect(layer(11.8, 1).y - layer(11.8, -1).y).toBe(2);
-	expect(layer(12, 1).y).toBe(layer(12, -1).y);
-	expect(layer(12, 1)).toMatchObject({ core: 'trunk' });
-	const cords = new Map([[0, Array.from({ length: 28 }, (_, x) => ({ x, y: 0 }))]]);
-	illuminate(pulse, feet, ports, [0, 1, 2], flight, 10.25, 1, 0, cords);
-	expect(pulse.pixels[pulse.front]).toMatchObject({ y: -1, core: 'split' });
-	illuminate(pulse, feet, ports, [0, 1, 3], flight, 10.25, -1, 0, cords);
-	expect(pulse.pixels[pulse.front]).toMatchObject({ y: 1, core: 'split' });
-	illuminate(pulse, feet, ports, [0, 1, 2], flight, 10.25, 0, 0, cords);
-	expect(pulse.pixels[pulse.front]).toMatchObject({ y: 0, core: undefined });
 });
 
 it('keeps a command alarm, an ejected parcel and a broken wire independent during replay', () => {

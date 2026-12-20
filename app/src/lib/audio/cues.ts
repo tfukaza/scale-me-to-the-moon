@@ -17,8 +17,10 @@ const cues = {
 	snap: [86],
 	unplug: [79, 72],
 	drop: [55],
+	// A tray falls off a belt or jams on a module that refuses it.
+	spill: [58, 49],
 } as const;
-const quick = new Set<keyof typeof cues>(['select', 'grab', 'snap', 'drop']);
+const quick = new Set<keyof typeof cues>(['select', 'grab', 'snap', 'drop', 'spill']);
 let lastCue = -Infinity;
 const brushBuffers = new WeakMap<BaseAudioContext, AudioBuffer>();
 

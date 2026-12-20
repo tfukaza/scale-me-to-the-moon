@@ -1,5 +1,6 @@
 import type { RoofSize } from '../game/resources/node-program';
 import { exitFor, sharedLift, returnTile, tileOwners, type Grid } from '../game/resources/module-grid';
+import { spillMotion } from '../pallet/works/grid-motion';
 import { conveyorPhase, gridLayout, gridPainter, intakeShutterArt, moduleArt, packHatchArt, paintDeckEdge, paintDeckLoadWindow } from '../pallet/works/grid-floor';
 import { serviceDeckRise } from './deck-grid';
 import { gridCargo } from '../pallet/works/grid-cargo';
@@ -47,6 +48,23 @@ export function roofMount(grid: Grid, width: number) {
 		return port + ' · ' + (block.source ?? 'Call');
 	});
 	return { owners, labels, center, layout: gridLayout(width, rows, { w, h, center }) };
+}
+
+/** Where a stopped tray burst on screen, for the floor to paint the burst and its callout over everything. */
+export interface TraySpill { readonly id: number; readonly x: number; readonly y: number }
+
+const deckLayouts = new Map<string, { layout: ReturnType<typeof gridLayout>; center: { x: number; y: number } }>();
+/** A deck cell's centre relative to the platform's anchor, in the same layout the deck painter draws. */
+export function deckCellOffset(cols: number, rows: number, index: number) {
+	const key = cols + 'x' + rows;
+	let mount = deckLayouts.get(key);
+	if (!mount) {
+		const w = (cols + rows) * 2 * halfTile.x + 64, h = (cols + rows) * 2 * halfTile.y + 80;
+		const center = { x: w / 2, y: h / 2 };
+		deckLayouts.set(key, mount = { layout: gridLayout(cols, rows, { w, h, center }), center });
+	}
+	const cell = mount.layout.centers[index];
+	return cell && { x: cell.x - mount.center.x, y: cell.y - mount.center.y };
 }
 
 export type MountedRoof = { program: OpenRoof; mount: NonNullable<ReturnType<typeof roofMount>> };
@@ -127,7 +145,7 @@ export function roofRenderer(image: (url: string) => HTMLImageElement | undefine
 	let art: RoofArt | undefined;
 	const fittings = new WeakMap<Grid, ReturnType<typeof fittedRoof>>();
 	return (ctx: CanvasRenderingContext2D, x: number, y: number, now: number, still: boolean,
-		program: RoofProgram, open?: MountedRoof, belt = conveyorPhase(now, still), offline = false) => {
+		program: RoofProgram, open?: MountedRoof, belt = conveyorPhase(now, still), offline = false, spills?: TraySpill[]) => {
 		if (!art) {
 			const atlas = image(moduleArt), cargo = image(gridCargo), shutters = image(intakeShutterArt), hatch = image(packHatchArt);
 			if (!atlas || !cargo || !shutters || !hatch) return false;
@@ -154,6 +172,20 @@ export function roofRenderer(image: (url: string) => HTMLImageElement | undefine
 			paintDeckEdge(ctx, art, fitted.layout, 'rim-light', x - fitted.center.x, at - fitted.center.y);
 			if (shed) tierSupport(ctx, shed, x, at - serviceDeckRise, offline, true, fitted.span);
 			paintDeckLoadWindow(ctx, art, fitted.layout, occupied, x - fitted.center.x, at - fitted.center.y);
+		}
+		if (spills) {
+			// A stopped tray bursts where it ended: past the edge it rode off, against the module it jammed on, or in place.
+			const { layout, center } = fitted;
+			const top = y - roofRise(storeys);
+			for (const trace of program.traces ?? []) {
+				const last = trace.steps.at(-1);
+				if (!trace.stop || !last || now < trace.end) continue;
+				const tray = spillMotion(trace, trace.end, layout.stride, grid, width);
+				const cell = layout.centers[tray?.index ?? last.index];
+				if (!cell) continue;
+				spills.push({ id: trace.id, x: x - center.x + cell.x + (tray?.x ?? 0),
+					y: top - center.y + cell.y + (tray?.y ?? 0) - 11 - (tray?.lift ?? 0) });
+			}
 		}
 		return true;
 	};

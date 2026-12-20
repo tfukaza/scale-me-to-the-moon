@@ -1,5 +1,5 @@
 import type { Point } from '../../game/polyline';
-import { beltPitch, clockwise, coupling, exitFor, isRouter, isSplitter, neighbor, opposite, type Block, type Call, type Direction, type Grid, type Step, type Trace, type TrainTrace } from '../../game/resources/module-grid';
+import { beltPitch, clockwise, coupling, exitFor, isRouter, isSplitter, neighbor, opposite, spillMs, tileOwners, type Block, type Call, type Direction, type Grid, type Step, type Trace, type TrainTrace } from '../../game/resources/module-grid';
 import type { QueryTrip } from '../../game/resources/query-line';
 import type { ProgramTrace } from './roof-program';
 
@@ -12,6 +12,8 @@ export interface GridMotion {
 	well?: 'send' | 'return' | 'in' | 'out';
 	/** The Pack die opens while a recorded partial order is filed. */
 	filing?: number;
+	/** A stopped tray past its last module: riding on, falling off an empty edge, or stalled on a module that refuses it. */
+	spilling?: 'slide' | 'fall' | 'stall';
 	value?: string;
 	stamp?: string;
 	receipt?: boolean;
@@ -590,10 +592,41 @@ export function trainMotion(trace: ProgramTrace, now: number, stride: Point, gri
 	return loads[previousCount];
 }
 
+/**
+ * Where a stopped tray goes after its last module: it rides on toward the next cell as if something were there. Over
+ * an empty cell or the deck's rim it slides off and falls; onto a module that refuses it, it stalls just inside. The
+ * spill lasts `spillMs` past the last step, and the trace ends where the tray bursts.
+ */
+export function spillMotion(trace: ProgramTrace, now: number, stride: Point, grid: Grid, width: number): GridMotion | undefined {
+	const last = trace.steps.at(-1);
+	if (!trace.stop || !last || last.out === undefined || now < last.end || now > trace.end) return;
+	const span = Math.max(1e-6, trace.end - last.end);
+	const t = (now - last.end) / span;
+	const next = neighbor(last.index, last.out, width, grid.length);
+	const owners = tileOwners(grid, width);
+	const owner = next >= 0 ? owners?.[next] ?? next : -1;
+	const refused = owner >= 0 && !!grid[owner];
+	const pallet: GridMotion = { index: last.index, x: 0, y: 0, lift: 0, value: trace.initialCargo ?? trace.initial, stamp: trace.stamp };
+	// Ride half a cell onto the refusing module, or most of the way to the empty cell's centre, then stop or drop.
+	const ride = refused ? 0.6 : 0.85;
+	const slide = Math.min(1, t / (refused ? 0.55 : 0.6));
+	position(pallet, last.out, stride, 0.5 + (ride - 0.5) * (1 - (1 - slide) * (1 - slide)));
+	if (!refused && t > 0.6) {
+		const fall = (t - 0.6) / 0.4;
+		pallet.lift = -liftDepth * 1.6 * fall * fall;
+		pallet.spilling = 'fall';
+	} else pallet.spilling = refused ? 'stall' : 'slide';
+	pallet.from = last.index;
+	pallet.to = next >= 0 ? next : undefined;
+	return pallet;
+}
+
 /** Sample a measured trace in tile-local art pixels. Positive lift is up. */
 export function gridMotion(trace: ProgramTrace, now: number, stride: Point, grid?: Grid, width?: number): GridMotion | undefined {
 	const steps = trace.steps;
 	if (!steps.length || now < steps[0].arrive) return;
+	if (trace.stop && grid && width && steps.at(-1)!.out !== undefined && now >= steps.at(-1)!.end)
+		return spillMotion(trace, now, stride, grid, width);
 	if (!trace.stop && !trace.parkedAtPack && !trace.parkedAtMerge && now >= trace.end) {
 		const last = steps[steps.length - 1];
 		// A live seek stops before the outcome at the exact event time.

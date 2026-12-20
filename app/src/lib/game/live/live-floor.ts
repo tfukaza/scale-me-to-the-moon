@@ -1,10 +1,11 @@
 // A floor of placeables that runs as a live service. Every change goes through the floor first, which checks
-// footprints, roof cells and port protocols, and then into the running engine at the current moment. The journal
+// footprints, module cells and port protocols, and then into the running engine at the current moment. The journal
 // keeps each change with its moment and every id it made, so an attempt replays exactly from its starting floor.
 import { Floor } from '../placeables/floor';
-import { Platform } from '../placeables/entities';
+import { Platform, type Cable } from '../placeables/entities';
+import { cableLive } from '../placeables/ports';
 import type { CableType, ModuleType } from '../placeables/catalog';
-import type { FloorRecord, Footprint, ModuleRecord, PlaneRecord, Role } from '../placeables/defs';
+import type { CableRecord, FloorRecord, Footprint, ModuleRecord, PlaneRecord, Role } from '../placeables/defs';
 import { boardOf, machineOf, requestDirection } from './floor-board';
 import type { CopyTiming } from '../../factory/records';
 import { LiveWorld, type LiveSave, type LiveSetup } from './world';
@@ -26,7 +27,8 @@ export type FloorCommand =
 	| { readonly kind: 'mount'; readonly id: string; readonly host: string; readonly type: ModuleType;
 		readonly cell: ModuleRecord['cell']; readonly direction: ModuleRecord['direction'] }
 	| { readonly kind: 'unmount'; readonly id: string; readonly host: string }
-	| { readonly kind: 'connect'; readonly id: string; readonly from: string; readonly to: string; readonly type?: CableType }
+	| { readonly kind: 'connect'; readonly id: string; readonly from: string; readonly to: string; readonly type?: CableType;
+		readonly seats?: CableRecord['seats'] }
 	| { readonly kind: 'disconnect'; readonly id: string }
 	| { readonly kind: 'set'; readonly id: string; readonly key: string; readonly value: number };
 
@@ -70,9 +72,9 @@ export class LiveFloor {
 		return this.run({ kind: 'mount', id, host, type, cell, direction }) ?? { id };
 	}
 	unmount(host: string, id: string) { return this.run({ kind: 'unmount', id, host }); }
-	connect(from: string, to: string, type: CableType = 'cable') {
+	connect(from: string, to: string, type: CableType = 'cable', seats?: CableRecord['seats']) {
 		const id = this.freeId(type);
-		return this.run({ kind: 'connect', id, from, to, type }) ?? { id };
+		return this.run({ kind: 'connect', id, from, to, type, ...(seats ? { seats } : {}) }) ?? { id };
 	}
 	disconnect(id: string) { return this.run({ kind: 'disconnect', id }); }
 	set(id: string, key: string, value: number) { return this.run({ kind: 'set', id, key, value }); }
@@ -113,8 +115,9 @@ export class LiveFloor {
 				const host = floor.get(c.host);
 				if (!(host instanceof Platform)) return 'No such platform';
 				if (c.kind === 'mount' ? !host.mount(c.id, c.type, c.cell, c.direction) : !host.unmount(c.id))
-					return c.kind === 'mount' ? 'That roof cell is taken' : 'No such module';
-				return this.sync(host.id);
+					return c.kind === 'mount' ? 'That module cell is taken' : 'No such module';
+				// Fitting or lifting an In or a Call plugs in or unplugs the cables on its connector.
+				return this.sync(host.id) ?? this.relink(floor.cables().filter(x => x.from === host || x.to === host));
 			}
 			case 'set': {
 				const building = floor.get(c.id);
@@ -123,13 +126,9 @@ export class LiveFloor {
 				return this.sync(c.id);
 			}
 			case 'connect': {
-				const cable = floor.connect(c.from, c.to, c.type, { id: c.id });
+				const cable = floor.connect(c.from, c.to, c.type, { id: c.id, seats: c.seats });
 				if (!cable) return 'Those ports do not fit';
-				const a = world.board.nodes.find(n => n.id === c.from), b = world.board.nodes.find(n => n.id === c.to);
-				// A cable whose machines exchange no requests stands on the floor and carries nothing.
-				if (!a || !b || !requestDirection(a, b)) return;
-				if (world.board.links.some(([x, y]) => (x === a.id && y === b.id) || (x === b.id && y === a.id))) return;
-				const reason = world.edit({ kind: 'connect', from: a.id, to: b.id, id: c.id });
+				const reason = this.relink([cable]);
 				if (reason) floor.disconnect(c.id);
 				return reason;
 			}
@@ -138,15 +137,44 @@ export class LiveFloor {
 				if (!cable) return 'No such cable';
 				floor.disconnect(c.id);
 				const carried = world.board.links.some(([, , id]) => id === c.id);
-				// Another cable between the same two machines keeps carrying their requests.
-				const twin = floor.cables().some(x => (x.from === cable.from && x.to === cable.to) || (x.from === cable.to && x.to === cable.from));
-				if (carried && !twin) world.edit({ kind: 'disconnect', from: cable.from.id, to: cable.to.id });
-				return;
+				if (!carried) return;
+				world.edit({ kind: 'disconnect', from: cable.from.id, to: cable.to.id });
+				// Another cable between the same two machines takes over their requests, if it can carry them.
+				return this.relink(floor.cables().filter(x => (x.from === cable.from && x.to === cable.to) || (x.from === cable.to && x.to === cable.from)));
 			}
 		}
 	}
 
-	/** Puts a building's current state (its roof, its level) into the service. */
+	/**
+	 * Makes the service carry exactly those of `cables` that can carry requests: their machines exchange requests and,
+	 * on a server platform, the cable is plugged into its module (`ports.ts`). Others stand on the floor and carry
+	 * nothing. One cable carries a pair of machines' requests; a twin takes over when the carrying one goes dead.
+	 */
+	private relink(cables: readonly Cable[]) {
+		const world = this.world;
+		const node = (id: string) => world.board.nodes.find(n => n.id === id);
+		const live = (cable: Cable) => {
+			const a = node(cable.from.id), b = node(cable.to.id);
+			return a && b && cableLive(cable) && requestDirection(a, b) ? [a, b] as const : undefined;
+		};
+		const linked = (a: string, b: string) => world.board.links.find(([x, y]) => (x === a && y === b) || (x === b && y === a));
+		for (const cable of cables) {
+			const link = linked(cable.from.id, cable.to.id);
+			if (link?.[2] !== cable.id || live(cable)) continue;
+			world.edit({ kind: 'disconnect', from: cable.from.id, to: cable.to.id });
+			// Another cable between the same two machines may still carry their requests.
+			const twin = this.floor.cables().find(x => x !== cable && ((x.from === cable.from && x.to === cable.to) || (x.from === cable.to && x.to === cable.from)) && live(x));
+			if (twin) world.edit({ kind: 'connect', from: twin.from.id, to: twin.to.id, id: twin.id });
+		}
+		for (const cable of cables) {
+			const pair = live(cable);
+			if (!pair || linked(pair[0].id, pair[1].id)) continue;
+			const reason = world.edit({ kind: 'connect', from: pair[0].id, to: pair[1].id, id: cable.id });
+			if (reason) return reason;
+		}
+	}
+
+	/** Puts a building's current state (its modules, its level) into the service. */
 	private sync(id: string) {
 		const building = this.floor.get(id);
 		const machine = building && machineOf(building, this.setup.scaleWarmMs);

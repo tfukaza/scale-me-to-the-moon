@@ -61,7 +61,7 @@ For [multi-row calls](node-platforms.md#one-package-per-row), [runQueries](../..
 
 ## Placeables
 
-Every ploppable thing on a floor is a placeable: a building, a module on a platform's roof, or a cable. The code lives in [`game/placeables/`](../../app/src/lib/game/placeables/index.ts) and has no DOM or rendering dependencies.
+Every ploppable thing on a floor is a placeable: a building, a module on a server platform, or a cable. The code lives in [`game/placeables/`](../../app/src/lib/game/placeables/catalog.ts) and has no DOM or rendering dependencies.
 
 | Part | File | Role |
 |---|---|---|
@@ -85,12 +85,18 @@ Every campaign level runs as a live service: it starts when the level opens, pla
 
 | Part | File | What it does |
 |---|---|---|
-| Floor bridge | [`floor-board.ts`](../../app/src/lib/game/live/floor-board.ts) | Turns a placeables floor into the board the engine runs. A building becomes the machine of its catalog `shop.kind` (or its role's kind), a platform's roof modules become its program, and a cable becomes a connection laid the way requests travel. A cable between machines that exchange no requests carries nothing. |
+| Floor bridge | [`floor-board.ts`](../../app/src/lib/game/live/floor-board.ts) | Turns a placeables floor into the board the engine runs. A building becomes the machine of its catalog `shop.kind` (or its role's kind), a platform's modules become its program, and a cable becomes a connection laid the way requests travel. A cable between machines that exchange no requests carries nothing, and neither does a cable on a server platform that is not plugged into its module (see [Server platform modules](#server-platform-modules)). |
 | Live floor | [`live-floor.ts`](../../app/src/lib/game/live/live-floor.ts) | Checks each change on the `Floor` first (footprints, roof cells, ports), then applies it to the running service at the current moment and journals it with every id it made. `checkpoint`/`restore` and `replay` reproduce an attempt exactly. |
 | Live world | [`world.ts`](../../app/src/lib/game/live/world.ts) | Wraps the shared `Factory` engine with no end. Every `sampleMs` (10 ms by default, about a real second at 1×) it closes a sample: the meters read the service and the streak judges the promises. Timeline events become extra arrivals, hot keys and site outages. |
 | Timeline | [`timeline.ts`](../../app/src/lib/game/live/timeline.ts) | Level data: events at fixed times, repeated every `loopMs`, and random events drawn from the attempt's seed. Kinds: `burst`, `outage`, `hotKey`. An outage names a building or a level's zone: a rectangle of deck tiles whose machines lose power together (a site drill). |
 | Meters | [`meters.ts`](../../app/src/lib/game/live/meters.ts) | Shared live readings over a trailing window: uptime (replies answered correctly within their class's promise), satisfaction (a mood per customer group), balance, revenue, rent, profit, p95, failures, stale replies, lease and jobs waiting in every job queue. A file read from object storage has no row version, so it is never stale. |
 | Streak | [`streak.ts`](../../app/src/lib/game/live/streak.ts) | Counts up while every goal holds and resets when any breaks. A `once` goal is a milestone that latches. The level is won when the streak reaches `holdMs`. |
+
+### Server platform modules
+
+A server platform is an app server that runs its modules, on every floor that has one. The shared app station ([`app.ts`](../../app/src/lib/game/stations/app.ts), with [`modules.ts`](../../app/src/lib/game/stations/modules.ts)) takes a request in at the In and walks it across the module grid with the one routing rule, `walkModules` in [`module-grid.ts`](../../app/src/lib/game/resources/module-grid.ts): belts carry it on, a Filter splits loaded trays (edits) from empty ones, and at a Call the server asks for data exactly as a server without modules would (cache, database, pooler). When the answer comes back the request re-enters the platform and walks on from the Call's found or miss exit to the Reply, or to another Call. The platform's processor does each stretch's work, in proportion to its modules' service times: the plain serving layout (In, three belts, Call, Reply) costs one request's work, so more modules cost more. A broken path (no In, a belt to nowhere, a loop, a Reply before any Call) fails the request with the reason. Joins, packs and lookups are not run by the live service yet and stop with a clear reason. Each walk is plain data on the request and is recorded in the traffic record's `walks`, so a saved attempt resumes a tray where it stood and the floor animates trays on the platform.
+
+**A cable is a module's connector.** [`ports.ts`](../../app/src/lib/game/placeables/ports.ts) decides where a cable plugs in: a cable into a platform plugs into its In, and a cable out of one plugs into the Call on its seat (the first Call when it names no seat). Without that module the cable carries nothing, and `LiveFloor` re-plugs a platform's cables whenever a module is fitted or lifted. On the live floor an In appears where an incoming fiber lands, a Call where a storage fiber leaves, and dragging the In along the edge carries its fiber. Starting floors fit the plain serving layout from [`layouts.ts`](../../app/src/lib/game/placeables/layouts.ts).
 
 **Pace.** `livePace` in [`pace.ts`](../../app/src/lib/game/pace.ts) is the convention for 1×: one simulated ms plays in 100 real ms, slow enough to follow a packet across a cable. Speeds are 1, 2, 4, 8 and 16×. The engine still runs in real simulated milliseconds; pace and speed never change an outcome.
 
@@ -207,14 +213,17 @@ When checking a bay, compare one continuous run with stepped playback and a relo
 
 ## Scenario inventory
 
-The campaign is four live chapters, each a list of `LiveLevel` data in [`campaign/live/`](../../app/src/lib/campaign/live/), played in the order of [`course.ts`](../../app/src/lib/campaign/live/course.ts):
+The campaign is five live chapters, each a list of `LiveLevel` data in [`campaign/live/`](../../app/src/lib/campaign/live/), played in the order of [`course.ts`](../../app/src/lib/campaign/live/course.ts):
 
 | Chapter | Rank | Levels | Shared mechanics it leans on |
 | --- | --- | --- | --- |
-| The Order Desk ([`new-grad.ts`](../../app/src/lib/campaign/live/new-grad.ts)) | New Grad | Doors open, Rolling restart, Launch rush, Paying the bills | Platforms, PostgreSQL tiers, NGINX, outages, bursts, economy |
+| Learn the Basics ([`new-grad.ts`](../../app/src/lib/campaign/live/new-grad.ts)), the tutorial | New Grad | Learn the Basics (coached) | A platform, PostgreSQL and two fibers |
+| The Order Desk ([`new-grad.ts`](../../app/src/lib/campaign/live/new-grad.ts)) | New Grad | Rolling restart, Launch rush, Paying the bills | Platforms, PostgreSQL tiers, NGINX, outages, bursts, economy |
 | The Parts Store ([`junior.ts`](../../app/src/lib/campaign/live/junior.ts)) | Junior | Survivor capacity, The viral product, The wide catalog, Scale on a budget | Spare capacity, Redis cache-aside, hot keys, replicas behind PgBouncer, replica copy timing |
 | The Video School ([`senior.ts`](../../app/src/lib/campaign/live/senior.ts)) | Senior | First design, Uploads back up, A video goes viral, Counting views, Zone drill | Object storage, RabbitMQ and FFmpeg (backlog meter), Cloudflare, Kafka and ClickHouse against row locks, zones |
 | The Launch Season ([`staff.ts`](../../app/src/lib/campaign/live/staff.ts)) | Staff | Day and night, The announcement, Scale out and up | Autoscaling, warm-up, on-demand premium, random restarts |
+
+A level may carry a `coach`: a step-by-step tutorial as data ([`pallet/live/coach.ts`](../../app/src/lib/pallet/live/coach.ts)). Each step names a control (`data-ui`) or a building type to point at and a condition on what the floor shows (paused, the picker open, a type being placed, built or cabled, the level won); `CoachTip` shows the first step not yet done, so undoing a step brings its tip back. The coach is story: `setupOf` never passes it to the engine. Learn the Basics uses it in place of hints.
 
 Every level's starting floor fails and at least one honest design holds on several seeds; the tuning notes and passing designs live in each chapter's history. The families below are models kept in the codebase. None of them is reachable from the live campaign; they remain as reference for mechanics a future level may bring onto the live floor.
 

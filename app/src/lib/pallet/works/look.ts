@@ -36,7 +36,7 @@ export function filmFor(pad: Pad) {
 
 /** A pad whose catalog type carries a module roof (Node.js). */
 export function modulePlatform(pad: Pad) {
-	return !!padDef(pad).roof;
+	return !!padDef(pad).deck;
 }
 
 export function hasModelHead(pad: Pad) {
@@ -104,7 +104,7 @@ export function padLooks(play: Playback, buildings: readonly Building[]): Look[]
 		if (programs.has(i)) return look('program');
 		if (receipt.scale && i === 1) return look('fleet-controller');
 		if (hasController(play, i)) return look('controller');
-		if (play.bays[i]) return look(def.roof ? 'local-roof' : 'local-deck');
+		if (play.bays[i]) return look(def.deck ? 'local-roof' : 'local-deck');
 		if (s.log) return look('log');
 		if (s.kind === 'cron') return look('timer');
 		if (s.kind !== 'client' && task && !plinth) return look('task');
@@ -120,7 +120,7 @@ export function padLooks(play: Playback, buildings: readonly Building[]): Look[]
 		if (film === 'otel' && play.reads) return look('collector');
 		if (s.search) return look('search');
 		if (rack) return look('rack');
-		if (def.roof) return look('service');
+		if (def.deck) return look('service');
 		if (film) return look('film');
 		switch (s.kind) {
 			case 'client': return look('client');

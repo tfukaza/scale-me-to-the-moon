@@ -2,12 +2,12 @@
 
 ## Top priority — one entity, one visual identity, one simulation
 
-**Check the [Entity gallery](http://localhost:5173/gallery) and its [source register](app/src/lib/gallery/index.ts) before adding or changing any entity, sprite or animation.** Search by name, role, asset and related equipment. Inspect the poses, variants and source, then visit its playable floor. Reuse and repair the shared original. If the gallery does not cover a real entity, register it with the change. Verify the updated gallery and actual gameplay. See the [gallery checklist](docs/game/entity-gallery.md).
+**Search the source for an existing entity, sprite or animation before adding or changing one.** Reuse and repair the shared original, and verify the change in actual gameplay.
 
 **Apply this before changing any level, sprite, mechanic, layout or replay.** A player who learns a machine in the Tutorial must recognize it and predict its behavior in the largest factory. This applies across Campaign, practice, workshops and every browser size. Resolve conflicts in the shared source. Record unresolved differences in the [identity audit](docs/game/entity-identity-audit.md), [viewport review](docs/game/viewport-identity-audit.md) or [simulation inventory](docs/game/engine-coverage-audit.md).
 
-- Use the [same platform tiles](http://localhost:5173/gallery#deck-tile) and [fiber modem](http://localhost:5173/gallery#works-fiber) in every level. Draw the deck with `factory/deck-sprites.ts`, the public connection with `pallet/works/modem.ts` and its loading bed with `pallet/works/uplink.ts`. Reuse the [Node.js platform](http://localhost:5173/gallery#works-platform) and its modular sockets wherever the player programs a service. Size the camera for the arm and its two strands. Keep internal benches without public traffic internal.
-- Use the [same PostgreSQL vault](http://localhost:5173/gallery#works-pg) for every standalone table. Reuse `pallet/vault.ts`, `pallet-vault.png` and the registered 3×3 base. The standby adds the replication coupling. Compare the primary, replica, drawing archive and workshop desk **against each other** as well as across viewports. A passing phone comparison alone can hide a different model on another floor.
+- Use the same platform tiles and fiber modem in every level. Draw the deck with `factory/deck-sprites.ts`, the public connection with `pallet/works/modem.ts` and its loading bed with `pallet/works/uplink.ts`. Reuse the Node.js platform and its modular sockets wherever the player programs a service. Size the camera for the arm and its two strands. Keep internal benches without public traffic internal.
+- Use the same PostgreSQL vault for every standalone table. Reuse `pallet/vault.ts`, `pallet-vault.png` and the registered 3×3 base. The standby adds the replication coupling. Compare the primary, replica, drawing archive and workshop desk **against each other** as well as across viewports. A passing phone comparison alone can hide a different model on another floor.
 - Identify each entity by its job and physical type. Reuse its model, sheet, frame lookup, pivot, footprint, ports, depth and motion on every floor. Never choose a skin or behavior by scenario, goal, display name, rank, camera, screen size or DPR. Reuse registered parts for icons and inspectors. Let measured state, installed equipment and actual part variants explain visual changes.
 - **One Node.js platform.** Use the same modular grid for every Node.js application, open or closed. Start at 4×4 by default. Follow the [resizable roof design](docs/game/node-platforms.md#resizing-the-roof) so players can drag the footprint larger or smaller in whole tiles. Keep the modules at their registered size across every valid footprint. Build programs with `game/resources/node-program.ts` and resolve contacts through `module-grid.ts`. Use `grid-floor.ts` for their real fittings and `service-grid.ts` for a fixed service span. Show only work that the simulation actually ran. Keep processor count, concurrency, Pod replicas and roof size independent. Use the shared platform for every footprint.
 - Build scale by repeating recognizable machines, as in a factory game. Keep the editable Node.js platform and its connected modules for application and query logic. A host supplies slots. A Pod runs a copy of a service. Scaling a service should replicate its program. Keep the program accessible from its machines. A compact host, the program and the Kubernetes controller have distinct jobs.
@@ -238,13 +238,9 @@ npm run test:watch   # vitest in watch mode
 
 ## Key pages
 - `/` — main game
-- `/gallery` — search game entities, inspect poses and open the art source or playable floor
 - `/campaign` — long-running rocket scenarios across all four ranks
 - `/shipyard` — opens [Sky prints](docs/game/scripts/sky-prints.md), the Staff scenario after Moonshot
 - `/tutorial` — independent guided workshop
-- `/preview/factory-windows` — factory design preview
-- `/guide` — learning guide (backend concepts)
-- `/guide/[id]` — individual guide article
 
 ## Campaign difficulty
 
