@@ -169,13 +169,13 @@ export class Factory {
 		const n = this.graph?.machine(id);
 		if (n?.kind === 'encoder') return this.jobs.load(id, now);
 		// A server platform is as busy as its modules are full.
-		const load = n && this.web?.load(n);
+		const load = n && this.web?.load(n, now);
 		if (load) return load.busy;
 		if (!p) return 0;
 		return p.lanes?.length ? busyLanes(p, now) / p.lanes.length : p.free > now ? 1 : 0;
 	}
 	queue(n: Machine) {
-		const load = this.web?.load(n);
+		const load = this.web?.load(n, this.engine.now);
 		if (load) return load.waiting;
 		return queuedTasks(this.states.get(n.id), serviceCapacity(n), this.engine.now);
 	}

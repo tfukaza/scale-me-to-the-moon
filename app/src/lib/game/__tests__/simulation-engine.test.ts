@@ -1794,6 +1794,23 @@ describe('live service', () => {
 		expect(crossing(fast)).toBeCloseTo(crossing(three) / 2, 6);
 		expect(hop(fast)).toBe(hop(three));
 
+		// A platform is as busy as its busiest module: the Reply holds each tray 8 ms, so 50 a second fill it two fifths
+		// of the time, and CPU speed 2 half of that. The reading resumes from a save.
+		const mean = (setup: LiveFloorSetup, saveAt?: number) => {
+			const live = saveAt ? LiveFloor.restore(setup, JSON.parse(JSON.stringify(LiveFloor.replay(setup, [], saveAt).checkpoint()))) : LiveFloor.open(setup);
+			const read: number[] = [];
+			for (let t = 1250; t <= 4000; t += 50) {
+				live.advanceTo(t);
+				read.push(live.world.engine.utilization('app'));
+			}
+			return { read, mean: read.reduce((a, b) => a + b, 0) / read.length };
+		};
+		const steady = mean(floor(3, 50));
+		expect(steady.mean).toBeGreaterThan(0.33);
+		expect(steady.mean).toBeLessThan(0.47);
+		expect(mean(floor(3, 50, { level: 2 })).mean / steady.mean).toBeCloseTo(0.5, 1);
+		expect(mean(floor(3, 50), 1203.5).read).toEqual(steady.read);
+
 		// More requests than the Reply can lower: trays follow one another a module apart and back up to the Ethernet's buffer.
 		const busy = play(floor(3, 400), 4000);
 		const stays = new Map<number, { start: number; end: number }[]>();

@@ -67,8 +67,8 @@ export class AppStation implements Station {
 		this.trays.forget(node, groupOf(t), at, k);
 	}
 
-	load(node: Machine, k: Kernel) {
-		return node.program ? this.trays.load(node, k) : undefined;
+	load(node: Machine, at: number, k: Kernel) {
+		return node.program ? this.trays.load(node, at, k) : undefined;
 	}
 
 	/**

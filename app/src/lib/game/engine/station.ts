@@ -46,5 +46,5 @@ export interface Station<K extends Kernel<Floor> = Kernel, C extends Service = C
 	/** A request this machine was keeping a place for ended somewhere else. */
 	abandoned?(trace: Trace, node: Machine, at: number, k: K): void;
 	/** How busy the machine is right now, from 0 to 1, and how many requests wait for it, when its processor does not say. */
-	load?(node: Machine, k: K): { readonly busy: number; readonly waiting: number } | undefined;
+	load?(node: Machine, at: number, k: K): { readonly busy: number; readonly waiting: number } | undefined;
 }

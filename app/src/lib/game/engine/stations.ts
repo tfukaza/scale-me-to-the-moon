@@ -101,9 +101,9 @@ export class Stations<F extends Floor = Host, C extends Service = Capacity> {
 		if (node) this.stationOf(node).abandoned?.(trace, node, at, this.kernel);
 	}
 
-	/** How busy `node` says it is, for a machine whose processor does not say. */
-	load(node: Machine) {
-		return this.stationOf(node).load?.(node, this.kernel);
+	/** How busy `node` says it is at `at`, for a machine whose processor does not say. */
+	load(node: Machine, at: number) {
+		return this.stationOf(node).load?.(node, at, this.kernel);
 	}
 
 	private deliver(message: Message, at: number) {

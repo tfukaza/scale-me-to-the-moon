@@ -1,4 +1,4 @@
-import { claim, forget, join, lineAt, release, standing, withdraw, type DeckState, type Waiting } from '../resources/deck';
+import { claim, forget, join, lineAt, load, release, withdraw, type DeckState, type Waiting } from '../resources/deck';
 import type { Machine } from '../service/topology';
 import type { Outcome, Trace } from '../service/workload';
 import type { Kernel } from '../engine/kernel';
@@ -148,7 +148,7 @@ export class Trays {
 	/** The tray is off module `cell`: the first tray in line for it takes it. `keep` keeps the module for its request. */
 	private vacate(cell: number, tray: DeckTray, node: Machine, at: number, k: Kernel, keep?: number) {
 		const deck = k.memory(node.id).deck;
-		if (deck) this.admitted(cell, release(deck, cell, tray.id, keep), node, at, k);
+		if (deck) this.admitted(cell, release(deck, cell, tray.id, at, keep), node, at, k);
 	}
 
 	private admitted(cell: number, next: Waiting | undefined, node: Machine, at: number, k: Kernel) {
@@ -157,7 +157,7 @@ export class Trays {
 			const tray = deck.trays[next.tray];
 			if (tray) return tray.lift === undefined ? this.enter(tray, node, next.at, at, k) : this.rise(tray, node, at, k);
 			// The tray in line is gone: the module goes to the one behind it.
-			next = release(deck, cell, next.tray);
+			next = release(deck, cell, next.tray, at);
 		}
 	}
 
@@ -179,7 +179,7 @@ export class Trays {
 	/** No more trays of request `group` are coming: a Pack or Merge kept for it takes the next tray in line. */
 	forget(node: Machine, group: number, at: number, k: Kernel) {
 		const deck = k.memory(node.id).deck;
-		if (deck) for (const { index, next } of forget(deck, group)) this.admitted(index, next, node, at, k);
+		if (deck) for (const { index, next } of forget(deck, group, at)) this.admitted(index, next, node, at, k);
 	}
 
 	/** The platform's clock: every tray whose module is done with it at `at` moves on, and a tray that waited too long at an Ethernet is turned away. */
@@ -241,17 +241,11 @@ export class Trays {
 		}
 	}
 
-	/** How full the deck is: 1 while any tray waits for a module, otherwise the share of its modules holding one. `waiting` counts the requests in its Ethernets' buffers. */
-	load(node: Machine, k: Kernel) {
+	/** How busy the deck is: the share of the time its busiest module stood occupied lately. `waiting` counts the requests in its Ethernets' buffers. */
+	load(node: Machine, at: number, k: Kernel) {
 		const deck = k.memory(node.id).deck, { grid } = programOf(node);
-		let modules = 0, waiting = 0;
-		for (let i = 0; i < grid.length; i++) {
-			const block = grid[i];
-			if (!block) continue;
-			modules++;
-			if (block.kind === 'ethernet') waiting += lineAt(deck, i);
-		}
-		const { held, waiting: blocked } = standing(deck);
-		return { busy: blocked ? 1 : modules ? Math.min(1, held / modules) : 0, waiting };
+		let waiting = 0;
+		for (let i = 0; i < grid.length; i++) if (grid[i]?.kind === 'ethernet') waiting += lineAt(deck, i);
+		return { busy: load(deck, at), waiting };
 	}
 }

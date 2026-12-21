@@ -77,16 +77,16 @@ export const junior: LiveChapter = {
 	levels: [
 		{
 			id: 'survivor-capacity', title: 'Survivor capacity',
-			brief: 'Two server platforms answer 150 product pages a second between them, and a rolling deploy restarts every platform in turn. One platform alone answers about 95 a second, so a restart leaves the survivor buried. Keep enough capacity that losing any one platform still covers the load.',
+			brief: 'Two server platforms answer 150 product pages a second between them, and a rolling deploy restarts every platform in turn. One platform alone answers about 100 a second, so a restart leaves the survivor buried. Keep enough capacity that losing any one platform still covers the load.',
 			hints: ['Count it out: with one platform down, can the rest answer 150 a second?', 'Add a platform behind NGINX and cable it to PostgreSQL, or make each platform bigger.',
 				'The deploy restarts the platforms you add too, one at a time.'],
 			start: store(2, [building('postgresql', 'postgresql', 18, 0, 4)], ['postgresql']),
 			palette: web,
 			workload: [pages(150)],
 			timeline: {
-				loopMs: 2400,
+				loopMs: 4000,
 				events: ['nodejs', 'nodejs-2', 'nodejs-3', 'nodejs-4'].map((target, i) =>
-					({ at: 300 + 600 * i, event: { kind: 'outage', target, forMs: 450, label: 'Rolling deploy restarts a platform' } as LiveEvent })),
+					({ at: 300 + 1000 * i, event: { kind: 'outage', target, forMs: 450, label: 'Rolling deploy restarts a platform' } as LiveEvent })),
 			},
 			meters: { windowMs: 1000 },
 			goals: [{ meter: 'uptime', atLeast: 92 }],
@@ -97,7 +97,7 @@ export const junior: LiveChapter = {
 			brief: 'Every few seconds one part goes viral: traffic jumps two and a half times and nine in ten pages ask for the same product. PostgreSQL tops out at tier 4, about 240 queries a second, and the rush asks for 300. A cache answers a repeated question without asking the database.',
 			hints: ['Redis answers only what a Query asks it. Fit a Query that asks Redis first; its failed lift carries a miss on to a Router set to send misses aside, then to a Query on PostgreSQL and a Query that keeps the row in Redis, before a Reply.',
 				'A miss walks three Queries and is slower than asking PostgreSQL alone, so most pages must hit: give Redis room for every product in its settings.',
-				'The platforms do the work of every module a page crosses. The rush needs a fourth.'],
+				'A platform passes about 100 pages a second through a Query, whichever store it asks. Watch the platforms in the rush and add one if they fill.'],
 			start: store(3, [building('postgresql', 'postgresql', 22, 0, 4)], ['postgresql'], [], 7),
 			palette: [...web, 'redis'],
 			workload: [pages(120, 0.2, 200)],
@@ -108,7 +108,7 @@ export const junior: LiveChapter = {
 					{ at: 800, event: { kind: 'hotKey', cls: 'pages', share: 0.9, forMs: 800 } },
 				],
 			},
-			goals: [{ meter: 'uptime', atLeast: 95 }, { meter: 'p95', atMost: 150 }],
+			goals: [{ meter: 'uptime', atLeast: 95 }, { meter: 'p95', atMost: 180 }],
 			holdMs: 3500,
 		},
 		{
@@ -131,7 +131,7 @@ export const junior: LiveChapter = {
 		},
 		{
 			id: 'scale-on-budget', title: 'Scale on a budget',
-			brief: 'Featured parts and catalog browsing arrive together, platforms restart at random, and the store has to pay for itself. Each answered page earns $0.15 and every machine charges rent by the second. The store today is one huge database that cannot keep up. Spend on the machine that fits each kind of traffic.',
+			brief: 'Featured parts and catalog browsing arrive together, platforms restart at random, and the store has to pay for itself. Each answered page earns $0.15 and every machine charges rent by the second. The store today is two platforms and one huge database: it cannot keep up, and paying for more of the same leaves nothing over. Spend on the machine that fits each kind of traffic.',
 			hints: ['Featured pages repeat one part: what answers repeats cheaply?', 'Browsing is wide: what spreads reads? Nobody restocks here, so a copy needs no trigger.',
 				'Keep a spare platform for restarts, and lower tiers you no longer need.'],
 			start: catalogStore(2, [building('pgbouncer', 'pgbouncer', 19, 0), building('postgresql', 'postgresql', 25, 0, 4)],
@@ -140,7 +140,7 @@ export const junior: LiveChapter = {
 			workload: [browse(110, 0.8, 'featured', 'Featured parts'), browse(110)],
 			...catalog,
 			timeline: { events: [], random: restarts(400, 1500) },
-			economy: { startCash: 80, pricePerReply: 0.15, rentScale: 0.32, buildScale: 1 },
+			economy: { startCash: 80, pricePerReply: 0.15, rentScale: 0.35, buildScale: 1 },
 			meters: { windowMs: 1000 },
 			goals: [{ meter: 'uptime', atLeast: 90 }, { meter: 'profitRate', atLeast: 0 }],
 			holdMs: 4000,

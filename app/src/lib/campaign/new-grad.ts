@@ -117,14 +117,15 @@ export const newGrad: LiveChapter = {
 	levels: [
 		{
 			id: 'rolling-restart', title: 'Rolling restart',
-			brief: 'Every two seconds a deploy restarts the server platform for 0.3 s, and every order sent to it fails. Put an NGINX load balancer in front of two platforms so one keeps answering while the other restarts.',
+			brief: 'Every two seconds a deploy restarts the server platform for 0.3 s, and every order sent to it fails. Put an NGINX load balancer in front of two platforms so one keeps answering while the other restarts. The order on a platform when it restarts is still lost, so keep 90% answered.',
 			hints: ['Place NGINX and a second server platform.', 'Run fibers from the dock to NGINX, and from NGINX to both platforms.',
 				'Run a fiber from the new platform to PostgreSQL. Remove the fiber from the dock to the old platform.'],
 			start: single,
 			palette: ['nodejs', 'postgresql', 'nginx', 'redis'],
 			workload: [orders(20)],
 			timeline: { loopMs: 2000, events: [{ at: 800, event: { kind: 'outage', target: 'nodejs', forMs: 300, label: 'Deploy restarts Server platform' } }] },
-			goals: [{ meter: 'uptime', atLeast: 95 }],
+			meters: { windowMs: 1000 },
+			goals: [{ meter: 'uptime', atLeast: 90 }],
 			holdMs: 2500,
 		},
 		{
