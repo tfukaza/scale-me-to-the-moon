@@ -23,7 +23,7 @@ import { WorkshopCamera } from '$lib/floor/camera/workshop-camera';
 import type { Point } from '../game/polyline';
 import { cablePath, cableSeats, distanceTo, fiberFor, jackets, legCable, paintCable, type CableSeats, type CraneLead } from './cable/cable';
 import { light } from './deck/flight-light';
-import { conveyorPhase, gridCastings, moduleArt, paintCasting, paintHousing, registerMachine } from './deck/grid-floor';
+import { conveyorPhase, gridCastings, registerMachine, type DeckGhost } from './deck/grid-floor';
 import type { Trace as GridTrace } from '../game/resources/module-grid';
 import { messageHopMs, type TrafficLeg } from '../game/traffic';
 
@@ -54,26 +54,27 @@ export interface LiveView {
 	readonly losses?: LossSignals;
 	/** Sites on the deck, drawn under everything; a zone whose id is in `down` is dark. */
 	readonly zones?: readonly Zone[];
-	/** Module cells marked on a platform's deck: where an armed module would go, or the module whose settings show.
-	 * `at` is the platform's position; cells are counted row by row, as the deck painter lays them out. */
+	/** Module cells marked on the deck of platform `host`: where an armed module would go, or the module whose settings
+	 * show. Cells are counted row by row, as the deck painter lays them out. */
 	readonly cell?: {
-		readonly at: PlaneRecord; readonly cols: number; readonly rows: number; readonly ok: boolean;
+		readonly host: string; readonly cols: number; readonly rows: number; readonly ok: boolean;
 		readonly tiles: readonly number[];
 		/** The deck as it would be with the armed module fitted on cell `index`; the module is drawn faintly from it. */
 		readonly ghost?: { readonly grid: Grid; readonly index: number };
 	};
 }
 
-/** The castings of the module fitted on `tiles` of `grid`, one per cell it takes, as the deck painter fits them. A
- * module that does not fit there shows each cell on its own. The last deck is kept, since it changes only as the
- * pointer moves to another cell. */
-let ghostFit: { grid: Grid; castings: { machine: ReturnType<typeof registerMachine>; index: number }[] } | undefined;
-function ghostCastings(grid: Grid, width: number, tiles: readonly number[]) {
-	if (ghostFit?.grid === grid) return ghostFit.castings;
+/** The ghost of the module fitted on `tiles` of `grid`: its castings, one per cell it takes, as the deck painter fits
+ * them. A module that does not fit there shows each cell on its own. The last ghost is kept, since it changes only as
+ * the pointer moves to another cell. */
+let ghostFit: DeckGhost | undefined;
+function deckGhost(grid: Grid, width: number, tiles: readonly number[], fits: boolean): DeckGhost {
+	const alpha = fits ? 0.6 : 0.35;
+	if (ghostFit?.grid === grid && ghostFit.alpha === alpha) return ghostFit;
 	const cells = tileOwners(grid, width) ? gridCastings(grid, width).cells : undefined;
-	const castings = tiles.flatMap(index => cells || grid[index] ? [{ machine: cells?.[index] ?? registerMachine(grid[index] ?? null, 0), index }] : []);
-	ghostFit = { grid, castings };
-	return castings;
+	const castings = new Map<number, ReturnType<typeof registerMachine>>();
+	for (const index of tiles) if (cells || grid[index]) castings.set(index, cells?.[index] ?? registerMachine(grid[index] ?? null, 0));
+	return ghostFit = { grid, castings, alpha };
 }
 
 const ink = '#1b2332', reply = '#2f6fdf', lost = '#d64545', ok = '#2e9e5b', warn = '#e08a1e';
@@ -163,7 +164,7 @@ function programOf(id: string, cols: number, rows: number, platform?: Platform) 
 /** Draws a building's body at `at`. Returns false while its art is still loading. */
 function body(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string, at: PlaneRecord, level: number, state: 0 | 1 | 2,
 	realMs: number, still: boolean, platform?: { id: string; cols: number; rows: number; entity?: Platform },
-	walks?: { readonly now: number; readonly traces: readonly GridTrace[]; readonly spills?: TraySpill[] }, readOnly = false) {
+	walks?: { readonly now: number; readonly traces: readonly GridTrace[]; readonly spills?: TraySpill[] }, readOnly = false, ghost?: DeckGhost) {
 	const def = buildingDef(type);
 	const p = liveCamera.anchor({ u: at.u, v: at.v, z: 0 });
 	if (def.deck && platform) {
@@ -173,8 +174,8 @@ function body(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string, a
 		const program = programOf(platform.id, platform.cols, platform.rows, platform.entity);
 		// Trays move on the service's clock; the belts keep turning on the screen's.
 		if (walks?.traces.length)
-			return draw(c, p.x, p.y - groundOffset, walks.now, still, { ...program, traces: walks.traces }, undefined, conveyorPhase(realMs, still), state === 2, walks.spills);
-		return draw(c, p.x, p.y - groundOffset, realMs, still, program, undefined, undefined, state === 2);
+			return draw(c, p.x, p.y - groundOffset, walks.now, still, { ...program, traces: walks.traces }, undefined, conveyorPhase(realMs, still), state === 2, walks.spills, ghost);
+		return draw(c, p.x, p.y - groundOffset, realMs, still, program, undefined, undefined, state === 2, undefined, ghost);
 	}
 	if (def.art === 'postgresql') {
 		const art = sheets.get(vaultArt), cargo = sheets.get(gridCargo);
@@ -265,6 +266,23 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 		const chosen = b.id === view.selected || b.id === view.pending;
 		plate(c, b.at, tiles, depth, down.has(b.id) ? '#f3d7d7' : '#e4e6ea', chosen ? reply : b.id === view.hover ? '#6b7280' : '#b7bcc4');
 	}
+	// The building the Buildings tool would place: its plate lies with the others, and it stands in their depth order.
+	const placing = view.ghost && (() => {
+		const { type, at, ok: fits, size } = view.ghost!;
+		const def = buildingDef(type);
+		const tiles = size?.tiles ?? def.footprint.tiles, depth = size?.depth ?? def.footprint.depth ?? tiles;
+		plate(c, at, tiles, depth, fits ? 'rgba(46,158,91,0.25)' : 'rgba(214,69,69,0.25)', fits ? ok : lost);
+		return { type, at, tiles, depth, drawn: false };
+	})();
+	const drawPlacing = () => {
+		if (!placing || placing.drawn) return;
+		placing.drawn = true;
+		c.globalAlpha = 0.6;
+		body(c, sheets, placing.type, placing.at, 1, 0, view.realMs, still, { id: 'ghost', cols: Math.round(placing.tiles), rows: Math.round(placing.depth) });
+		c.globalAlpha = 1;
+	};
+	// The module an armed tool would fit, or a carried one would be put down as: its deck draws it among its modules.
+	const marks = view.cell, moduleGhost = marks?.ghost && deckGhost(marks.ghost.grid, marks.cols, marks.tiles, marks.ok);
 
 	// Fibers run wall to wall along the tile axes; one that carries no requests wears a grey jacket. A fiber on the
 	// launch dock joins the crane's hanging lead, so light that crosses it climbs on up the crane.
@@ -289,6 +307,7 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 	const flying = traffic.legs.filter(leg => leg.t0 <= now && leg.t1 + afterglowMs > now);
 
 	for (const b of buildings) {
+		if (placing && placing.at.u + placing.at.v < b.at.u + b.at.v) drawPlacing();
 		const level = b.setting('level', 1);
 		const state = down.has(b.id) ? 2 : working.has(b.id) ? 1 : 0;
 		if (down.has(b.id)) c.globalAlpha = 0.45;
@@ -310,7 +329,9 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 			const { tiles, depth } = b.footprint();
 			body(c, sheets, b.type, b.at, level, state, view.realMs, still,
 				b instanceof Platform ? { id: b.id, cols: b.grid.cols, rows: b.grid.rows, entity: b } : { id: b.id, cols: Math.round(tiles), rows: Math.round(depth) },
-				b instanceof Platform ? { now, traces: walksOf.get(b.id) ?? [], spills } : undefined, !!b.setting('readOnly'));
+				b instanceof Platform ? { now, traces: walksOf.get(b.id) ?? [], spills } : undefined, !!b.setting('readOnly'),
+				marks?.host === b.id ? moduleGhost : undefined);
+			if (marks?.host === b.id) cellMarks(c, b.at, marks);
 		}
 		c.globalAlpha = 1;
 		const queued = waiting.get(b.id) ?? 0;
@@ -318,6 +339,7 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 		if (b instanceof Platform) verbTags(c, b);
 		if (b.id === view.selected || b.id === view.hover || down.has(b.id)) label(c, b, down.has(b.id));
 	}
+	drawPlacing();
 
 	// Packets are light in the fiber they cross, in the flight palette: a request warm white, a reply blue, a loss red.
 	const byId = new Map(buildings.map(b => [b.id, b]));
@@ -358,56 +380,30 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 		}
 		labels.reset();
 	}
+}
 
-	if (view.cell) {
-		const { at, cols, rows, ok: fits, tiles, ghost } = view.cell;
-		const anchor = liveCamera.anchor({ u: at.u, v: at.v, z: 0 });
-		// Every position comes from the deck painter's own layout, so a mark sits exactly on the cell drawn there.
-		const centerOf = (i: number) => {
-			const o = deckCellOffset(cols, rows, i);
-			return o && { x: anchor.x + o.x, y: anchor.y - groundOffset + o.y };
-		};
-		const o0 = deckCellOffset(cols, rows, 0), ou = deckCellOffset(cols, rows, 1), ov = deckCellOffset(cols, rows, cols);
-		if (o0 && ou && ov) {
-			const u = { x: (ou.x - o0.x) / 2, y: (ou.y - o0.y) / 2 }, v = { x: (ov.x - o0.x) / 2, y: (ov.y - o0.y) / 2 };
-			for (const tile of tiles) {
-				const p = centerOf(tile);
-				if (!p) continue;
-				c.beginPath();
-				c.moveTo(p.x - u.x - v.x, p.y - u.y - v.y);
-				c.lineTo(p.x + u.x - v.x, p.y + u.y - v.y);
-				c.lineTo(p.x + u.x + v.x, p.y + u.y + v.y);
-				c.lineTo(p.x - u.x + v.x, p.y - u.y + v.y);
-				c.closePath();
-				c.fillStyle = fits ? 'rgba(46,158,91,0.3)' : 'rgba(214,69,69,0.3)';
-				c.fill();
-				c.strokeStyle = fits ? ok : lost;
-				c.lineWidth = 1;
-				c.stroke();
-			}
-		}
-		const atlas = ghost && sheets.get(moduleArt);
-		if (ghost && atlas) {
-			// The module as it would stand, drawn faintly with the castings the deck painter would fit for it.
-			c.globalAlpha = fits ? 0.6 : 0.35;
-			for (const { machine, index } of ghostCastings(ghost.grid, cols, tiles)) {
-				const p = centerOf(index);
-				if (!p) continue;
-				paintCasting(c, { atlas }, machine, Math.round(p.x), Math.round(p.y), null);
-				paintHousing(c, { atlas }, ghost.grid, cols, index, Math.round(p.x), Math.round(p.y));
-			}
-			c.globalAlpha = 1;
-		}
-	}
-
-	if (view.ghost) {
-		const { type, at, ok: fits, size } = view.ghost;
-		const def = buildingDef(type);
-		const tiles = size?.tiles ?? def.footprint.tiles, depth = size?.depth ?? def.footprint.depth ?? tiles;
-		plate(c, at, tiles, depth, fits ? 'rgba(46,158,91,0.25)' : 'rgba(214,69,69,0.25)', fits ? ok : lost);
-		c.globalAlpha = 0.6;
-		body(c, sheets, type, at, 1, 0, view.realMs, still, { id: 'ghost', cols: Math.round(tiles), rows: Math.round(depth) });
-		c.globalAlpha = 1;
+/** Marks module cells on the deck of the platform at `at`, from the deck painter's own layout so each sits exactly on
+ * the cell drawn there: green where a module fits, red where it does not. */
+function cellMarks(c: CanvasRenderingContext2D, at: PlaneRecord, { cols, rows, ok: fits, tiles }: NonNullable<LiveView['cell']>) {
+	const anchor = liveCamera.anchor({ u: at.u, v: at.v, z: 0 });
+	const o0 = deckCellOffset(cols, rows, 0), ou = deckCellOffset(cols, rows, 1), ov = deckCellOffset(cols, rows, cols);
+	if (!o0 || !ou || !ov) return;
+	const u = { x: (ou.x - o0.x) / 2, y: (ou.y - o0.y) / 2 }, v = { x: (ov.x - o0.x) / 2, y: (ov.y - o0.y) / 2 };
+	for (const tile of tiles) {
+		const o = deckCellOffset(cols, rows, tile);
+		if (!o) continue;
+		const p = { x: anchor.x + o.x, y: anchor.y - groundOffset + o.y };
+		c.beginPath();
+		c.moveTo(p.x - u.x - v.x, p.y - u.y - v.y);
+		c.lineTo(p.x + u.x - v.x, p.y + u.y - v.y);
+		c.lineTo(p.x + u.x + v.x, p.y + u.y + v.y);
+		c.lineTo(p.x - u.x + v.x, p.y - u.y + v.y);
+		c.closePath();
+		c.fillStyle = fits ? 'rgba(46,158,91,0.3)' : 'rgba(214,69,69,0.3)';
+		c.fill();
+		c.strokeStyle = fits ? ok : lost;
+		c.lineWidth = 1;
+		c.stroke();
 	}
 }
 

@@ -1672,4 +1672,54 @@ describe('live service', () => {
 		resumed.advanceTo(2000);
 		expect(outcome(resumed.world)).toEqual(outcome(all.world));
 	});
+
+	it('starts each request at the Ethernet module its cable plugs into, and stops a tray at a Query with no cable', () => {
+		const at = (type: string, col: number, row: number, direction: 'up' | 'right' | 'down' | 'left') =>
+			({ id: 'app/' + col + ',' + row, type, cell: { col, row }, direction });
+		// Two Ethernets, each with a belt up to its own Reply: the modem's cable plugs into the right one, the Cron's into the left.
+		const modules = [
+			at('ethernet', 0, 3, 'up'), at('turn', 0, 2, 'up'), at('reply', 0, 1, 'up'),
+			at('ethernet', 3, 3, 'up'), at('turn', 3, 2, 'up'), at('reply', 3, 1, 'up'),
+		];
+		const { board: _board, ...rest } = setup();
+		const floorSetup = (cron: boolean, layout = modules, intake = 'app/3,3'): LiveFloorSetup => ({
+			...rest, timeline: { events: [] },
+			start: {
+				buildings: [
+					{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+					...(cron ? [{ id: 'cron', type: 'cron', at: { u: 8, v: 8 }, config: { endpoint: 'GET /orders' } }] : []),
+					{ id: 'app', type: 'nodejs', at: { u: 8, v: 0 }, size: { tiles: 4, depth: 4 }, modules: layout },
+				],
+				cables: [
+					{ id: 'in', type: 'cable', from: 'modem', to: 'app', ports: { to: intake } },
+					...(cron ? [{ id: 'jobs', type: 'cable' as const, from: 'cron', to: 'app', ports: { to: 'app/0,3' } }] : []),
+				],
+			},
+		});
+		const starts = (live: LiveFloor) => {
+			const counts = new Map<number, number>();
+			for (const { trace } of live.world.traffic.walks!) {
+				// It crosses its own Ethernet, belt and Reply (which stops it: these requests ask for a record no Query fetched).
+				expect(trace.steps.map(step => step.index % 4)).toEqual(Array(3).fill(trace.steps[0].index % 4));
+				counts.set(trace.steps[0].index, (counts.get(trace.steps[0].index) ?? 0) + 1);
+			}
+			return counts;
+		};
+		const modem = LiveFloor.open(floorSetup(false));
+		modem.advanceTo(2000);
+		expect([...starts(modem).keys()]).toEqual([15]);
+		const both = LiveFloor.open(floorSetup(true));
+		both.advanceTo(4000);
+		expect([...starts(both).keys()].sort((a, b) => a - b)).toEqual([12, 15]);
+		// A tray saved on its way from either Ethernet goes on the same.
+		const half = LiveFloor.replay(floorSetup(true), [], 2001.5);
+		const resumed = LiveFloor.restore(floorSetup(true), JSON.parse(JSON.stringify(half.checkpoint())));
+		resumed.advanceTo(4000);
+		expect(outcome(resumed.world)).toEqual(outcome(both.world));
+		// A Query with no cable asks no machine: the tray stops at it.
+		const unasked = LiveFloor.open(floorSetup(false, [at('ethernet', 1, 3, 'up'), at('turn', 1, 2, 'up'), at('turn', 1, 1, 'up'), at('query', 1, 0, 'up')], 'app/1,3'));
+		unasked.advanceTo(2000);
+		const stops = new Set(unasked.world.traffic.walks!.map(w => w.trace.stop));
+		expect([...stops]).toEqual(['no-source']);
+	});
 });

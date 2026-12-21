@@ -3,7 +3,7 @@ import { aperture } from '../buildings/cargo';
 import { settledQueueShutter } from '../buildings/vault';
 import { WorkshopCamera, halfTile } from '$lib/floor/camera/workshop-camera';
 import { Platform } from '../../game/placeables/entities';
-import { type QueryOptions, claimStaging, commitLamps, coupled, departureStaging, followStaging, gridDrives, inBelt, ethernetInlet, liftDepth, mergeTrays, outBelt, packRack, packTrays, refusedPackMotion, trainMotion, type Drive, type GridMotion } from './grid-motion';
+import { type QueryOptions, claimStaging, spillDrop, commitLamps, coupled, departureStaging, followStaging, gridDrives, inBelt, ethernetInlet, liftDepth, mergeTrays, outBelt, packRack, packTrays, refusedPackMotion, trainMotion, type Drive, type GridMotion } from './grid-motion';
 import { elapsedFrames } from '../../ui/animation-frames';
 import { gridCargo as cargo, gridLoad, kitFrame, pipeFrame } from './grid-cargo';
 import frames from './module-grid.json';
@@ -169,14 +169,36 @@ export function paintHousing(ctx: Pen, art: Pick<Art, 'atlas'>, grid: Grid, widt
 	if (housing) stamp(ctx, art, housing.frame, 0, x, y);
 }
 
-/** Paints the housings that reach out of the far walls (`near` false), behind the rear rim, or the near walls, over the rim. */
-export function paintHousings(ctx: Pen, art: Pick<Art, 'atlas'>, layout: ReturnType<typeof gridLayout>, grid: Grid, near: boolean, x = 0, y = 0) {
+/** Paints the housings that reach out of the far walls (`near` false), behind the rear rim, or the near walls, over the
+ * rim: of every connector, or of those on the cells `only` holds. */
+export function paintHousings(ctx: Pen, art: Pick<Art, 'atlas'>, layout: ReturnType<typeof gridLayout>, grid: Grid, near: boolean, x = 0, y = 0,
+	only?: ReadonlyMap<number, unknown>) {
 	for (const index of layout.order) {
+		if (only && !only.has(index)) continue;
 		const housing = housingOf(grid, layout.width, index);
 		if (!housing || (housing.outward < 2) !== near) continue;
 		const p = layout.centers[index];
 		stamp(ctx, art, housing.frame, 0, x + p.x, y + p.y);
 	}
+}
+
+/**
+ * A module about to be fitted or put down, drawn faintly where it would stand: `castings`, by cell, are the deck
+ * painter's own for `grid`, the deck with the module fitted. The deck draws it in its depth order, so modules and
+ * walls in front of it cover it.
+ */
+export interface DeckGhost {
+	readonly grid: Grid;
+	readonly castings: ReadonlyMap<number, ReturnType<typeof registerMachine>>;
+	readonly alpha: number;
+}
+
+/** Paints the housings of a ghost's connector on the far walls (`near` false) or the near walls, faintly. */
+export function paintGhostHousings(ctx: Pen, art: Pick<Art, 'atlas'>, layout: ReturnType<typeof gridLayout>, ghost: DeckGhost, near: boolean, x = 0, y = 0) {
+	const alpha = ctx.globalAlpha;
+	ctx.globalAlpha = alpha * ghost.alpha;
+	paintHousings(ctx, art, layout, ghost.grid, near, x, y, ghost.castings);
+	ctx.globalAlpha = alpha;
 }
 
 /** Only the ground floor has skirting. The gray trim shares its lip's pivot. */
@@ -365,7 +387,7 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 	const backToFront = (a: GridMotion, b: GridMotion) => depth(a) - depth(b) || a.index - b.index;
 
 	return (now: number, reduced = false, tracking?: number, failed = false, outline = -1, focus?: Trace,
-		blockedBy?: number, edges?: number[], trail?: number[], belt = conveyorPhase(now, reduced)) => {
+		blockedBy?: number, edges?: number[], trail?: number[], belt = conveyorPhase(now, reduced), ghost?: DeckGhost) => {
 		// Resizing the backing raster resets the context flags.
 		ctx.imageSmoothingEnabled = false;
 		ctx.clearRect(0, 0, w, h);
@@ -430,11 +452,19 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 		}
 		if (skirting) paintDeckEdge(ctx, art, layout, 'skirt');
 		paintHousings(ctx, art, layout, grid, false);
+		if (ghost) paintGhostHousings(ctx, art, layout, ghost, false);
 		paintDeckEdge(ctx, art, layout, 'rear-rim');
 		for (const index of order) {
 			const { x, y } = centers[index];
 			const { layers, controls, jaw } = cells[index];
 			paintCasting(ctx, art, cells[index], x, y, null);
+			const shade = ghost?.castings.get(index);
+			if (shade) {
+				const alpha = ctx.globalAlpha;
+				ctx.globalAlpha = alpha * ghost!.alpha;
+				paintCasting(ctx, art, shade, x, y, null);
+				ctx.globalAlpha = alpha;
+			}
 			const lamp = lamps && lamps[index];
 			if (lamp) stamp(ctx, art, lamp.strip, lamp.signal(now), x, y);
 			const rack = racks[index];
@@ -507,7 +537,7 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 			if (pallet.spilling === 'fall') {
 				// Off the belt's end there is no well to sink into: the tray tips over the edge and drops in the open.
 				const alpha = ctx.globalAlpha;
-				ctx.globalAlpha = alpha * Math.max(0, 1 + pallet.lift / (liftDepth * 1.6));
+				ctx.globalAlpha = alpha * Math.max(0, 1 + pallet.lift / spillDrop);
 				gridLoad(ctx, art.cargo, frame, x, y + Math.round(-pallet.lift), false);
 				ctx.globalAlpha = alpha;
 			} else if (pallet.spilling === 'stall') {

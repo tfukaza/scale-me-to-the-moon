@@ -1,6 +1,6 @@
 import { exitFor, sharedLift, returnTile, tileOwners, type Grid, type Trace } from '../../game/resources/module-grid';
 import { spillMotion } from './grid-motion';
-import { conveyorPhase, gridLayout, gridPainter, ethernetShutterArt, moduleArt, packHatchArt, paintDeckEdge, paintDeckLoadWindow, paintHousings } from './grid-floor';
+import { conveyorPhase, gridLayout, gridPainter, ethernetShutterArt, moduleArt, packHatchArt, paintDeckEdge, paintDeckLoadWindow, paintGhostHousings, paintHousings, type DeckGhost } from './grid-floor';
 import { serviceDeckRise } from '../camera/deck-grid';
 import { gridCargo } from './grid-cargo';
 import { halfTile } from '$lib/floor/camera/workshop-camera';
@@ -82,13 +82,14 @@ function fittedDeck(art: DeckArt, grid: Grid, mount: MountedDeck['mount']) {
 	let shadowLayer: { canvas: HTMLCanvasElement; pen: CanvasRenderingContext2D; mask: HTMLCanvasElement } | undefined;
 	let idle = false;
 	let phase = -1;
+	let shown: DeckGhost | undefined;
 	let occupied = false;
 	let rasterVersion = 0;
 	let shadowVersion = -1;
 	function draw(ctx: CanvasRenderingContext2D, x: number, y: number, now: number, still: boolean,
-		traces: readonly Trace[], selected?: number, focus?: number, belt = -1, shaded = false) {
+		traces: readonly Trace[], selected?: number, focus?: number, belt = -1, shaded = false, ghost?: DeckGhost) {
 		const resting = !traces.length && selected === undefined;
-		if (!idle || !resting || belt !== phase) {
+		if (!idle || !resting || belt !== phase || ghost !== shown) {
 			tickets.length = 0;
 			let ticket: Trace | undefined;
 			for (const trace of traces) {
@@ -100,10 +101,11 @@ function fittedDeck(art: DeckArt, grid: Grid, mount: MountedDeck['mount']) {
 			if (rack && (!idle || !resting)) paint = renderer();
 			const step = ticket && now <= ticket.end ? ticket.steps.findLast(s => s.arrive <= now) : undefined;
 			occupied = paint(now, still, step?.index, !!ticket?.stop && now >= ticket.end,
-				selected ?? -1, ticket, undefined, undefined, undefined, belt);
+				selected ?? -1, ticket, undefined, undefined, undefined, belt, ghost);
 			rasterVersion++;
 			idle = resting;
 			phase = belt;
+			shown = ghost;
 		}
 		if (!shaded) {
 			ctx.drawImage(raster, x - center.x, y - center.y);
@@ -138,7 +140,7 @@ export function deckRenderer(image: (url: string) => HTMLImageElement | undefine
 	let art: DeckArt | undefined;
 	const fittings = new WeakMap<Grid, ReturnType<typeof fittedDeck>>();
 	return (ctx: CanvasRenderingContext2D, x: number, y: number, now: number, still: boolean,
-		program: DeckProgram, open?: MountedDeck, belt = conveyorPhase(now, still), offline = false, spills?: TraySpill[]) => {
+		program: DeckProgram, open?: MountedDeck, belt = conveyorPhase(now, still), offline = false, spills?: TraySpill[], ghost?: DeckGhost) => {
 		if (!art) {
 			const atlas = image(moduleArt), cargo = image(gridCargo), shutters = image(ethernetShutterArt), hatch = image(packHatchArt);
 			if (!atlas || !cargo || !shutters || !hatch) return false;
@@ -161,10 +163,11 @@ export function deckRenderer(image: (url: string) => HTMLImageElement | undefine
 			const shed = !top && support;
 			if (shed) tierSupport(ctx, shed, x, at - serviceDeckRise, offline, false, fitted.span);
 			const occupied = fitted.draw(ctx, x, at, now, still, floor?.traces ?? program.traces, top ? open?.program.selected : undefined,
-				open?.program.focus, floor?.ready === false ? -1 : belt, !top);
+				open?.program.focus, floor?.ready === false ? -1 : belt, !top, top ? ghost : undefined);
 			paintDeckEdge(ctx, art, fitted.layout, 'rim-light', x - fitted.center.x, at - fitted.center.y);
 			// The connectors on the near walls stand in front of the rim's light as well.
 			paintHousings(ctx, art, fitted.layout, grid, true, x - fitted.center.x, at - fitted.center.y);
+			if (top && ghost) paintGhostHousings(ctx, art, fitted.layout, ghost, true, x - fitted.center.x, at - fitted.center.y);
 			if (shed) tierSupport(ctx, shed, x, at - serviceDeckRise, offline, true, fitted.span);
 			paintDeckLoadWindow(ctx, art, fitted.layout, occupied, x - fitted.center.x, at - fitted.center.y);
 		}

@@ -3,7 +3,7 @@
 // laid in the direction the engine sends requests. Nothing here reads a level: the same floor runs the same way
 // wherever it appears.
 import type { Floor } from '../placeables/floor';
-import { moduleCells, Platform, type Building, type Cable, type Module } from '../placeables/entities';
+import { moduleCells, Platform, type Building, type Module } from '../placeables/entities';
 import type { Role } from '../placeables/defs';
 import { cableLive, portOf } from '../placeables/ports';
 import { cacheWritePolicies, identifyInstallations, tileSize, compatible, type Board, type Kind, type Machine } from '../service/topology';
@@ -114,25 +114,28 @@ export function requestDirection(a: Pick<Machine, 'id' | 'kind'>, b: Pick<Machin
 	if (compatible(b.kind, a.kind)) return [b.id, a.id];
 }
 
-/** Records on the Query a cable plugs into which machine that cable reaches, so the Query asks only there. */
-function reaches(caller: Machine, cable: Cable, target: string) {
-	const platform = cable.from;
-	if (!caller.program || !(platform instanceof Platform) || platform.id !== caller.id) return;
-	const port = portOf(cable, platform);
-	if (port?.type !== 'query') return;
-	const block = caller.program.grid[port.cell.row * platform.grid.cols + port.cell.col];
-	if (block && !block.to?.includes(target)) block.to = [...(block.to ?? []), target];
-}
-
-/** Records on each Query of platform `machine` the machines its cables reach on `floor`. */
-export function plugCalls(machine: Machine, floor: Floor) {
+/**
+ * Records where the cables of platform `machine` on `floor` plug in: on each Query, the machines its cables reach, so
+ * it asks only there; and for each machine cabled to one of its Ethernet modules, that module's cell, where the
+ * machine's requests come in.
+ */
+export function plugPorts(machine: Machine, floor: Floor) {
 	const platform = floor.get(machine.id);
 	if (!(platform instanceof Platform) || !machine.program) return;
+	const { grid } = machine.program, intakes: Record<string, number> = {};
 	for (const cable of floor.cables()) {
-		if (cable.from !== platform || !cableLive(cable)) continue;
-		const kind = engineKindOf(cable.to);
-		if (kind && compatible(machine.kind, kind)) reaches(machine, cable, cable.to.id);
+		if ((cable.from !== platform && cable.to !== platform) || !cableLive(cable)) continue;
+		const port = portOf(cable, platform);
+		if (!port) continue;
+		const index = port.cell.row * platform.grid.cols + port.cell.col;
+		if (port.type === 'ethernet') {
+			intakes[cable.from.id] ??= index;
+			continue;
+		}
+		const kind = engineKindOf(cable.to), block = grid[index];
+		if (block && kind && compatible(machine.kind, kind) && !block.to?.includes(cable.to.id)) block.to = [...(block.to ?? []), cable.to.id];
 	}
+	machine.program = { ...machine.program, intakes };
 }
 
 /** The board a floor runs as. Cables between machines that cannot exchange requests carry nothing and are left out. */
@@ -145,13 +148,13 @@ export function boardOf(floor: Floor, profile: Pick<Board, 'tables' | 'users'> =
 		nodes.push(machine);
 		byId.set(machine.id, machine);
 	}
+	for (const machine of nodes) plugPorts(machine, floor);
 	const board: Board = { nodes, links: [], authorPrimary: true, ...profile };
 	for (const cable of floor.cables()) {
 		const a = byId.get(cable.from.id), b = byId.get(cable.to.id);
 		// On a server platform a cable is a module's connector: without its In or Query it carries nothing.
 		const direction = a && b && cableLive(cable) && requestDirection(a, b);
 		if (!direction) continue;
-		reaches(byId.get(direction[0])!, cable, direction[1]);
 		if (board.links.some(([x, y]) => x === direction[0] && y === direction[1])) continue;
 		board.links.push(cable.reply ? [direction[0], direction[1], cable.id, cable.reply] : [direction[0], direction[1], cable.id]);
 	}

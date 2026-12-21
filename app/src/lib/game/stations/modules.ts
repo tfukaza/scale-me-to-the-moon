@@ -39,7 +39,7 @@ export interface ModuleWalk {
 
 /** A standard serving layout (Ethernet, three belts, Query, Reply) costs one request's work on the machine. */
 const standardMs = moduleDuration('ethernet') + 3 * moduleDuration('turn') + moduleDuration('query') + moduleDuration('reply');
-const programOf = (node: Machine) => node.program as { readonly grid: Grid; readonly width: number; readonly revision?: number };
+const programOf = (node: Machine) => node.program as NonNullable<Machine['program']>;
 
 /** True when the walk is on this platform but its modules have been fitted, lifted, moved or turned since it started:
  * its cell numbers no longer name the modules it was crossing. */
@@ -79,13 +79,18 @@ export function outletPick(k: Kernel, node: Machine, t: Trace): OutletPick {
 	};
 }
 
-/** Starts a request's walk at the platform's Ethernet, or returns the walk it is already on at this platform. */
+/**
+ * Starts a request's walk at the Ethernet module the cable it came in on plugs into, or returns the walk it is already
+ * on at this platform.
+ */
 export function walkAt(trace: Trace, node: Machine, at: number, pick: OutletPick): ModuleWalk {
 	if (trace.walk?.node === node.id) return trace.walk;
-	const { grid, width, revision } = programOf(node);
+	const { grid, width, revision, intakes } = programOf(node);
 	const loaded = trace.kind === 'edit';
-	const { cells, outs, end } = walkModules(grid, width, [], loaded ? 'loaded' : undefined, undefined, pick);
-	const walk: ModuleWalk = { node: node.id, visited: [...cells], cells, outs, end: sendable(end, loaded, false), loaded, answered: false,
+	const came = trace.path?.findLast(hop => hop.to === node.id)?.from;
+	const ethernet = came === undefined ? undefined : intakes?.[came];
+	const { cells, outs, end } = walkModules(grid, width, [], loaded ? 'loaded' : undefined, { ethernet }, pick);
+	const walk: ModuleWalk = { node: node.id, visited: [...cells], cells, outs, end: sendable(end, loaded, false, grid), loaded, answered: false,
 		...(revision ? { revision } : {}),
 		view: { id: trace.id, key: String(trace.key), at, steps: [], end: Infinity } };
 	trace.walk = walk;
@@ -93,14 +98,13 @@ export function walkAt(trace: Trace, node: Machine, at: number, pick: OutletPick
 }
 
 /** A Reply sends the record a store answered with. Without one the tray stops there; an Empty reply needs none. */
-function sendable(end: WalkEnd, loaded: boolean, answered: boolean): WalkEnd {
+/** Where the walk really ends: a Reply with nothing to return, or a Query with no cable to ask over, stops the tray. */
+function sendable(end: WalkEnd, loaded: boolean, answered: boolean, grid: Grid): WalkEnd {
+	if ('call' in end && !grid[end.call]?.to?.length) return { stop: 'no-source' };
 	return 'reply' in end && !end.empty && !(loaded && answered) ? { stop: 'no-value' } : end;
 }
 
-/**
- * The machines the Query the tray stands at is cabled to. Undefined when the tray is not at a Query of this platform,
- * or when the platform's cables name no Query, and then the request may use every machine the platform reaches.
- */
+/** The machines the Query the tray stands at is cabled to. Undefined when the tray is not at a Query of this platform. */
 export function callReach(walk: ModuleWalk | undefined, node: Machine): readonly string[] | undefined {
 	if (!walk || walk.node !== node.id || !('call' in walk.end)) return;
 	return programOf(node).grid[walk.end.call]?.to;
@@ -127,7 +131,7 @@ export function afterCall(walk: ModuleWalk, node: Machine, found: boolean, at: n
 	walk.outs = outs;
 	walk.loaded = found;
 	walk.answered ||= found;
-	walk.end = several && pack === undefined && !('stop' in end) ? { stop: 'loose-rows' } : sendable(end, walk.loaded, walk.answered);
+	walk.end = several && pack === undefined && !('stop' in end) ? { stop: 'loose-rows' } : sendable(end, walk.loaded, walk.answered, grid);
 	walk.resumed = { side: side!, returned: at, found, ...(several ? { rows, shared: pack ?? cells.length } : {}) };
 }
 
@@ -147,7 +151,7 @@ export function splitWalk(walk: ModuleWalk, node: Machine, at: number, id: () =>
 	const other: ModuleWalk = { node: walk.node, visited: [...walk.visited], cells: [], outs: [], end: walk.end,
 		loaded: walk.loaded, answered: walk.answered, forked: true, view: leaving() };
 	([walk, other] as const).forEach((tray, way) =>
-		leave(tray, walkModules(grid, width, tray.visited, tray.loaded ? 'row' : undefined, { split: index, way: way ? 1 : 0 }, pick)));
+		leave(tray, walkModules(grid, width, tray.visited, tray.loaded ? 'row' : undefined, { split: index, way: way ? 1 : 0 }, pick), grid));
 	return other;
 }
 
@@ -178,7 +182,7 @@ export function mergeWalk(walk: ModuleWalk, node: Machine, at: number, pick: Out
 		walk.answered ||= waiting.answered;
 		for (const cell of waiting.visited) if (!walk.visited.includes(cell)) walk.visited.push(cell);
 	}
-	leave(walk, walkModules(grid, width, walk.visited, walk.loaded ? 'row' : undefined, { merge: walk.end.merge }, pick));
+	leave(walk, walkModules(grid, width, walk.visited, walk.loaded ? 'row' : undefined, { merge: walk.end.merge }, pick), grid);
 	return joined;
 }
 
@@ -190,12 +194,12 @@ export function abandonWalk(walk: ModuleWalk, at: number) {
 }
 
 /** Sets the walk on the stretch out of the module its last step stands on, which the tray leaves by `side`. */
-function leave(walk: ModuleWalk, { cells, outs, side, end }: ReturnType<typeof walkModules>) {
+function leave(walk: ModuleWalk, { cells, outs, side, end }: ReturnType<typeof walkModules>, grid: Grid) {
 	walk.view.steps.at(-1)!.out = side;
 	walk.visited.push(...cells);
 	walk.cells = cells;
 	walk.outs = outs;
-	walk.end = sendable(end, walk.loaded, walk.answered);
+	walk.end = sendable(end, walk.loaded, walk.answered, grid);
 }
 
 /**

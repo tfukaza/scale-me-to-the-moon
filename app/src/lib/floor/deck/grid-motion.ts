@@ -37,6 +37,8 @@ export interface Drive {
 
 const axes = [[1, 1], [-1, 1], [-1, -1], [1, -1]] as const;
 export const liftDepth = 34;
+/** How far a tray that rides off the edge of the deck falls, in art pixels: from the belt's height to the floor beside it. */
+export const spillDrop = 12;
 const liftPose = (lift: number) => Math.round(-lift * 4 / liftDepth) - 1;
 
 /** One lamp per commitment requested by this Query. The remote lamp
@@ -563,7 +565,7 @@ export function spillMotion(trace: Trace, now: number, stride: Point, grid: Grid
 	position(pallet, last.out, stride, 0.5 + (ride - 0.5) * (1 - (1 - slide) * (1 - slide)));
 	if (!refused && t > 0.6) {
 		const fall = (t - 0.6) / 0.4;
-		pallet.lift = -liftDepth * 1.6 * fall * fall;
+		pallet.lift = -spillDrop * fall * fall;
 		pallet.spilling = 'fall';
 	} else pallet.spilling = refused ? 'stall' : 'slide';
 	pallet.from = last.index;

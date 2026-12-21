@@ -93,29 +93,30 @@ export function ghostTiles(grid: Grid, width: number, index: number, block: Bloc
 
 /**
  * Where a cable plugs in at server platform `platform`: an existing connector, or one to fit for it. A cable coming in
- * plugs into the platform's Ethernet module, or one fitted on the edge cell under `at`. A cable going out plugs into
- * a Query within `reach` tiles of `at`, or one fitted on the edge cell under it when its two return wells fit beside
- * it. `at` is a point on the platform's raised deck, such as where the player pulled the cable from or let it go.
+ * plugs into an Ethernet module, one going out into a Query. `at` is a point on the platform's raised deck, such as
+ * where the player pulled the cable from or let it go: the cable plugs into the connector of its kind within a tile of
+ * it; else, on an edge cell, into one fitted there (a Query needs its two return wells to fit beside it); else, inside
+ * the deck, into the nearest connector of its kind. Without a point (`pointed` false, `at` the other end), the nearest
+ * connector of its kind takes it, or one fitted on the edge facing `at`.
  */
 export type PortPlan =
 	| { readonly module: Module }
 	| { readonly fit: { readonly type: 'ethernet' | 'query'; readonly cell: { readonly col: number; readonly row: number };
 		readonly direction: ModuleRecord['direction']; readonly block: Block; readonly index: number } }
 	| { readonly refused: string };
-export function portPlan(platform: Platform, incoming: boolean, at: PlaneRecord, reach = 1): PortPlan {
+export function portPlan(platform: Platform, incoming: boolean, at: PlaneRecord, pointed = true): PortPlan {
 	const { cols, rows } = platform.grid;
 	const type = connectorType(incoming);
-	const ground = platform.modules.filter(m => m.type === type && !m.cell.storey);
-	if (incoming && ground[0]) return { module: ground[0] };
-	if (!incoming) {
-		let near: Module | undefined, best = reach;
-		for (const m of ground) {
-			const p = platform.cellPosition(m.cell), d = Math.hypot(p.u - at.u, p.v - at.v);
-			if (d <= best) { near = m; best = d; }
-		}
-		if (near) return { module: near };
+	let near: Module | undefined, best = Infinity;
+	for (const m of platform.modules) {
+		if (m.type !== type || m.cell.storey) continue;
+		const p = platform.cellPosition(m.cell), d = Math.hypot(p.u - at.u, p.v - at.v);
+		if (d < best) { near = m; best = d; }
 	}
 	const { col, row } = seatCell(platform, edgeSeat(platform, at));
+	const edge = platform.cellPosition({ col, row });
+	const onEdge = pointed && Math.max(Math.abs(edge.u - at.u), Math.abs(edge.v - at.v)) <= 0.5;
+	if (near && (best <= 1 || !onEdge)) return { module: near };
 	const index = row * cols + col;
 	if (platform.modules.some(m => !m.cell.storey && moduleCells(m).some(c => c.col === col && c.row === row)))
 		return { refused: 'Another module stands on that edge cell.' };

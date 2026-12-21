@@ -332,8 +332,8 @@
 	}
 	/**
 	 * How a cable between `a` and `b` would be laid, or why it cannot be. Requests run whichever way the two buildings'
-	 * ports fit. At a platform end the cable plugs into its connector near `points` (where the player pressed and let go,
-	 * on the platform's raised deck), or into one fitted on the edge cell there; without a point, the edge facing the other end.
+	 * ports fit. At a platform end the cable plugs into the connector `portPlan` finds from `points` (where the player
+	 * pressed and let go, on the platform's raised deck), or, without a point, the nearest one or one on the edge facing the other end.
 	 */
 	function cablePlan(a: string, b: string, points: { readonly [id: string]: PlaneRecord | undefined } = {}): CablePlan | string {
 		const x = live.floor.get(a), y = live.floor.get(b);
@@ -341,7 +341,7 @@
 		const [from, to] = portsMatch(x.def, y.def) ? [x, y] : portsMatch(y.def, x.def) ? [y, x] : [];
 		if (!from || !to) return 'Those ports do not fit';
 		const end = (b: Building, other: Building, incoming: boolean) =>
-			b instanceof Platform && !(incoming === false && eventCable({ to: other })) ? portPlan(b, incoming, points[b.id] ?? other.at) : undefined;
+			b instanceof Platform && !(incoming === false && eventCable({ to: other })) ? portPlan(b, incoming, points[b.id] ?? other.at, points[b.id] !== undefined) : undefined;
 		const ends = { from: end(from, to, false), to: end(to, from, true) };
 		for (const e of [ends.from, ends.to]) if (e && 'refused' in e) return e.refused;
 		return { from, to, ends };
@@ -444,17 +444,17 @@
 	function moduleGhost(platform: Platform, cell: NonNullable<ReturnType<typeof moduleCell>>): LiveView['cell'] {
 		const block = armed?.choice.block;
 		const { cols, rows } = platform.grid;
-		if (!block) return { at: platform.at, cols, rows, tiles: [cell.index], ok: !!moduleAt(platform, cell.col, cell.row) };
+		if (!block) return { host: platform.id, cols, rows, tiles: [cell.index], ok: !!moduleAt(platform, cell.col, cell.row) };
 		const seat = seated(block, cell.index, cols, rows, armed!.quarter);
 		const { grid } = moduleProgram(platform);
 		const { tiles, trial, ok: fits } = ghostTiles(grid, cols, cell.index, seat);
-		return { at: platform.at, cols, rows, ok: fits, tiles, ghost: { grid: trial, index: cell.index } };
+		return { host: platform.id, cols, rows, ok: fits, tiles, ghost: { grid: trial, index: cell.index } };
 	}
 	/** A connector about to be fitted on cell `index` of `platform`, drawn as a ghost with the cells it takes. */
 	function connectorGhost(platform: Platform, block: Block, index: number): LiveView['cell'] {
 		const { cols, rows } = platform.grid, { grid } = moduleProgram(platform);
 		const { tiles, trial } = ghostTiles(grid, cols, index, block);
-		return { at: platform.at, cols, rows, ok: true, tiles, ghost: { grid: trial, index } };
+		return { host: platform.id, cols, rows, ok: true, tiles, ghost: { grid: trial, index } };
 	}
 	/** The module standing on a cell of the platform's ground storey: a Router on any cell of its strip. */
 	const moduleAt = (platform: Platform, col: number, row: number) =>
@@ -496,7 +496,7 @@
 		const fit = carriedTo(at);
 		if (!carry || !fit) return (cellHover = undefined);
 		const { cols, rows } = carry.platform.grid;
-		cellHover = { at: carry.platform.at, cols, rows, ok: !fit.reason, tiles: fit.tiles, ghost: { grid: fit.trial, index: fit.cell.index } };
+		cellHover = { host: carry.platform.id, cols, rows, ok: !fit.reason, tiles: fit.tiles, ghost: { grid: fit.trial, index: fit.cell.index } };
 	}
 	/**
 	 * The Router being stretched, as long as the pointer at `top` pulls it along its own direction: its new length,
@@ -513,7 +513,7 @@
 		for (const c of moduleCells(router)) rest[c.row * width + c.col] = null;
 		const { tiles, trial, ok } = ghostTiles(rest, width, first, { ...block, length });
 		const { cols, rows } = platform.grid;
-		return { length, ok, view: { at: platform.at, cols, rows, ok, tiles, ghost: { grid: trial, index: first } } satisfies LiveView['cell'] };
+		return { length, ok, view: { host: platform.id, cols, rows, ok, tiles, ghost: { grid: trial, index: first } } satisfies LiveView['cell'] };
 	}
 	/** With the Move tool, a click picks up the module under it, and the next click puts it down where its ghost shows. The cables plugged into it follow. */
 	function moveClick(hit: Building | undefined, at: PlaneRecord) {
@@ -773,7 +773,7 @@
 		const module = platform instanceof Platform ? platform.modules.find(m => m.id === configured!.id) : undefined;
 		if (!module || !(platform instanceof Platform)) return;
 		const { cols, rows } = platform.grid;
-		return { at: platform.at, cols, rows, tiles: [module.cell.row * cols + module.cell.col], ok: true };
+		return { host: platform.id, cols, rows, tiles: [module.cell.row * cols + module.cell.col], ok: true };
 	});
 	/** The buildings the inspected one sends requests to: the far ends of its cables, event cables aside. */
 	const cabledTo = $derived.by(() => {

@@ -7,7 +7,7 @@ import { cableLive } from '../placeables/ports';
 import type { CableType, ModuleType } from '../placeables/catalog';
 import { configured, type CablePorts, type FloorRecord, type Footprint, type PartConfig, type ModuleRecord, type PlaneRecord, type Role } from '../placeables/defs';
 import type { Population, TableDef } from '../resources/statement';
-import { boardOf, machineOf, plugCalls, requestDirection } from './floor-board';
+import { boardOf, machineOf, plugPorts, requestDirection } from './floor-board';
 import { LiveWorld, type LiveSave, type LiveSetup } from './world';
 
 /** A live attempt's data: the level's setup with its starting floor in place of a board. */
@@ -160,13 +160,14 @@ export class LiveFloor {
 				if (typeof cable === 'string') return cable;
 				const reason = this.relink([cable]);
 				if (reason) floor.disconnect(c.id);
-				return reason ?? this.sync(cable.from.id);
+				return reason ?? this.sync(cable.from.id) ?? this.sync(cable.to.id);
 			}
 			case 'disconnect': {
 				const cable = floor.cables().find(x => x.id === c.id);
 				if (!cable) return 'No such cable';
 				floor.disconnect(c.id);
 				this.sync(cable.from.id);
+				this.sync(cable.to.id);
 				return this.unplug(cable);
 			}
 		}
@@ -215,8 +216,8 @@ export class LiveFloor {
 		const building = this.floor.get(id);
 		const machine = building && machineOf(building, this.setup.scaleWarmMs, this.setup.tables);
 		if (!machine || !this.world.board.nodes.some(n => n.id === id)) return;
-		// A platform's Calls ask the machines their cables reach, whatever else about it changed.
-		plugCalls(machine, this.floor);
+		// A platform's Queries ask the machines their cables reach, and requests come in at the Ethernet their cable plugs into.
+		plugPorts(machine, this.floor);
 		return this.world.edit({ kind: 'update', machine });
 	}
 
