@@ -32,7 +32,7 @@
 	import ModuleSettings from './ModuleSettings.svelte';
 	import BuildingSettings from './BuildingSettings.svelte';
 	import { carried, ghostTiles, mounting, portPlan, seated, type ModuleChoice, type PortPlan } from '../../floor/deck/platform-modules';
-	import { Platform, type Building, type Cable } from '$lib/game/placeables/entities';
+	import { moduleCells, Platform, type Building, type Cable } from '$lib/game/placeables/entities';
 	import { loadCampaign, storeCampaign, type CampaignSave } from './save';
 
 	type Tool = { kind: 'select' } | { kind: 'build'; type: BuildingType } | { kind: 'cable' } | { kind: 'remove' } | { kind: 'move' };
@@ -221,7 +221,9 @@
 				fitted.add(m.type);
 				fittedCount.set(m.type, (fittedCount.get(m.type) ?? 0) + 1);
 				if (m.type === 'query' && m.config?.statement) asks.add(m.config.statement.verb);
-				if (m.type === 'filter' && m.config?.match !== undefined) matches.add(m.config.match);
+				// The endpoints a Router's rules send somewhere of their own.
+				if (m.type === 'router') for (const rule of m.config?.routes?.rules ?? [])
+					for (const c of rule.when) if (c.field === 'endpoint' && c.op === '=' && 'value' in c) matches.add(String(c.value));
 			}
 		}
 		for (const c of live.floor.cables()) {
@@ -445,20 +447,18 @@
 		if (!block) return { at: platform.at, cols, rows, tiles: [cell.index], ok: !!moduleAt(platform, cell.col, cell.row) };
 		const seat = seated(block, cell.index, cols, rows, armed!.quarter);
 		const { grid } = moduleProgram(platform);
-		const { tiles, ok: fits } = ghostTiles(grid, cols, cell.index, seat);
-		const trial = grid.slice();
-		trial[cell.index] = seat;
+		const { tiles, trial, ok: fits } = ghostTiles(grid, cols, cell.index, seat);
 		return { at: platform.at, cols, rows, ok: fits, tiles, ghost: { grid: trial, index: cell.index } };
 	}
 	/** A connector about to be fitted on cell `index` of `platform`, drawn as a ghost with the cells it takes. */
 	function connectorGhost(platform: Platform, block: Block, index: number): LiveView['cell'] {
 		const { cols, rows } = platform.grid, { grid } = moduleProgram(platform);
-		const trial = grid.slice();
-		trial[index] = block;
-		return { at: platform.at, cols, rows, ok: true, tiles: ghostTiles(grid, cols, index, block).tiles, ghost: { grid: trial, index } };
+		const { tiles, trial } = ghostTiles(grid, cols, index, block);
+		return { at: platform.at, cols, rows, ok: true, tiles, ghost: { grid: trial, index } };
 	}
+	/** The module standing on a cell of the platform's ground storey: a Router on any cell of its strip. */
 	const moduleAt = (platform: Platform, col: number, row: number) =>
-		platform.modules.find(m => m.cell.col === col && m.cell.row === row && !m.cell.storey);
+		platform.modules.find(m => !m.cell.storey && moduleCells(m).some(c => c.col === col && c.row === row));
 
 	/** Fits the armed module on the cell of the selected platform under `at`, or lifts the module there. */
 	function fitModule(platform: Platform, at: PlaneRecord) {
@@ -498,6 +498,23 @@
 		const { cols, rows } = carry.platform.grid;
 		cellHover = { at: carry.platform.at, cols, rows, ok: !fit.reason, tiles: fit.tiles, ghost: { grid: fit.trial, index: fit.cell.index } };
 	}
+	/**
+	 * The Router being stretched, as long as the pointer at `top` pulls it along its own direction: its new length,
+	 * whether it fits, and its ghost. Undefined off the platform.
+	 */
+	function stretched(stretch: { platform: Platform; id: string }, top: PlaneRecord | undefined) {
+		const { platform, id } = stretch, router = platform.modules.find(m => m.id === id), cell = top && moduleCell(platform, top);
+		if (!router || !cell) return;
+		const { grid, width } = moduleProgram(platform), first = router.cell.row * width + router.cell.col, block = grid[first];
+		if (!block) return;
+		const [du, dv] = ({ right: [1, 0], down: [0, 1], left: [-1, 0], up: [0, -1] } as const)[router.direction];
+		const length = Math.max(1, (cell.col - router.cell.col) * du + (cell.row - router.cell.row) * dv + 1);
+		const rest = grid.slice();
+		for (const c of moduleCells(router)) rest[c.row * width + c.col] = null;
+		const { tiles, trial, ok } = ghostTiles(rest, width, first, { ...block, length });
+		const { cols, rows } = platform.grid;
+		return { length, ok, view: { at: platform.at, cols, rows, ok, tiles, ghost: { grid: trial, index: first } } satisfies LiveView['cell'] };
+	}
 	/** With the Move tool, a click picks up the module under it, and the next click puts it down where its ghost shows. The cables plugged into it follow. */
 	function moveClick(hit: Building | undefined, at: PlaneRecord) {
 		if (!carry) {
@@ -522,7 +539,8 @@
 
 	/** A press either pans the floor (on empty deck), pulls a cable out of the building under it, or, with a server
 	 * platform armed, drags out the platform's rectangle from the cell it started on. */
-	let drag: { x: number; y: number; pan: { x: number; y: number }; moved: boolean; from?: string; corner?: PlaneRecord; at?: PlaneRecord; top?: PlaneRecord } | undefined;
+	let drag: { x: number; y: number; pan: { x: number; y: number }; moved: boolean; from?: string; corner?: PlaneRecord; at?: PlaneRecord; top?: PlaneRecord;
+		stretch?: { platform: Platform; id: string; length: number; ok: boolean } } | undefined;
 	/** Server platforms are dragged out between 3 and 8 cells a side; both end cells count. */
 	const platformSide = { min: 3, max: 8 };
 	const cellOf = (at: PlaneRecord) => ({ u: Math.floor(at.u), v: Math.floor(at.v) });
@@ -545,7 +563,14 @@
 		const under = pulls ? buildingAt(live.floor, view)?.id : undefined;
 		const from = armed && under === selected ? undefined : under;
 		const corner = tool.kind === 'build' && sized(tool.type) ? cellOf(deck) : undefined;
-		drag = { x: e.clientX, y: e.clientY, pan: { ...pan }, moved: false, from, corner, at: deck, top };
+		// A press on the far end of a Router on the open platform drags it longer or shorter.
+		const open = tool.kind === 'select' && !armed && selected ? live.floor.get(selected) : undefined;
+		const cell = open instanceof Platform && top ? moduleCell(open, top) : undefined;
+		const router = cell && open instanceof Platform ? moduleAt(open, cell.col, cell.row) : undefined;
+		const end = router?.type === 'router' ? moduleCells(router).at(-1) : undefined;
+		const stretch = end && cell && end.col === cell.col && end.row === cell.row && open instanceof Platform
+			? { platform: open, id: router!.id, length: moduleCells(router!).length, ok: true } : undefined;
+		drag = { x: e.clientX, y: e.clientY, pan: { ...pan }, moved: false, from: stretch ? undefined : from, corner, at: deck, top, stretch };
 		if (corner && tool.kind === 'build') ghost = rectangle(tool.type, corner, corner);
 	}
 	function onpointermove(e: PointerEvent) {
@@ -555,6 +580,16 @@
 			ghost = rectangle(tool.type, drag.corner, cellOf(deck));
 			return;
 		}
+		if (drag?.stretch && (drag.moved || Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4)) {
+			if (!drag.moved) playCue('grab');
+			drag.moved = true;
+			const next = stretched(drag.stretch, top);
+			if (next && next.length !== drag.stretch.length) playCue('snap');
+			if (next) drag.stretch = { ...drag.stretch, length: next.length, ok: next.ok };
+			if (next) cellHover = next.view;
+			return;
+		}
+		if (drag?.stretch) return;
 		if (drag) {
 			const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
 			if (drag.moved || Math.hypot(dx, dy) > 4) {
@@ -609,6 +644,18 @@
 		} else ghost = undefined;
 	}
 	function onpointerup(e: PointerEvent) {
+		// A press on a Router's far end that never moved is a click on it.
+		if (drag?.stretch && !drag.moved) drag.stretch = undefined;
+		if (drag?.stretch) {
+			const { platform, id, length, ok } = drag.stretch;
+			drag = undefined;
+			cellHover = undefined;
+			const router = platform.modules.find(m => m.id === id);
+			if (!router || length === moduleCells(router).length) return playCue('drop');
+			if (!ok) return say('The Router has no free cells to grow into there.');
+			configure(platform.id, id, router.config, { ...router.config, length: length > 1 ? length : undefined });
+			return playCue('snap');
+		}
 		if (drag?.corner && tool.kind === 'build') {
 			const plan = rectangle(tool.type, drag.corner, cellOf(pointer(e).deck));
 			drag = undefined;
@@ -717,7 +764,7 @@
 		void version;
 		const platform = inspected?.building;
 		const module = platform instanceof Platform && !armed ? platform.modules.find(m => m.id === moduleSelected) : undefined;
-		return module && (module.type === 'query' || module.type === 'filter') ? { id: module.id, host: platform!.id, type: module.type, config: module.config } : undefined;
+		return module && (module.type === 'query' || module.type === 'router') ? { id: module.id, host: platform!.id, type: module.type, config: module.config } : undefined;
 	});
 	/** The cell of the module whose settings show, marked on the platform. */
 	const moduleMark = $derived.by((): LiveView['cell'] => {
@@ -735,7 +782,8 @@
 		if (!id) return [];
 		return live.floor.cables().filter(c => c.from.id === id && !eventCable(c)).map(c => ({ id: c.to.id, name: c.to.def.name + ' · ' + c.to.id }));
 	});
-	const endpoints = $derived(current.level.workload.flatMap(c => c.endpoint ? [c.endpoint] : []));
+	/** The endpoints the level's requests name, each once (two request classes may ask the same one). */
+	const endpoints = $derived([...new Set(current.level.workload.flatMap(c => c.endpoint ? [c.endpoint] : []))]);
 	function configure(host: string | undefined, id: string, before: PartConfig | undefined, config: PartConfig) {
 		act([{ kind: 'configure', id, host, config }], [{ kind: 'configure', id, host, config: before ?? {} }]);
 	}

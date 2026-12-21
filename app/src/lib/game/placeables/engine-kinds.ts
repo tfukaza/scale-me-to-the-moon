@@ -20,12 +20,12 @@ export const engineKinds = {
 		feeds: [],
 	},
 	router: {
-		name: 'Edge router',
+		name: 'Router',
 		group: 'Network',
 		price: 5,
 		capacity: 420,
-		desc: 'Forwards client traffic through connected ports. A second ingress path can keep service available during a port outage.',
-		feeds: ['balance', 'app', 'edge'],
+		desc: 'Sends each request to a building it is cabled to: by its rules (the endpoint or any field of the request), or to each in turn.',
+		feeds: ['router', 'balance', 'app', 'edge'],
 	},
 	client: {
 		name: 'Modem',
@@ -81,14 +81,14 @@ export const engineKinds = {
 		price: 2,
 		capacity: 2000,
 		desc: 'Hears what happens at the buildings cabled to it: row changes, power lost or back, queues rising, cache keys dropped. It copies changed rows to the databases it is cabled to, or sends the request it is set to.',
-		feeds: ['primary', 'app', 'balance', 'datarouter'],
+		feeds: ['primary', 'app', 'balance', 'router', 'datarouter'],
 	},
 	datarouter: {
 		name: 'Data router',
 		group: 'Data',
 		price: 3,
 		capacity: 2000,
-		desc: 'Sends each query to a database its rules name for the statement: SELECT, INSERT or UPSERT. A statement with no rule goes to every database it is cabled to in turn.',
+		desc: 'Sends each query to a database its rules name: by the statement (SELECT, INSERT or UPSERT), the table or any field of the request. A query no rule holds for goes to every database it is cabled to in turn.',
 		feeds: ['primary'],
 	},
 	cron: {
@@ -96,8 +96,8 @@ export const engineKinds = {
 		group: 'Compute',
 		price: 1,
 		capacity: 2000,
-		desc: 'Sends a request of its own on a fixed period: an endpoint to a server platform or load balancer, or a statement to a database or data router.',
-		feeds: ['app', 'primary', 'balance', 'datarouter'],
+		desc: 'Sends a request of its own on a fixed period: an endpoint to a server platform, Router or load balancer, or a statement to a database or data router.',
+		feeds: ['app', 'primary', 'balance', 'router', 'datarouter'],
 	},
 	edge: {
 		name: 'CDN',

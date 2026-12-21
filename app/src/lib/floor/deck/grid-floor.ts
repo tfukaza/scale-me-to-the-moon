@@ -1,4 +1,4 @@
-import { opposite, exitFor, coupling, tileOwners, clockwise, returnTile, isRouter, waitingEthernet, type Block, type Direction, type Grid, type Trace } from '../../game/resources/module-grid';
+import { opposite, exitFor, coupling, tileOwners, clockwise, returnTile, isFork, waitingEthernet, type Block, type Direction, type Grid, type Trace } from '../../game/resources/module-grid';
 import { aperture } from '../buildings/cargo';
 import { settledQueueShutter } from '../buildings/vault';
 import { WorkshopCamera, halfTile } from '$lib/floor/camera/workshop-camera';
@@ -36,12 +36,12 @@ type Pen = CanvasRenderingContext2D;
 // All parts of one machine share the camera and foot of its casting.
 // Wiring selects painted ports. Motion is sampled separately per actuator.
 // The module sheet still names Ethernet and Query by the Ethernet module and Query they were baked as, until it is rebaked.
-const sheetKind: Partial<Record<Block['kind'], string>> = { ethernet: 'in', query: 'read' };
+const sheetKind: Partial<Record<Block['kind'], string>> = { ethernet: 'in', query: 'read', router: 'filter' };
 function casting(block: Block | null, inputs = 0) {
 	if (!block) return 'socket:0:0';
 	const kind = sheetKind[block.kind] ?? block.kind;
 	if (block.kind === 'query') return kind + ':' + block.direction + ':0';
-	if (block.kind === 'filter' || block.kind === 'splitter') {
+	if (block.kind === 'router' || block.kind === 'splitter') {
 		// The two results pick lanes relative to the physical inlet.
 		const found = (exitFor(block, true) + 4 - block.direction) % 4;
 		const miss = (exitFor(block, false) + 4 - block.direction) % 4;
@@ -277,7 +277,7 @@ export function gridCastings(grid: Grid, width: number, query?: QueryOptions) {
 	}
 	grid.forEach((block, i) => {
 		if (!block || block.kind === 'reply' || block.kind === 'empty') return;
-		if (isRouter(block)) {
+		if (isFork(block)) {
 			const hit = exitFor(block, true), miss = exitFor(block, false);
 			attach(i, hit);
 			if (miss !== hit) attach(i, miss);

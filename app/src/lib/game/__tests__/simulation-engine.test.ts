@@ -1,5 +1,5 @@
 import { fill } from '../resources/cache';
-import type { Routes } from '../resources/routes';
+import type { RouteRules } from '../resources/route-rules';
 import { describe, expect, it } from 'vitest';
 import { AIWorkload } from '../../campaign/ai-workload';
 import { lineAt, lineTotals, nextReady, runLine, type LineHost } from '../infrastructure/service-line';
@@ -20,7 +20,7 @@ import { holds, type Statement } from '../resources/statement';
 import { tileOwners, type Grid } from '../resources/module-grid';
 import { Reservations } from '../resources/reservations';
 import { ClientAgent, clientsAt } from '../resources/client';
-import { servingLayout } from '../placeables/layouts';
+import { endpointRouter, servingLayout } from '../placeables/layouts';
 import { portOf } from '../placeables/ports';
 import type { ModuleType } from '../placeables/catalog';
 
@@ -1285,14 +1285,14 @@ describe('live service', () => {
 		}
 	});
 
-	it('runs each Call\'s statement on real rows, splits endpoints at a Filter, and lets the customer judge the row that comes back', () => {
+	it('runs each Call\'s statement on real rows, splits endpoints at a Router, and lets the customer judge the row that comes back', () => {
 		const at = (type: string, col: number, row: number, direction: 'up' | 'right' | 'down' | 'left', config?: PartConfig) =>
 			({ id: 'app/' + col + ',' + row, type, cell: { col, row }, direction, ...(config ? { config } : {}) });
 		const insert: Statement = { verb: 'insert', table: 'notes' }, select: Statement = { verb: 'select', table: 'notes' };
-		// In, then a Filter on the save endpoint: saves go up to one Call, everything else along to another. Each Call
+		// Ethernet, then a Router on the save endpoint: saves go up to one Call, everything else along to another. Each Call
 		// answers down a belt to a Reply of its own.
 		const modules = (save: Statement, load: Statement) => [
-			at('ethernet', 0, 4, 'up'), at('turn', 0, 3, 'right'), at('filter', 1, 3, 'right', { match: 'POST /notes' }),
+			at('ethernet', 0, 4, 'up'), at('turn', 0, 3, 'right'), at('router', 1, 3, 'right', endpointRouter('POST /notes')),
 			at('turn', 1, 2, 'up'), at('turn', 1, 1, 'up'), at('query', 1, 0, 'up', { statement: save }),
 			at('turn', 2, 1, 'down'), at('reply', 2, 2, 'right'),
 			at('turn', 2, 3, 'right'), at('turn', 3, 3, 'right'), at('turn', 4, 3, 'right'), at('turn', 5, 3, 'up'),
@@ -1339,7 +1339,7 @@ describe('live service', () => {
 			const grid = floor.world.board.nodes.find(n => n.id === 'app')!.program!.grid;
 			return new Set(floor.world.traffic.walks!.filter(w => w.trace.end < 2900).map(w => w.trace.steps.map(s => grid[s.index]!.kind).join(' ')));
 		};
-		expect([...kinds(good)].sort()).toEqual(['ethernet turn filter turn turn query turn reply', 'ethernet turn filter turn turn turn turn turn turn query turn reply']);
+		expect([...kinds(good)].sort()).toEqual(['ethernet turn router turn turn query turn reply', 'ethernet turn router turn turn turn turn turn turn query turn reply']);
 
 		// A select where the save belongs answers, but nothing is saved: the customer who saved cannot accept that reply.
 		const unsaved = uptime({ ...notes, start: start(select, select) });
@@ -1394,7 +1394,7 @@ describe('live service', () => {
 		const at = (type: string, col: number, row: number, direction: 'up' | 'right' | 'down' | 'left', config?: PartConfig) =>
 			({ id: 'app/' + col + ',' + row, type, cell: { col, row }, direction, ...(config ? { config } : {}) });
 		const modules = [
-			at('ethernet', 0, 4, 'up'), at('turn', 0, 3, 'right'), at('filter', 1, 3, 'right', { match: 'POST /notes' }),
+			at('ethernet', 0, 4, 'up'), at('turn', 0, 3, 'right'), at('router', 1, 3, 'right', endpointRouter('POST /notes')),
 			at('turn', 1, 2, 'up'), at('turn', 1, 1, 'up'), at('query', 1, 0, 'up', { statement: { verb: 'insert', table: 'notes' } }),
 			at('turn', 2, 1, 'down'), at('reply', 2, 2, 'right'),
 			at('turn', 2, 3, 'right'), at('turn', 3, 3, 'right'), at('turn', 4, 3, 'right'), at('turn', 5, 3, 'up'),
@@ -1555,9 +1555,10 @@ describe('live service', () => {
 		expect(dropped).toEqual(['expired parts/1', 'evicted parts/2']);
 	});
 
-	it('routes by rules: a data router by statement verb, a load balancer by endpoint, and every target in turn without a rule', () => {
+	it('routes by rules: a data router by statement verb, a Router building by endpoint, and every target in turn without a rule', () => {
 		const { board: _board, ...rest } = setup([{ meter: 'uptime', atLeast: 95 }]);
-		const data = (routes?: Routes): LiveFloorSetup => ({
+		const verb = (value: string, to: string[]) => ({ when: [{ field: 'verb', op: '=' as const, value }], to });
+		const data = (routes?: RouteRules): LiveFloorSetup => ({
 			...rest, timeline: { events: [] }, classes: [],
 			tables: [{ name: 'ticks', key: 'id', rows: 32, columns: [] }],
 			start: {
@@ -1577,20 +1578,20 @@ describe('live service', () => {
 		spread.advanceTo(5500);
 		expect(saved(spread, 'db')).toBe(3);
 		expect(saved(spread, 'copy')).toBe(0);
-		const ruled = LiveFloor.open(data({ insert: ['db'], select: ['copy'] }));
+		const ruled = LiveFloor.open(data({ rules: [verb('insert', ['db']), verb('select', ['copy'])] }));
 		ruled.advanceTo(5500);
 		expect(saved(ruled, 'db')).toBe(6);
 		// A rule naming only a building it is not cabled to leaves the verb nowhere to go.
-		const lost = LiveFloor.open(data({ insert: ['elsewhere'] }));
+		const lost = LiveFloor.open(data({ rules: [verb('insert', ['elsewhere'])] }));
 		lost.advanceTo(5500);
 		expect(saved(lost, 'db')).toBe(0);
 
-		const web = (routes?: Routes): LiveFloorSetup => ({
+		const web = (routes?: RouteRules, type = 'router'): LiveFloorSetup => ({
 			...rest, timeline: { events: [] }, classes: [],
 			start: {
 				buildings: [
 					{ id: 'cron', type: 'cron', at: { u: 0, v: 0 }, config: { endpoint: 'POST /reports' } },
-					{ id: 'lb', type: 'nginx', at: { u: 6, v: 0 }, ...(routes ? { config: { routes } } : {}) },
+					{ id: 'lb', type, at: { u: 6, v: 0 }, ...(routes ? { config: { routes } } : {}) },
 					{ id: 'app1', type: 'nodejs', at: { u: 12, v: -6 }, modules: [{ id: 'in1', type: 'ethernet', cell: { col: 0, row: 3 }, direction: 'up' }] },
 					{ id: 'app2', type: 'nodejs', at: { u: 12, v: 6 }, modules: [{ id: 'in2', type: 'ethernet', cell: { col: 0, row: 3 }, direction: 'up' }] },
 				],
@@ -1601,8 +1602,74 @@ describe('live service', () => {
 		const turns = LiveFloor.open(web());
 		turns.advanceTo(4500);
 		expect(reached(turns)).toEqual(['app1', 'app2']);
-		const pinned = LiveFloor.open(web({ 'POST /reports': ['app2'] }));
+		const reports = (to: string[]): RouteRules => ({ rules: [{ when: [{ field: 'endpoint', op: '=', value: 'POST /reports' }], to }] });
+		const pinned = LiveFloor.open(web(reports(['app2'])));
 		pinned.advanceTo(4500);
 		expect(reached(pinned)).toEqual(['app2']);
+		// A request no rule holds for goes where `otherwise` says.
+		const other = LiveFloor.open(web({ rules: [{ when: [{ field: 'endpoint', op: '=', value: 'GET /elsewhere' }], to: ['app2'] }], otherwise: ['app1'] }));
+		other.advanceTo(4500);
+		expect(reached(other)).toEqual(['app1']);
+		// A load balancer takes no rules: it sends every request to each machine in turn.
+		const balanced = LiveFloor.open(web(reports(['app2']), 'nginx'));
+		balanced.advanceTo(4500);
+		expect(reached(balanced)).toEqual(['app1', 'app2']);
+		// Saved between two requests, the Router building goes on with the same turn.
+		const setupPinned = web(reports(['app2']));
+		const half = LiveFloor.replay(setupPinned, [], 2203.5);
+		const resumed = LiveFloor.restore(setupPinned, JSON.parse(JSON.stringify(half.checkpoint())));
+		resumed.advanceTo(4500);
+		expect(outcome(resumed.world)).toEqual(outcome(pinned.world));
+	});
+	it('sends trays out of a Router module\'s outlets in turn, skips an outlet with no belt, and resumes the turn after a save', () => {
+		const at = (type: string, col: number, row: number, direction: 'up' | 'right' | 'down' | 'left', config?: PartConfig) =>
+			({ id: 'app/' + col + ',' + row, type, cell: { col, row }, direction, ...(config ? { config } : {}) });
+		// Ethernet, a belt, then a 2-cell Router facing right: outlet 1 leaves its first cell up, outlet 2 its second
+		// cell up, outlet 3 straight on out of the second cell. A Reply stands at each outlet.
+		const layout = (middle = true) => [
+			at('ethernet', 0, 3, 'up'), at('turn', 0, 2, 'right'), at('router', 1, 2, 'right', { length: 2 }),
+			at('reply', 1, 1, 'up'), ...(middle ? [at('reply', 2, 1, 'up')] : []), at('reply', 3, 2, 'right'),
+		];
+		const { board: _board, ...rest } = setup();
+		const floorSetup = (modules: ReturnType<typeof layout>): LiveFloorSetup => ({
+			...rest, timeline: { events: [] },
+			start: {
+				buildings: [
+					{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+					{ id: 'app', type: 'nodejs', at: { u: 8, v: 0 }, size: { tiles: 4, depth: 4 }, modules },
+				],
+				cables: [{ id: 'in', type: 'cable', from: 'modem', to: 'app' }],
+			},
+		});
+		const outlets = (live: LiveFloor) => {
+			const grid = live.world.board.nodes.find(n => n.id === 'app')!.program!.grid;
+			const counts = new Map<number, number>();
+			for (const { trace } of live.world.traffic.walks!) {
+				const last = trace.steps.at(-1)!.index;
+				if (grid[last]?.kind === 'reply') counts.set(last, (counts.get(last) ?? 0) + 1);
+			}
+			return [...counts.entries()].sort((a, b) => a[0] - b[0]).map(([, n]) => n);
+		};
+		const all = LiveFloor.open(floorSetup(layout()));
+		all.advanceTo(2000);
+		const spread = outlets(all);
+		expect(spread).toHaveLength(3);
+		expect(Math.max(...spread) - Math.min(...spread)).toBeLessThanOrEqual(1);
+		// Without a module at outlet 2 the Router takes outlets 1 and 3 in turn.
+		const skipping = LiveFloor.open(floorSetup(layout(false)));
+		skipping.advanceTo(2000);
+		const two = outlets(skipping);
+		expect(two).toHaveLength(2);
+		expect(Math.abs(two[0] - two[1])).toBeLessThanOrEqual(1);
+		// Rules send every tray out of outlet 3.
+		const ruled = LiveFloor.open(floorSetup(layout().map(m => m.type === 'router' ? { ...m, config: { length: 2, routes: { otherwise: ['3'] } } } : m)));
+		ruled.advanceTo(2000);
+		expect(outlets(ruled)).toHaveLength(1);
+		// A tray saved mid-Router goes on, and the turn is the same after it.
+		const whole = floorSetup(layout());
+		const half = LiveFloor.replay(whole, [], 1003.5);
+		const resumed = LiveFloor.restore(whole, JSON.parse(JSON.stringify(half.checkpoint())));
+		resumed.advanceTo(2000);
+		expect(outcome(resumed.world)).toEqual(outcome(all.world));
 	});
 });

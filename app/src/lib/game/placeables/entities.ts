@@ -80,7 +80,7 @@ export class Platform extends Building {
 	/** Places a module on a free cell. Returns undefined when the
 	 * cell is outside the deck or already taken. */
 	mount(id: string, type: ModuleType, cell: Module['cell'], direction: Module['direction'] = 'right', config?: PartConfig) {
-		if (!this.free(cell) || this.modules.some(m => m.id === id)) return;
+		if (!this.fits({ type, cell, direction, config }) || this.modules.some(m => m.id === id)) return;
 		const module = new Module(id, type, this, cell, direction, config);
 		this.modules.push(module);
 		return module;
@@ -89,17 +89,24 @@ export class Platform extends Building {
 	 * into it move with it. False when the cell is outside the deck or taken by another module. */
 	move(id: string, cell: Module['cell'], direction: Module['direction']) {
 		const module = this.modules.find(m => m.id === id);
-		if (!module || !this.free(cell, id)) return false;
+		if (!module || !this.fits({ type: module.type, cell, direction, config: module.config }, id)) return false;
 		module.cell = cell;
 		module.direction = direction;
 		return true;
 	}
-	/** True when `cell` is on the deck and no module but `except` stands on it. */
-	private free(cell: Module['cell'], except?: string) {
+	/** Sets a fitted module's config. False when the module would no longer fit, such as a Router made longer than its free cells. */
+	reconfigure(id: string, config: PartConfig | undefined) {
+		const module = this.modules.find(m => m.id === id);
+		if (!module || !this.fits({ type: module.type, cell: module.cell, direction: module.direction, config }, id)) return false;
+		module.config = config;
+		return true;
+	}
+	/** True when every cell of a module standing as `at` is on the deck and no module but `except` covers it. */
+	fits(at: Pick<Module, 'type' | 'cell' | 'direction' | 'config'>, except?: string) {
 		const { cols, rows } = this.grid;
-		if (cell.col < 0 || cell.row < 0 || cell.col >= cols || cell.row >= rows) return false;
-		const storey = cell.storey ?? 0;
-		return !this.modules.some(m => m.id !== except && m.cell.col === cell.col && m.cell.row === cell.row && (m.cell.storey ?? 0) === storey);
+		const taken = new Set<string>();
+		for (const m of this.modules) if (m.id !== except) for (const c of moduleCells(m)) taken.add(c.col + ',' + c.row + ',' + (c.storey ?? 0));
+		return moduleCells(at).every(c => c.col >= 0 && c.row >= 0 && c.col < cols && c.row < rows && !taken.has(c.col + ',' + c.row + ',' + (c.storey ?? 0)));
 	}
 	unmount(id: string) {
 		const i = this.modules.findIndex((m) => m.id === id);
@@ -110,6 +117,14 @@ export class Platform extends Building {
 		const modules = this.modules.map((m) => m.toRecord());
 		return { ...super.toRecord(), ...(modules.length ? { modules } : {}) };
 	}
+}
+
+const along: Record<ModuleRecord['direction'], readonly [number, number]> = { right: [1, 0], down: [0, 1], left: [-1, 0], up: [0, -1] };
+/** The cells a module covers: its own, and for a Router the rest of its strip ahead of it. */
+export function moduleCells(m: Pick<Module, 'type' | 'cell' | 'direction' | 'config'>): Module['cell'][] {
+	const length = m.type === 'router' ? Math.max(1, Math.floor(m.config?.length ?? 1)) : 1;
+	const [du, dv] = along[m.direction];
+	return Array.from({ length }, (_, k) => ({ col: m.cell.col + k * du, row: m.cell.row + k * dv, ...(m.cell.storey ? { storey: m.cell.storey } : {}) }));
 }
 
 export class Module extends Placeable<ModuleDef> {

@@ -21,14 +21,14 @@ export function internalTrace(k: Kernel, source: Machine, at: number, fields: Pi
 }
 
 /**
- * Sends `job` from `from` to each machine it is cabled to: its endpoint to a server platform, its statement to a
- * database. The request is about row `key`, carries `body` when there is one, and is `depth` triggered requests deep.
+ * Sends `job` from `from` to each machine it is cabled to: its endpoint to a server platform, Router or load
+ * balancer, its statement to a database. The request is about row `key`, carries `body` when there is one, and is `depth` triggered requests deep.
  */
 export function sendJob(k: Kernel, from: Machine, job: Job, key: number, at: number, depth: number, reason: string, body?: Row) {
 	for (const target of targets(k, from)) {
 		const data = target.kind === 'primary' || target.kind === 'datarouter';
 		const statement = data ? job.statement : undefined;
-		if (data ? !statement : (target.kind !== 'app' && target.kind !== 'balance') || job.endpoint === undefined) continue;
+		if (data ? !statement : (target.kind !== 'app' && target.kind !== 'balance' && target.kind !== 'router') || job.endpoint === undefined) continue;
 		const t = internalTrace(k, from, at, {
 			kind: statement && statement.verb !== 'select' ? 'edit' : 'read', key, op: 'page', depth,
 			...(statement ? { statement } : { endpoint: job.endpoint }), ...(body ? { body } : {}),

@@ -43,7 +43,6 @@ export function deckMount(grid: Grid, width: number) {
 		if (!block) return 'Vacant';
 		if (block.kind === 'ethernet') return 'Ethernet';
 		if (block.kind === 'turn') return 'Conveyor';
-		if (block.split) return 'Split';
 		if (block.kind !== 'query') return block.kind;
 		const hit = returnTile(owner, block.direction, exitFor(block, true), width);
 		const port = i === owner ? 'Send' : sharedLift(block) ? i === hit ? 'Shared return' : 'Idle lift' : i === hit ? 'Hit return' : 'Miss return';

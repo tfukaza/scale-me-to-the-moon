@@ -95,8 +95,8 @@ export interface Machine {
 	 * What a trigger reacts to and what it sends. Without `on` (or on `change` with no job) it copies each changed
 	 * row to the databases it is cabled to. `above` is the number of waiting requests that makes a source busy.
 	 */
-	/** For a load balancer, the platforms each endpoint goes to; for a data router, the databases each statement verb goes to. */
-	routes?: import('../resources/routes').Routes;
+	/** For a Router building, the machines each request goes to; for a data router, the databases each query goes to. */
+	routes?: import('../resources/route-rules').RouteRules;
 	trigger?: Job & { on?: 'change' | import('./request-path').EventName; above: number };
 	/** Columns a database keeps an index on. A read by an indexed column seeks; every index costs each write. */
 	indexes?: readonly string[];

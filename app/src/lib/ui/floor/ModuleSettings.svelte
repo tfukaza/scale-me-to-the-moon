@@ -2,13 +2,18 @@
 	import type { PartConfig } from '$lib/game/placeables/defs';
 	import { sqlOf, type Condition, type Statement, type TableDef, type Verb } from '$lib/game/resources/statement';
 	import ConditionList from './ConditionList.svelte';
+	import RouteRulesEditor from './RouteRulesEditor.svelte';
+	import { endpointRouter } from '$lib/game/placeables/layouts';
+	import { requestFieldNames } from '$lib/game/service/workload';
+	import type { RouteRules } from '$lib/game/resources/route-rules';
 
 	/**
-	 * How one fitted module is set: what a Query asks its store, or which requests a Filter picks out. It shows what
-	 * the floor declares (its tables and the endpoints its requests name) and reports the choice; the floor applies it.
+	 * How one fitted module is set: what a Query asks its store, or where a Router sends each request and how long it
+	 * is. It shows what the floor declares (its tables and the endpoints its requests name) and reports the choice;
+	 * the floor applies it.
 	 */
 	let { type, config, tables, endpoints, onconfigure, legend = 'This Query asks' }: {
-		/** The module's type: `query` for a Query, `filter` for a Filter. */
+		/** The module's type: `query` for a Query, `router` for a Router. */
 		type: string;
 		config?: PartConfig;
 		tables: readonly TableDef[];
@@ -30,6 +35,23 @@
 	/** What a request gives to compare with: the row it asks for and the customer it is for. */
 	const sources = $derived(table ? [table.key, ...(table.owner ? [table.owner] : [])] : []);
 	const limits: readonly (number | undefined)[] = [undefined, 1, 5, 20];
+
+	/** A Router's length in cells, and its outlets: one on the left of each cell, then straight on out of the last. */
+	const length = $derived(Math.max(1, config?.length ?? 1));
+	const outlets = $derived(Array.from({ length: length + 1 }, (_, i) =>
+		({ id: String(i + 1), label: i === length ? (i + 1) + ' ↑' : (i + 1) + ' ←' })));
+	/** What a Router's rules can test: the request's own fields and the columns of the rows it may carry. */
+	const routeFields = $derived([...requestFieldNames, ...tables.flatMap(t => t.columns.map(c => c.name)).filter(c => !requestFieldNames.includes(c))]);
+	/** The endpoint a Router sends left while everything else goes straight on, when its rules say just that. */
+	const preset = $derived.by(() => {
+		const rules = config?.routes?.rules;
+		const when = rules?.length === 1 ? rules[0].when : undefined;
+		const only = when?.length === 1 ? when[0] : undefined;
+		return only && only.field === 'endpoint' && only.op === '=' && 'value' in only && rules![0].to.join() === '1' && config?.routes?.otherwise?.join() === '2'
+			? String(only.value) : undefined;
+	});
+	const route = (routes: RouteRules | undefined) => onconfigure({ ...config, routes });
+	const resize = (next: number) => onconfigure({ ...config, length: next > 1 ? next : undefined });
 
 	function ask(next: { verb?: Verb; table?: string; where?: readonly Condition[]; limit?: number | undefined }) {
 		if (!table) return;
@@ -74,17 +96,25 @@
 			<p>Not set yet. The database is asked nothing.</p>
 		{/if}
 	</fieldset>
-{:else if type === 'filter' && endpoints.length}
-	<fieldset class="settings" data-ui="module.match">
-		<legend>This Filter turns aside</legend>
-		<div class="column" role="group" aria-label="Matches">
-			<button type="button" aria-pressed={config?.match === undefined} onclick={() => onconfigure({ ...config, match: undefined })}>Loaded trays</button>
-			{#each endpoints as endpoint (endpoint)}
-				<button type="button" data-ui={'module.match.' + endpoint} aria-pressed={config?.match === endpoint}
-					onclick={() => onconfigure({ ...config, match: endpoint })}>{endpoint}</button>
-			{/each}
+{:else if type === 'router'}
+	<fieldset class="settings" data-ui="module.routes">
+		<legend>This Router sends</legend>
+		{#if endpoints.length}
+			<div class="column" role="group" aria-label="By endpoint">
+				{#each endpoints as endpoint (endpoint)}
+					<button type="button" data-ui={'module.match.' + endpoint} aria-pressed={preset === endpoint}
+						onclick={() => onconfigure({ ...config, ...endpointRouter(endpoint) })}>{endpoint} ← left, the rest ↑ on</button>
+				{/each}
+			</div>
+		{/if}
+		<RouteRulesEditor routes={config?.routes} {outlets} fields={routeFields} sources={requestFieldNames} onchange={route} />
+		<div class="limit" role="group" aria-label="Length">
+			<span>Length</span>
+			<button type="button" data-ui="module.length.shorter" disabled={length <= 1} onclick={() => resize(length - 1)}>−</button>
+			<span class="count">{length} {length === 1 ? 'cell' : 'cells'}</span>
+			<button type="button" data-ui="module.length.longer" onclick={() => resize(length + 1)}>+</button>
 		</div>
-		<p>A match leaves on the Filter's left. Everything else goes straight on.</p>
+		<p>A longer Router has more outlets: one on the left of each cell and one straight on.</p>
 	</fieldset>
 {/if}
 
@@ -98,6 +128,7 @@
 	label { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 6px; font-size: 12px; }
 	select { min-width: 0; font: 11px 'Space Mono', monospace; }
 	.where { font-weight: bold; }
+	.count { text-align: center; grid-column: span 2; }
 	.limit { display: grid; grid-template-columns: auto repeat(4, 1fr); gap: var(--ui-gap, 4px); align-items: center; margin-top: 6px; font-size: 12px; }
 	code { display: block; margin-top: 6px; padding: 3px 4px; background: #fff; box-shadow: inset 1px 1px #0a0a0a; font: 11px/1.35 'Space Mono', monospace; overflow-wrap: anywhere; }
 	p { margin: 6px 0 0; font-size: 11px; line-height: 1.35; }

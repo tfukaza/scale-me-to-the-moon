@@ -1,5 +1,5 @@
 import type { Point } from '../../game/polyline';
-import { beltPitch, clockwise, coupling, exitFor, isRouter, isSplitter, neighbor, opposite, tileOwners, type Block, type Call, type Direction, type Grid, type Step, type Trace, type TrainTrace } from '../../game/resources/module-grid';
+import { beltPitch, clockwise, coupling, exitFor, isFork, isSplitter, neighbor, opposite, tileOwners, type Block, type Call, type Direction, type Grid, type Step, type Trace, type TrainTrace } from '../../game/resources/module-grid';
 
 /** The fields and row limits a query module can be set to. */
 export interface QueryOptions {
@@ -92,7 +92,7 @@ export function halfTrip(from: Step, to?: Step, grid?: Grid) {
 
 function steadyTool(step: Step, grid?: Grid) {
 	const kind = grid?.[step.index]?.kind;
-	return step.matched !== undefined || step.packed !== undefined || kind === 'pack';
+	return step.packed !== undefined || kind === 'pack';
 }
 
 function ease(t: number) {
@@ -782,11 +782,11 @@ function stroke(drives: Drive[], index: number, part: string, now: number,
 }
 
 export function outBelt(block: Block, side: Direction) {
-	return block.kind === 'filter' || block.kind === 'splitter' ? 'out' + ((side + 4 - block.direction) % 4) : 'belt' + side;
+	return block.kind === 'router' || block.kind === 'splitter' ? 'out' + ((side + 4 - block.direction) % 4) : 'belt' + side;
 }
 
 export function inBelt(block: Block, side: Direction) {
-	return isRouter(block) ? 'inlet' : 'belt' + opposite[side];
+	return isFork(block) ? 'inlet' : 'belt' + opposite[side];
 }
 
 /** Append only the parts moved by this request. A second request can operate
@@ -850,7 +850,8 @@ export function gridDrives(trace: Trace, now: number, stride: Point, grid: Grid,
 			} else if (!call.train) {
 				stroke(drives, step.port ?? index, 'return', now, liftAt, raised, release, end);
 			}
-		} else if (step.matched !== undefined && lane !== undefined) {
+		} else if (block.kind === 'router' && lane !== undefined) {
+			// A Router's gate swings across to turn the tray out of the outlet it chose.
 			stroke(drives, index, 'sort' + lane, now, start + incoming, (step.blockedAt ?? end) - outgoing, release, end);
 		} else if (trace.packInputs && i === 0) {
 			const seated = dieSeated(step), span = end - seated;

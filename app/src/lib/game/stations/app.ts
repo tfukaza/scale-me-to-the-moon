@@ -7,7 +7,7 @@ import type { Capacity, Kernel } from '../engine/kernel';
 import type { ReplyContext, Station } from '../engine/station';
 
 import { serveInTurn } from './processor';
-import { abandonWalk, afterCall, callReach, callStatement, mergeWalk, movedUnderTray, paceWalk, parkAtMerge, splitWalk, staleWalk, walkAt, walkFailure, walkWork, type ModuleWalk } from './modules';
+import { abandonWalk, afterCall, outletPick, callReach, callStatement, mergeWalk, movedUnderTray, paceWalk, parkAtMerge, splitWalk, staleWalk, walkAt, walkFailure, walkWork, type ModuleWalk } from './modules';
 import { routeStore, selfFetching, send, stores, targets } from './routing';
 
 /**
@@ -34,7 +34,7 @@ export class AppStation implements Station {
 			return { failure: movedUnderTray, wait: 0 };
 		}
 		const fresh = trace.walk?.node !== node.id;
-		const walk = walkAt(trace, node, at);
+		const walk = walkAt(trace, node, at, outletPick(k, node, trace));
 		if (fresh) k.traffic?.walk(node.id, walk.view);
 		const failure = walkFailure(walk.end);
 		const slot = serveInTurn(trace, node, at, capacity, operation * walkWork(node, walk));
@@ -74,7 +74,7 @@ export class AppStation implements Station {
 	/** A Splitter sends a second tray of the same request another way. Both go on across the platform at once. */
 	private split(t: Trace, app: Machine, walk: ModuleWalk, at: number, k: Kernel) {
 		const twin = k.split(t);
-		twin.walk = splitWalk(walk, app, at, k.trayId);
+		twin.walk = splitWalk(walk, app, at, k.trayId, outletPick(k, app, t));
 		for (const tray of [t, twin]) {
 			if (tray.walk) k.traffic?.walk(app.id, tray.walk.view);
 			this.carryOn(tray, app, at, k, 'Leave the Splitter');
@@ -91,7 +91,7 @@ export class AppStation implements Station {
 			return met === 'dead' ? k.path.reject(t, at, 'The Merge waited for a tray that never came.') : undefined;
 		}
 		const waiting = met === 'alone' ? undefined : met;
-		const joined = mergeWalk(walk, app, at, waiting?.walk, waiting && k.trayId());
+		const joined = mergeWalk(walk, app, at, outletPick(k, app, t), waiting?.walk, waiting && k.trayId());
 		if (joined) k.traffic?.walk(app.id, joined);
 		if (waiting) {
 			// The one tray carries what both found.
@@ -202,7 +202,7 @@ export class AppStation implements Station {
 			k.path.fail(t, at, movedUnderTray);
 			return true;
 		}
-		afterCall(walk, app, found, at, rows);
+		afterCall(walk, app, found, at, outletPick(k, app, t), rows);
 		// The Query's cable is behind the request now; it re-enters the platform over the cable it came in on.
 		t.path!.pop();
 		this.carryOn(t, app, at, k, 'Carry the answer on from the Query');

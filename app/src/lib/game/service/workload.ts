@@ -1,7 +1,7 @@
 import type { Kind } from './topology';
 import type { CacheLookup } from './cache-policy';
 import type { InstalledHop } from './connections';
-import type { Row } from '../resources/rows';
+import type { Row, Value } from '../resources/rows';
 import type { Statement } from '../resources/statement';
 /**
  * What one class of request asks of the floor. A level that serves several kinds of request at once (a watch page,
@@ -56,7 +56,7 @@ export interface RequestClass {
 	 */
 	readonly column?: string;
 	/**
-	 * The endpoint the request names, such as `GET /orders/:id`. It is a label a router or a Filter can match; what
+	 * The endpoint the request names, such as `GET /orders/:id`. It is a label a Router's rules can test; what
 	 * the request asks for is still said by the fields above.
 	 */
 	readonly endpoint?: string;
@@ -179,6 +179,22 @@ export interface Trace {
  * without does what the request asks.
  */
 export const saving = (t: Pick<Trace, 'statement' | 'kind'>) => t.statement ? t.statement.verb !== 'select' : t.kind === 'edit';
+/** The fields of a request a Router's rules can test, by name. */
+export const requestFieldNames: readonly string[] = ['endpoint', 'verb', 'key', 'customer', 'loaded'];
+/**
+ * The value request `t` gives for `field`: the endpoint it names, the verb of the statement it carries (or a plain
+ * save or read), its row's key, the customer it is for, whether it carries a row, or a value of that row.
+ */
+export function requestField(t: Trace, field: string): Value | undefined {
+	switch (field) {
+		case 'endpoint': return t.endpoint;
+		case 'verb': return t.statement?.verb ?? (saving(t) ? 'insert' : 'select');
+		case 'key': return t.key;
+		case 'customer': return t.user;
+		case 'loaded': return t.body !== undefined;
+	}
+	return t.body?.[field];
+}
 export function recordReply(t: Trace, from: string, to: string, at: number, lost = false) {
 	(t.replies ??= []).push({ from, to, at, lost });
 	if (lost) t.failure = 'Reply lost from ' + from + ' to ' + to +

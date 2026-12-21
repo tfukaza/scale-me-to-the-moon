@@ -4,12 +4,13 @@ import type { Trace } from '../service/workload';
 import type { Floor, Kernel, Service } from '../engine/kernel';
 import type { Station } from '../engine/station';
 import { serveInTurn } from './processor';
-import { routed } from '../resources/routes';
+import { outletsFor, routed } from '../resources/route-rules';
+import { requestField } from '../service/workload';
 
 /**
- * A machine that passes web requests on: the public source, a router, a gateway or a load balancer. It sends
- * each request to the next eligible machine in turn, and answers 503 itself when there is none. With routes set, a
- * request for an endpoint a rule names goes in turn to the machines of that rule; any other goes to all of them.
+ * A machine that passes web requests on: the public source, a Router, a gateway or a load balancer. It sends each
+ * request to the next eligible machine in turn, and answers 503 itself when there is none. A Router's rules
+ * (`route-rules.ts`) send a request they hold for to the machines they name, in turn.
  */
 export class Forwarder implements Station<Kernel<Floor>, Service> {
 	admit(trace: Trace, node: Machine, at: number, _hop: Hop, _k: Kernel<Floor>, capacity: Service) {
@@ -18,11 +19,13 @@ export class Forwarder implements Station<Kernel<Floor>, Service> {
 
 	serve(t: Trace, node: Machine, at: number, _hop: Hop, k: Kernel<Floor>) {
 		const graph = k.route(at);
-		if (node.routes && t.endpoint !== undefined && node.routes[t.endpoint]) {
-			const chosen = routed(graph.next(node.id), node.routes, t.endpoint, k.cursor(node.id));
-			if (chosen) return k.path.hop(t, node, chosen, at, { reason: 'Route ' + t.endpoint });
+		const fields = (field: string) => requestField(t, field);
+		if (node.routes && outletsFor(node.routes, fields)) {
+			const chosen = routed(graph.next(node.id), node.routes, fields, k.cursor(node.id));
+			const what = t.endpoint ?? 'this request';
+			if (chosen) return k.path.hop(t, node, chosen, at, { reason: 'Route ' + what });
 			t.status = 503;
-			t.failure = 'No ready machine for ' + t.endpoint + ' at ' + node.label + '.';
+			t.failure = 'No ready machine for ' + what + ' at ' + node.label + '.';
 			return k.path.reply(t, at);
 		}
 		const next = graph.forward(node.id, k.cursor(node.id));

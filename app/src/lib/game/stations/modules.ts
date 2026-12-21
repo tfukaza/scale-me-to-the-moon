@@ -1,7 +1,9 @@
-import { mergeLane, moduleDuration, opposite, returnDuration, returnTile, spillMs, stopText, walkModules, type Direction, type Grid,
+import { mergeLane, moduleDuration, opposite, returnDuration, returnTile, spillMs, stopText, walkModules, type Direction, type Grid, type OutletPick,
 	type Step, type Trace as GridTrace, type WalkEnd } from '../resources/module-grid';
 import type { Machine } from '../service/topology';
-import type { Trace } from '../service/workload';
+import { requestField, type Trace } from '../service/workload';
+import type { Kernel } from '../engine/kernel';
+import { outletsFor } from '../resources/route-rules';
 
 /**
  * A request crossing a server platform's modules. The platform's processor does the modules' work; a Query hands the
@@ -27,8 +29,6 @@ export interface ModuleWalk {
 	 * makes them one page.
 	 */
 	resumed?: { readonly side: Direction; readonly returned: number; readonly found: boolean; readonly rows?: number; readonly shared?: number };
-	/** The endpoint the request names, which a Filter set to one matches. */
-	stamp?: string;
 	/** Set on both trays once a Splitter has made two of the request: a Merge seats them side by side. */
 	forked?: true;
 	/** The revision of the platform's layout the walk started on (`Machine.program.revision`). */
@@ -64,15 +64,29 @@ export function walkWork(node: Machine, walk: ModuleWalk) {
 	return Math.max(0.05, ms / standardMs);
 }
 
+/**
+ * How each Router on platform `node` chooses an outlet for request `t`: the outlets its rules allow (numbered from 1
+ * as the player reads them) that have a belt on them, in turn. The turn is kept per Router, in the saved state.
+ */
+export function outletPick(k: Kernel, node: Machine, t: Trace): OutletPick {
+	return (index, block, attached, loaded) => {
+		const allowed = outletsFor(block.routes, field => field === 'loaded' ? loaded : requestField(t, field));
+		let count = 0;
+		for (const outlet of attached) if (!allowed || allowed.includes(String(outlet + 1))) count++;
+		if (!count) return;
+		let turn = k.cursor(node.id + '#' + index) % count;
+		for (const outlet of attached) if ((!allowed || allowed.includes(String(outlet + 1))) && turn-- === 0) return outlet;
+	};
+}
+
 /** Starts a request's walk at the platform's Ethernet, or returns the walk it is already on at this platform. */
-export function walkAt(trace: Trace, node: Machine, at: number): ModuleWalk {
+export function walkAt(trace: Trace, node: Machine, at: number, pick: OutletPick): ModuleWalk {
 	if (trace.walk?.node === node.id) return trace.walk;
 	const { grid, width, revision } = programOf(node);
 	const loaded = trace.kind === 'edit';
-	const stamp = trace.endpoint;
-	const { cells, outs, end } = walkModules(grid, width, [], loaded ? 'loaded' : undefined, undefined, stamp);
+	const { cells, outs, end } = walkModules(grid, width, [], loaded ? 'loaded' : undefined, undefined, pick);
 	const walk: ModuleWalk = { node: node.id, visited: [...cells], cells, outs, end: sendable(end, loaded, false), loaded, answered: false,
-		...(stamp === undefined ? {} : { stamp }), ...(revision ? { revision } : {}),
+		...(revision ? { revision } : {}),
 		view: { id: trace.id, key: String(trace.key), at, steps: [], end: Infinity } };
 	trace.walk = walk;
 	return walk;
@@ -103,10 +117,10 @@ export function callStatement(walk: ModuleWalk | undefined, node: Machine) {
  * the receipt of its write) out of the found lift; missed, it leaves empty by the miss lift. An answer of several
  * `rows` leaves one row to a tray, and they stay loose until a Pack: a Reply or another Query takes one tray.
  */
-export function afterCall(walk: ModuleWalk, node: Machine, found: boolean, at: number, rows = 1) {
+export function afterCall(walk: ModuleWalk, node: Machine, found: boolean, at: number, pick: OutletPick, rows = 1) {
 	if (!('call' in walk.end)) return;
 	const { grid, width } = programOf(node);
-	const { cells, outs, side, pack, end } = walkModules(grid, width, walk.visited, found ? 'row' : undefined, { call: walk.end.call, found }, walk.stamp);
+	const { cells, outs, side, pack, end } = walkModules(grid, width, walk.visited, found ? 'row' : undefined, { call: walk.end.call, found }, pick);
 	const several = found && rows > 1;
 	walk.visited.push(...cells);
 	walk.cells = cells;
@@ -122,7 +136,7 @@ export function afterCall(walk: ModuleWalk, node: Machine, found: boolean, at: n
  * the tray that came in ends there and each tray that leaves starts a record of its own, with an id from `id`. The
  * walk goes on as the first; returns the second's.
  */
-export function splitWalk(walk: ModuleWalk, node: Machine, at: number, id: () => number) {
+export function splitWalk(walk: ModuleWalk, node: Machine, at: number, id: () => number, pick: OutletPick) {
 	if (!('split' in walk.end)) return;
 	const { grid, width } = programOf(node);
 	const index = walk.end.split, came = walk.view, here = came.steps.at(-1)!;
@@ -131,9 +145,9 @@ export function splitWalk(walk: ModuleWalk, node: Machine, at: number, id: () =>
 	walk.view = leaving();
 	walk.forked = true;
 	const other: ModuleWalk = { node: walk.node, visited: [...walk.visited], cells: [], outs: [], end: walk.end,
-		loaded: walk.loaded, answered: walk.answered, forked: true, view: leaving(), ...(walk.stamp === undefined ? {} : { stamp: walk.stamp }) };
+		loaded: walk.loaded, answered: walk.answered, forked: true, view: leaving() };
 	([walk, other] as const).forEach((tray, way) =>
-		leave(tray, walkModules(grid, width, tray.visited, tray.loaded ? 'row' : undefined, { split: index, way: way ? 1 : 0 }, tray.stamp)));
+		leave(tray, walkModules(grid, width, tray.visited, tray.loaded ? 'row' : undefined, { split: index, way: way ? 1 : 0 }, pick)));
 	return other;
 }
 
@@ -146,7 +160,7 @@ export function parkAtMerge(walk: ModuleWalk) {
  * The tray goes on out of a Merge. When `waiting` is the other tray of its request, the two leave as one tray,
  * `id`, carrying what either found. Returns that tray's record, for the floor.
  */
-export function mergeWalk(walk: ModuleWalk, node: Machine, at: number, waiting?: ModuleWalk, id?: number) {
+export function mergeWalk(walk: ModuleWalk, node: Machine, at: number, pick: OutletPick, waiting?: ModuleWalk, id?: number) {
 	if (!('merge' in walk.end)) return;
 	const { grid, width } = programOf(node);
 	let joined: GridTrace | undefined;
@@ -164,7 +178,7 @@ export function mergeWalk(walk: ModuleWalk, node: Machine, at: number, waiting?:
 		walk.answered ||= waiting.answered;
 		for (const cell of waiting.visited) if (!walk.visited.includes(cell)) walk.visited.push(cell);
 	}
-	leave(walk, walkModules(grid, width, walk.visited, walk.loaded ? 'row' : undefined, { merge: walk.end.merge }, walk.stamp));
+	leave(walk, walkModules(grid, width, walk.visited, walk.loaded ? 'row' : undefined, { merge: walk.end.merge }, pick));
 	return joined;
 }
 

@@ -3,7 +3,7 @@
 // laid in the direction the engine sends requests. Nothing here reads a level: the same floor runs the same way
 // wherever it appears.
 import type { Floor } from '../placeables/floor';
-import { Platform, type Building, type Cable, type Module } from '../placeables/entities';
+import { moduleCells, Platform, type Building, type Cable, type Module } from '../placeables/entities';
 import type { Role } from '../placeables/defs';
 import { cableLive, portOf } from '../placeables/ports';
 import { cacheWritePolicies, identifyInstallations, tileSize, compatible, type Board, type Kind, type Machine } from '../service/topology';
@@ -31,10 +31,18 @@ export function moduleProgram(platform: Platform): { grid: Grid; width: number }
 	for (const m of platform.modules) {
 		if ((m.cell.storey ?? 0) !== 0) continue;
 		const block: Block = { kind: m.type as Block['kind'], direction: directionOf[m.direction] };
-		// A Filter set to an endpoint matches the request's stamp; a Query set to a statement asks its store that.
-		if (m.type === 'filter' && m.config?.match !== undefined) { block.source = 'stamp'; block.match = m.config.match; }
+		// A Query set to a statement asks its store that.
 		if (m.type === 'query' && m.config?.statement) block.statement = m.config.statement;
 		if (m.type === 'query' && m.config?.page) block.page = true;
+		if (m.type === 'router') {
+			// A Router lays one segment on each cell of its strip; the first carries its rules.
+			const cells = moduleCells(m);
+			cells.forEach((cell, segment) => {
+				if (cell.col >= 0 && cell.row >= 0 && cell.col < cols && cell.row < rows)
+					grid[cell.row * cols + cell.col] = { ...block, segment, length: cells.length, ...(!segment && m.config?.routes ? { routes: m.config.routes } : {}) };
+			});
+			continue;
+		}
 		grid[m.cell.row * cols + m.cell.col] = block;
 	}
 	return { grid, width: cols };
@@ -81,7 +89,8 @@ export function machineOf(building: Building, scaleWarmMs = defaultScaleWarmMs, 
 		if (building.setting('snapshot', 1)) machine.snapshot = true;
 		machine.trigger = { ...job, above: Math.max(1, building.setting('above', 10)), ...(building.config?.on ? { on: building.config.on } : {}) };
 	}
-	if ((kind === 'balance' || kind === 'router' || kind === 'datarouter') && building.config?.routes) machine.routes = building.config.routes;
+	// A Router building and a data router send each request by their rules. A load balancer takes every one in turn.
+	if ((kind === 'router' || kind === 'datarouter') && building.config?.routes) machine.routes = building.config.routes;
 	if (kind === 'cron') machine.cron = { every: Math.max(1, building.setting('every', 1)), ...job };
 	const cacheMode = building.def.shop?.cacheMode;
 	// A cache set to read through fetches its own misses from the database it is cabled to.

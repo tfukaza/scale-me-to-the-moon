@@ -64,19 +64,15 @@ export interface LiveView {
 	};
 }
 
-/** The castings of the module on cell `index` of `grid`, one per cell it takes, as the deck painter fits them. A
- * module that does not fit there shows its own cell only. The last deck is kept, since it changes only as the pointer
- * moves to another cell. */
-let ghostFit: { grid: Grid; index: number; castings: { machine: ReturnType<typeof registerMachine>; index: number }[] } | undefined;
-function ghostCastings(grid: Grid, width: number, index: number) {
-	if (ghostFit?.grid === grid && ghostFit.index === index) return ghostFit.castings;
-	const owners = tileOwners(grid, width);
-	let castings: { machine: ReturnType<typeof registerMachine>; index: number }[];
-	if (owners) {
-		const { cells } = gridCastings(grid, width);
-		castings = owners.flatMap((owner, i) => owner === index ? [{ machine: cells[i], index: i }] : []);
-	} else castings = [{ machine: registerMachine(grid[index] ?? null, 0), index }];
-	ghostFit = { grid, index, castings };
+/** The castings of the module fitted on `tiles` of `grid`, one per cell it takes, as the deck painter fits them. A
+ * module that does not fit there shows each cell on its own. The last deck is kept, since it changes only as the
+ * pointer moves to another cell. */
+let ghostFit: { grid: Grid; castings: { machine: ReturnType<typeof registerMachine>; index: number }[] } | undefined;
+function ghostCastings(grid: Grid, width: number, tiles: readonly number[]) {
+	if (ghostFit?.grid === grid) return ghostFit.castings;
+	const cells = tileOwners(grid, width) ? gridCastings(grid, width).cells : undefined;
+	const castings = tiles.flatMap(index => cells || grid[index] ? [{ machine: cells?.[index] ?? registerMachine(grid[index] ?? null, 0), index }] : []);
+	ghostFit = { grid, castings };
 	return castings;
 }
 
@@ -394,7 +390,7 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 		if (ghost && atlas) {
 			// The module as it would stand, drawn faintly with the castings the deck painter would fit for it.
 			c.globalAlpha = fits ? 0.6 : 0.35;
-			for (const { machine, index } of ghostCastings(ghost.grid, cols, ghost.index)) {
+			for (const { machine, index } of ghostCastings(ghost.grid, cols, tiles)) {
 				const p = centerOf(index);
 				if (p) paintCasting(c, { atlas }, machine, Math.round(p.x), Math.round(p.y), null);
 			}

@@ -1,10 +1,10 @@
 // The modules a player fits on a server platform from its window, and how a module turns and seats on a cell:
 // Ethernet faces into the platform from the edge it stands on, a Query faces out through its wall, and R turns any other
 // module a quarter turn clockwise.
-import { clockwise, opposite, perimeter, returnTile, tileOwners, wall, type Block, type Direction, type Grid } from '../../game/resources/module-grid';
+import { clockwise, opposite, perimeter, returnTile, routerCells, tileOwners, wall, type Block, type Direction, type Grid } from '../../game/resources/module-grid';
 import type { ModuleType } from '../../game/placeables/catalog';
 import type { ModuleRecord, PlaneRecord } from '../../game/placeables/defs';
-import type { Module, Platform } from '../../game/placeables/entities';
+import { moduleCells, type Module, type Platform } from '../../game/placeables/entities';
 import { connectorType, seatCell } from '../../game/placeables/ports';
 import { moduleProgram } from '../../game/live/floor-board';
 import { edgeSeat } from '../cable/cable';
@@ -22,7 +22,7 @@ export const platformModules: readonly ModuleChoice[] = [
 	{ id: 'query', name: 'Query', description: 'Asks the store its cable reaches: saves a row or fetches one. Goes on the edge.',
 		block: { kind: 'query', source: 'storage', direction: 3 } },
 	{ id: 'belt', name: 'Belt', description: 'Carries a tray one cell on. Press R to turn it.', block: { kind: 'turn', direction: 0 } },
-	{ id: 'filter', name: 'Filter', description: 'Turns matching trays aside and lets the rest go straight on.', block: { kind: 'filter', direction: 0 } },
+	{ id: 'router', name: 'Router', description: 'Sends each tray out of one of its outlets, by its rules or in turn. Drag its far end to give it more outlets. Press R to turn it.', block: { kind: 'router', direction: 0 } },
 	{ id: 'reply', name: 'Reply', description: 'Returns the receipt or copy to the crew.', block: { kind: 'reply', direction: 0 } },
 	{ id: 'remove', name: 'Remove module', description: 'Lifts a module off the platform.', block: null },
 ];
@@ -51,16 +51,35 @@ export function mounting(block: Block): { type: ModuleType; direction: ModuleRec
 	return { type: block.kind, direction: directions[block.direction] };
 }
 
+/** The cells a module laid from `index` stands on: a Router's whole strip, as `moduleProgram` lays it, or its one cell. */
+export function stripOf(grid: Grid, width: number, index: number, block: Block) {
+	return block.kind === 'router' ? routerCells(index, block.direction, Math.max(1, block.length ?? 1), width, grid.length) : [index];
+}
+
+/** `grid` with `block` laid from cell `index`: a Router as one segment on each cell of its strip, the first with its rules. */
+function laid(grid: Grid, index: number, block: Block, strip: readonly number[]) {
+	const trial = grid.slice();
+	if (block.kind !== 'router') trial[index] = block;
+	else strip.forEach((cell, segment) => {
+		const { routes, ...rest } = block;
+		trial[cell] = { ...rest, segment, length: strip.length, ...(!segment && routes ? { routes } : {}) };
+	});
+	return trial;
+}
+
 /**
  * The cells a module would take if fitted on `index`: one for most modules, three for a Query (its own and the two
- * return lifts beside it). `ok` is false when it would not fit there: off the rim, or over another module.
+ * return lifts beside it), a Router's strip. `trial` is the grid with it fitted. `ok` is false when it would not fit
+ * there: off the rim, or over another module.
  */
 export function ghostTiles(grid: Grid, width: number, index: number, block: Block) {
-	const trial = grid.slice();
-	trial[index] = block;
+	const strip = stripOf(grid, width, index, block);
+	const trial = laid(grid, index, block, strip ?? [index]);
+	if (!strip) return { tiles: [index], trial, ok: false };
 	const owners = tileOwners(trial, width);
-	if (owners) return { tiles: owners.flatMap((owner, i) => owner === index ? [i] : []), ok: true };
-	const tiles = [index];
+	const free = strip.every((cell, k) => !k || !grid[cell]);
+	if (owners) return { tiles: owners.flatMap((owner, i) => owner === index || strip.includes(owner) ? [i] : []), trial, ok: free };
+	const tiles = [...strip];
 	if (block.kind === 'query') {
 		const near = clockwise[block.direction];
 		for (const side of [near, opposite[near]]) {
@@ -69,7 +88,7 @@ export function ghostTiles(grid: Grid, width: number, index: number, block: Bloc
 			if (j >= 0 && j < grid.length && beside) tiles.push(j);
 		}
 	}
-	return { tiles, ok: false };
+	return { tiles, trial, ok: false };
 }
 
 /**
@@ -98,7 +117,7 @@ export function portPlan(platform: Platform, incoming: boolean, at: PlaneRecord,
 	}
 	const { col, row } = seatCell(platform, edgeSeat(platform, at));
 	const index = row * cols + col;
-	if (platform.modules.some(m => m.cell.col === col && m.cell.row === row && !m.cell.storey))
+	if (platform.modules.some(m => !m.cell.storey && moduleCells(m).some(c => c.col === col && c.row === row)))
 		return { refused: 'Another module stands on that edge cell.' };
 	const block = seated({ kind: type, direction: 0, ...(incoming ? {} : { source: 'storage' }) }, index, cols, rows, 0);
 	if (!ghostTiles(moduleProgram(platform).grid, cols, index, block).ok)
@@ -115,11 +134,9 @@ export function carried(grid: Grid, width: number, from: number, to: number, qua
 	const block = grid[from];
 	if (!block) return;
 	const rest = grid.slice();
-	rest[from] = null;
+	for (const cell of stripOf(grid, width, from, block) ?? [from]) rest[cell] = null;
 	const size = grid.length, seat = seated(block, to, width, size / width, quarter);
-	const { tiles, ok } = ghostTiles(rest, width, to, seat);
-	const trial = rest.slice();
-	trial[to] = seat;
+	const { tiles, trial, ok } = ghostTiles(rest, width, to, seat);
 	const reason = rest[to] ? 'Another module stands on that cell.'
 		: block.kind === 'ethernet' && !perimeter(to, width, size) ? 'An Ethernet module goes on the edge of the platform.'
 		: block.kind === 'query' && wall(to, width, size) === undefined ? 'A Query goes on the edge, with room for its two return wells beside it.'

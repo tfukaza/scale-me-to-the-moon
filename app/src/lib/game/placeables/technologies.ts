@@ -6,9 +6,8 @@ export const stackArt = ['nodejs', 'redis', 'postgresql', 'nginx', 'kafka', 'cas
 export type StackArt = (typeof stackArt)[number];
 
 const badged = new Map<string, string>(Object.values(buildings).flatMap((b): [string, string][] => (b.badge ? [[b.badge, b.name]] : [])));
-/** Product names by atlas row, read from the placeable catalog. */
-export const stackNames = Object.fromEntries(stackArt.map((art) => {
+/** Product names by atlas row, read from the placeable catalog. A row no catalog building shows has no name. */
+export const stackNames: Partial<Record<StackArt, string>> = Object.fromEntries(stackArt.flatMap((art): [StackArt, string][] => {
 	const name = badged.get(art);
-	if (!name) throw new Error('No catalog building shows ' + art);
-	return [art, name];
-})) as Record<StackArt, string>;
+	return name ? [[art, name]] : [];
+}));

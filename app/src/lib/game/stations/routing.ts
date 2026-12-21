@@ -1,7 +1,7 @@
 import type { InstalledHop } from '../service/connections';
 import { isPooler, readsThrough, type Machine } from '../service/topology';
-import { saving, type Trace } from '../service/workload';
-import { routed } from '../resources/routes';
+import { requestField, saving, type Trace } from '../service/workload';
+import { routed } from '../resources/route-rules';
 import type { Kernel } from '../engine/kernel';
 import type { Message } from '../engine/station';
 
@@ -73,16 +73,15 @@ export function routeStore(k: Kernel, t: Trace, source: Machine, at: number, cac
 	else k.path.hop(t, source, db, at, { via: source.id, cache, aside, reason });
 }
 
-/** The statement verb a data router's rules key a query by: its statement's, or a plain save or read. */
-const verbOf = (t: Trace) => t.statement?.verb ?? (saving(t) ? 'insert' : 'select');
-
 /**
- * Sends a query from `source` through data router `router`, which picks the database by its rules for the query's
- * verb, in turn, and carries the query there. A verb no rule names goes to every database the router reaches in turn.
+ * Sends a query from `source` through data router `router`, which picks the database by its rules (by the statement's
+ * verb or table, say), in turn, and carries the query there. A query no rule holds for goes to every database the
+ * router reaches in turn.
  */
 export function viaRouter(k: Kernel, t: Trace, source: Machine, router: Machine, at: number, cache?: string, aside?: InstalledHop) {
-	const verb = verbOf(t);
-	const db = routed(targets(k, router), router.routes, verb, k.cursor(router.id));
+	const fields = (field: string) => field === 'table' ? t.statement?.table : requestField(t, field);
+	const verb = String(requestField(t, 'verb'));
+	const db = routed(targets(k, router), router.routes, fields, k.cursor(router.id));
 	if (!db) return k.path.reject(t, at, router.label + ' has no database for ' + verb.toUpperCase() + '.');
 	t.shard = db.shard || undefined;
 	k.path.hop(t, source, router, at, { store: db.id, cache, aside, reason: 'Route ' + verb.toUpperCase() + ' to ' + db.label });

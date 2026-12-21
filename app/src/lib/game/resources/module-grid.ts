@@ -3,6 +3,7 @@ import { modules, type ModuleType } from '../placeables/catalog';
 import type { RowBinding } from './row-binding';
 import type { Value } from './rows';
 import type { Statement } from './statement';
+import type { RouteRules } from './route-rules';
 
 /** Clockwise from the right. A call faces forward, with its inlet behind. */
 export type Direction = 0 | 1 | 2 | 3;
@@ -33,11 +34,14 @@ export type Block = {
 	lookup?: RowBinding;
 	/** An author lookup selects followed authors above this audience size. */
 	audienceAbove?: number;
-	/** An unconfigured filter tests presence. An empty string is a value. */
-	match?: string;
-	condition?: 'multiple-rows' | 'headline-requested';
-	/** Old layouts and admitted checkpoints encoded Splitter on a Filter. */
-	split?: true;
+	/**
+	 * A Router is a strip of `length` cells along its direction, one segment to a cell, numbered from the cell a tray
+	 * enters. Each segment turns a tray out of its left side or passes it straight on to the next; the last passes it
+	 * straight out. Its `routes` (on the first segment) choose which of the `length + 1` outlets a request takes.
+	 */
+	segment?: number;
+	length?: number;
+	routes?: RouteRules;
 	found?: Direction;
 	miss?: Direction;
 };
@@ -50,10 +54,11 @@ export function waitingEthernet(grid: Grid, trace: Trace, at: number) {
 		? first.index : undefined;
 }
 
-export type Stop = 'no-input' | 'multiple-inputs' | 'unwired' | 'backwards' | 'no-source' | 'cycle' | 'no-value' | 'already-saved' | 'schema' | 'packet-loss' | 'loose-rows';
+export type Stop = 'no-route' | 'no-input' | 'multiple-inputs' | 'unwired' | 'backwards' | 'no-source' | 'cycle' | 'no-value' | 'already-saved' | 'schema' | 'packet-loss' | 'loose-rows';
 /** Why a request stopped on a platform, for the player. */
 export const stopText: Record<Stop, string> = {
 	'packet-loss': 'The packet was lost on the fiber.',
+	'no-route': 'No rule of the Router sends this request to an outlet with a belt on it.',
 	schema: 'Query received a package of the wrong type.',
 	'no-input': 'Add an Ethernet module to receive requests.',
 	'multiple-inputs': 'Keep just one Ethernet module.',
@@ -158,9 +163,6 @@ export interface Step {
 	packed?: string;
 	pack?: PackVisit;
 	merge?: { readonly received: number; readonly total: number; readonly lane?: 0 | 1 };
-	matched?: boolean;
-	/** The value presented to an exact-match Filter, even when the pallet is diverted. */
-	valueCheck?: { expected: string; received?: string };
 }
 export interface Trace {
 	/** A write enters the host with a value. A pickup carries only its key. */
@@ -212,28 +214,37 @@ export function returnDuration(speed = 1): number {
 	return resumeMs / speed;
 }
 
-function matches(block: Block, stamp: string | undefined, value: string | undefined): boolean {
-	const field = block.source === 'stamp' ? stamp : value;
-	return block.match === undefined ? field !== undefined : field === block.match;
-}
-
 // Resolve the local outlet from this ticket as it arrives. Mid-stroke
 // replay can then follow a turn or diverter before its CPU work ends.
-export function routeStep(step: Step, block: Block, stamp?: string, value?: string, rows?: number,
-	headlineRequested?: boolean) {
+export function routeStep(step: Step, block: Block) {
 	if (block.kind === 'ethernet' || block.kind === 'turn' || block.kind === 'merge') step.out = block.direction;
-	if (block.kind === 'filter' && !isSplitter(block)) {
-		if (block.match !== undefined)
-			step.valueCheck = { expected: block.match, received: block.source === 'stamp' ? stamp : value };
-		if (block.condition === 'multiple-rows') {
-			step.valueCheck = { expected: '2 or more', received: rows === undefined ? undefined : String(rows) };
-			step.matched = rows !== undefined && rows > 1;
-		} else if (block.condition === 'headline-requested') {
-			step.valueCheck = { expected: 'Headline', received: headlineRequested ? 'Headline' : 'Posts only' };
-			step.matched = headlineRequested === true;
-		} else step.matched = matches(block, stamp, value);
-		step.out = exitFor(block, step.matched);
+}
+
+/**
+ * Chooses the outlet of the Router whose first segment is cell `index`, among `attached`: the outlets with a module
+ * to take the tray. `loaded` says whether the tray carries a record. Undefined when its rules allow none of them.
+ */
+export type OutletPick = (index: number, block: Block, attached: readonly number[], loaded: boolean) => number | undefined;
+
+const stride = (direction: Direction, width: number) => direction === 0 ? 1 : direction === 1 ? width : direction === 2 ? -1 : -width;
+/** The cells of a Router of `length` cells whose first segment is `index`, facing `direction`, or undefined when it runs off the deck. */
+export function routerCells(index: number, direction: Direction, length: number, width: number, size: number) {
+	const cells: number[] = [];
+	for (let k = 0, i = index; k < length; k++, i += stride(direction, width)) {
+		if (i < 0 || i >= size || (k && (direction === 0 || direction === 2) && Math.floor(i / width) !== Math.floor(index / width))) return;
+		cells.push(i);
 	}
+	return cells;
+}
+/** The outlets of the Router whose first segment is `index` that lead to a module: outlet k leaves segment k by its left, the last leaves straight on. */
+function attachedOutlets(grid: Grid, width: number, index: number, block: Block) {
+	const length = block.length ?? 1, cells = routerCells(index, block.direction, length, width, grid.length) ?? [index];
+	const attached: number[] = [];
+	for (let k = 0; k <= length; k++) {
+		const cell = cells[Math.min(k, cells.length - 1)], out = k < length ? exitFor(block, true) : block.direction;
+		if (typeof coupling(grid, width, cell, out) === 'number') attached.push(k);
+	}
+	return attached;
 }
 
 export function ethernetIndex(grid: Grid): number | 'multiple-inputs' | 'no-input' {
@@ -246,12 +257,13 @@ export function ethernetIndex(grid: Grid): number | 'multiple-inputs' | 'no-inpu
 	return index === -1 ? 'no-input' : index;
 }
 
-export function isRouter(block: Block | null | undefined): block is Block & { kind: 'query' | 'filter' | 'splitter' } {
-	return block?.kind === 'query' || block?.kind === 'filter' || block?.kind === 'splitter';
+/** A module a tray enters only from behind, because it may send the tray out of a side: a Query, a Router segment or a Splitter. */
+export function isFork(block: Block | null | undefined): block is Block & { kind: 'query' | 'router' | 'splitter' } {
+	return block?.kind === 'query' || block?.kind === 'router' || block?.kind === 'splitter';
 }
 
 export function isSplitter(block: Block | null | undefined) {
-	return block?.kind === 'splitter' || (block?.kind === 'filter' && block.split === true);
+	return block?.kind === 'splitter';
 }
 
 /** By default, send a match left and a miss straight ahead. */
@@ -323,7 +335,7 @@ export function tileOwners(grid: Grid, width: number) {
  * outputs cannot exchange a pallet, even when both sockets are occupied. */
 export function coupling(grid: Grid, width: number, index: number, out: Direction) {
 	const from = grid[index];
-	if (isRouter(from) && out === opposite[from.direction]) return 'backwards';
+	if (isFork(from) && out === opposite[from.direction]) return 'backwards';
 	if (from?.kind === 'query') {
 		index = returnTile(index, from.direction, out, width);
 		out = opposite[from.direction];
@@ -332,7 +344,7 @@ export function coupling(grid: Grid, width: number, index: number, out: Directio
 	const block = grid[next];
 	if (!block) return 'unwired';
 	if (block.kind === 'ethernet' || ((block.kind === 'turn' || block.kind === 'pack' || block.kind === 'merge') && opposite[out] === block.direction)
-		|| (isRouter(block) && out !== block.direction)) return 'backwards';
+		|| (isFork(block) && out !== block.direction)) return 'backwards';
 	return next;
 }
 
@@ -373,18 +385,20 @@ export type WalkStart = { readonly call: number; readonly found: boolean } | { r
 
 /**
  * The modules a tray crosses on a platform, from the Ethernet module (`from` unset) or from where the last stretch ended, until
- * it reaches the next Query, Splitter or Merge, the Reply or a stop. `value` is what
- * the tray carries, which a Filter tests, and `stamp` the endpoint the request names, which a Filter set to one tests instead. `visited` is the tray's path so far, plain data so a saved run can resume
+ * it reaches the next Query, Splitter or Merge, the Reply or a stop. `value` is what the tray carries, and `pick`
+ * chooses each Router's outlet (unset, the first outlet with a belt on it). `visited` is the tray's path so far, plain data so a saved run can resume
  * it. `pack` counts the cells up to and through the first Pack on the way: several rows of one answer each cross
  * those, and leave the Pack as one page. This is the one routing rule for every service that runs a platform's modules.
  */
 export function walkModules(grid: Grid, width: number, visited: readonly number[], value: string | undefined,
-	from?: WalkStart, stamp?: string):
+	from?: WalkStart, pick?: OutletPick):
 	{ cells: number[]; outs: (Direction | undefined)[]; side?: Direction; pack?: number; end: WalkEnd } {
 	const cells: number[] = [], outs: (Direction | undefined)[] = [];
 	if (!tileOwners(grid, width)) return { cells, outs, end: { stop: 'unwired' } };
 	const path = [...visited];
 	let index: number, out: Direction | undefined, pack: number | undefined;
+	/** The outlet the Router the tray is crossing chose for it. */
+	let outlet = 0;
 	const side = !from ? undefined : 'call' in from ? exitFor(grid[from.call]!, from.found)
 		: 'split' in from ? exitFor(grid[from.split]!, from.way === 0) : grid[from.merge]!.direction;
 	const done = (end: WalkEnd) => ({ cells, outs, side, pack, end });
@@ -409,10 +423,21 @@ export function walkModules(grid: Grid, width: number, visited: readonly number[
 			if (isSplitter(block)) return done({ split: index });
 			if (block.kind === 'merge') return done({ merge: index });
 			if (packs) pack ??= cells.length;
-			else if (block.kind !== 'ethernet' && block.kind !== 'turn' && block.kind !== 'filter') return done({ stop: 'unsupported' });
-			const step = { index, arrive: 0, start: 0, end: 0 } as Step;
-			routeStep(step, block, stamp, value);
-			out = step.out ?? (packs ? block.direction : undefined);
+			else if (block.kind !== 'ethernet' && block.kind !== 'turn' && block.kind !== 'router') return done({ stop: 'unsupported' });
+			if (block.kind === 'router') {
+				// The first segment chooses the outlet; each segment then turns the tray out at it or passes it on.
+				if (!block.segment) {
+					const attached = attachedOutlets(grid, width, index, block);
+					const chosen = pick ? pick(index, block, attached, value !== undefined) : attached[0];
+					if (chosen === undefined) return done({ stop: 'no-route' });
+					outlet = chosen;
+				}
+				out = exitFor(block, outlet === (block.segment ?? 0));
+			} else {
+				const step = { index, arrive: 0, start: 0, end: 0 } as Step;
+				routeStep(step, block);
+				out = step.out ?? (packs ? block.direction : undefined);
+			}
 			if (out === undefined) return done({ stop: 'unwired' });
 			// The tray leaves this way, whether or not anything takes it on the other side.
 			outs[outs.length - 1] = out;

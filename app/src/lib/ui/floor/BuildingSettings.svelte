@@ -3,12 +3,14 @@
 	import type { Building } from '$lib/game/placeables/entities';
 	import type { TableDef } from '$lib/game/resources/statement';
 	import type { EventName } from '$lib/game/service/request-path';
+	import { requestFieldNames } from '$lib/game/service/workload';
 	import ModuleSettings from './ModuleSettings.svelte';
+	import RouteRulesEditor from './RouteRulesEditor.svelte';
 
 	/**
 	 * The controls of a building that has any beyond its tier: whether a PostgreSQL takes saves, what a Trigger reacts
-	 * to and sends, how often a Cron runs and what it sends, and where a load balancer or data router sends each
-	 * endpoint or statement.
+	 * to and sends, how often a Cron runs and what it sends, and where a Router building or a data router sends each
+	 * request or query.
 	 * It reports each change; the floor applies it.
 	 */
 	let { kind, building, tables, endpoints, targets, onset, onconfigure }: {
@@ -36,17 +38,10 @@
 		{ on: 'expired', label: 'Key expired', help: 'A cache it listens to discarded a stale copy.' },
 		{ on: 'evicted', label: 'Key evicted', help: 'A cache it listens to dropped a copy to make room.' },
 	];
-	const verbs = [{ key: 'select', label: 'SELECT' }, { key: 'insert', label: 'INSERT' }, { key: 'apply', label: 'UPSERT' }];
-	const routeKeys = $derived(kind === 'datarouter' ? verbs : endpoints.map(e => ({ key: e, label: e })));
-	const routes = $derived(config?.routes ?? {});
-
-	/** Adds or removes `target` from the rule for `key`; an empty rule is no rule. */
-	function toggle(key: string, target: string) {
-		const rule = routes[key] ?? [];
-		const next = rule.includes(target) ? rule.filter(id => id !== target) : [...rule, target];
-		const { [key]: _, ...rest } = routes;
-		onconfigure({ ...config, routes: next.length ? { ...rest, [key]: next } : rest });
-	}
+	/** What a rule can test: the request's fields, the table a query names, and the columns of the rows it carries. */
+	const routeFields = $derived([...requestFieldNames, ...(kind === 'datarouter' ? ['table'] : []),
+		...tables.flatMap(t => t.columns.map(c => c.name)).filter(c => !requestFieldNames.includes(c))]);
+	const outlets = $derived(targets.map(t => ({ id: t.id, label: t.name })));
 	function react(on: 'change' | EventName | undefined) {
 		const { on: _, ...rest } = config ?? {};
 		onconfigure(on ? { ...rest, on } : on === undefined ? { ...rest, statement: undefined, endpoint: undefined } : rest);
@@ -96,18 +91,11 @@
 	{#if config?.on !== undefined}
 		<ModuleSettings type="query" {config} {tables} {endpoints} legend="Or asks a database" {onconfigure} />
 	{/if}
-{:else if (kind === 'balance' || kind === 'router' || kind === 'datarouter') && routeKeys.length && targets.length}
+{:else if (kind === 'router' || kind === 'datarouter') && targets.length}
 	<fieldset class="settings" data-ui="building.routes">
-		<legend>Routes</legend>
-		{#each routeKeys as route (route.key)}
-			<p class="key">{route.label} →</p>
-			<div class="row" role="group" aria-label={route.label}>
-				{#each targets as target (target.id)}
-					<button type="button" aria-pressed={!!routes[route.key]?.includes(target.id)} onclick={() => toggle(route.key, target.id)}>{target.name}</button>
-				{/each}
-			</div>
-		{/each}
-		<p>Without a rule, {kind === 'datarouter' ? 'a statement goes to every database' : 'a request goes to every machine'} in turn.</p>
+		<legend>{kind === 'datarouter' ? 'Sends each query to' : 'Sends each request to'}</legend>
+		<RouteRulesEditor routes={config?.routes} {outlets} fields={routeFields} sources={requestFieldNames}
+			onchange={routes => onconfigure({ ...config, routes })} />
 	</fieldset>
 {:else if kind === 'cron'}
 	<fieldset class="settings" data-ui="building.cron">
@@ -137,5 +125,4 @@
 	button { min-width: 0; padding: 2px 4px; font: 11px 'Space Mono', monospace; }
 	button[aria-pressed='true'] { background: var(--desktop-title); color: white; }
 	p { margin: 6px 0 0; font-size: 11px; line-height: 1.35; }
-	.key { font-weight: bold; }
 </style>

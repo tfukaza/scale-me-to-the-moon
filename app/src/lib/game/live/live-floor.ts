@@ -30,8 +30,8 @@ export type FloorCommand =
 	| { readonly kind: 'mount'; readonly id: string; readonly host: string; readonly type: ModuleType;
 		readonly cell: ModuleRecord['cell']; readonly direction: ModuleRecord['direction']; readonly config?: PartConfig }
 	/**
-	 * Sets a fitted module of platform `host` (the endpoint a Filter matches, the statement a Call asks), or with no
-	 * `host` the building `id` (what a Cron sends). An empty `config` clears it.
+	 * Sets a fitted module of platform `host` (the statement a Query asks, a Router's rules and length), or with no
+	 * `host` the building `id` (what a Cron sends, a Router building's rules). An empty `config` clears it.
 	 */
 	| { readonly kind: 'configure'; readonly id: string; readonly host?: string; readonly config: PartConfig }
 	/** Lifts module `id` off platform `host`, unplugging the cables plugged into it. */
@@ -143,7 +143,10 @@ export class LiveFloor {
 				const host = c.host === undefined ? undefined : floor.get(c.host);
 				const part = c.host === undefined ? floor.get(c.id) : host instanceof Platform ? host.modules.find(m => m.id === c.id) : undefined;
 				if (!part) return c.host === undefined ? 'No such building' : 'No such module';
-				part.config = configured(c.config) ? c.config : undefined;
+				const config = configured(c.config) ? c.config : undefined;
+				if (host instanceof Platform) {
+					if (!host.reconfigure(c.id, config)) return 'The Router has no free cells to grow into there';
+				} else part.config = config;
 				return this.sync(c.host ?? c.id);
 			}
 			case 'set': {

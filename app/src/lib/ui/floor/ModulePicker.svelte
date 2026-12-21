@@ -38,7 +38,7 @@
 	{/each}
 </div>
 <p class="hint" role="status">
-	{armed ? 'Click cells on the platform to fit it. R turns it. Esc puts it back.' : 'Pick a module, then click a cell on the platform. Click a fitted Query or Filter to set it.'}
+	{armed ? 'Click cells on the platform to fit it. R turns it. Esc puts it back.' : 'Pick a module, then click a cell on the platform. Click a fitted Query or Router to set it. Drag the far end of a Router to resize it.'}
 	<span class="count">{fitted} of {cells} cells fitted</span>
 </p>
 

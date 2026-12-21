@@ -23,7 +23,7 @@ export type Condition =
 	| { fittedCount: readonly [type: string, count: number] }
 	/** A Call is set to a statement with this verb (`select`, `insert`, `apply`). */
 	| { asks: string }
-	/** A Filter is set to turn this endpoint aside. */
+	/** A Router's rules send this endpoint somewhere of its own. */
 	| { matches: string };
 
 export interface CoachStep {
@@ -47,7 +47,7 @@ export interface CoachFacts {
 	readonly fitted: ReadonlySet<string>;
 	/** How many modules of each type are fitted. */
 	readonly fittedCount: ReadonlyMap<string, number>;
-	/** The verbs of the statements Calls are set to, and the endpoints Filters are set to. */
+	/** The verbs of the statements Queries are set to, and the endpoints Routers' rules send. */
 	readonly asks: ReadonlySet<string>;
 	readonly matches: ReadonlySet<string>;
 }

@@ -24,6 +24,7 @@ export type Protocol = 'http' | 'query' | 'job' | 'event' | 'record' | 'result';
 /** The engine kind a building runs as in the installation builder. */
 export type { EngineKind } from './engine-kinds';
 import type { EngineKind } from './engine-kinds';
+import { ruled } from '../resources/route-rules';
 
 export type Tier = 'New Grad' | 'Junior' | 'Senior' | 'Staff';
 
@@ -88,23 +89,25 @@ export interface PlaneRecord {
 	readonly v: number;
 }
 /**
- * How one module or building is set, where its type leaves a choice: the endpoint a Filter matches, the statement a
- * Query or a Cron sends, the endpoint a Cron's requests name. Unset, a Filter splits loaded trays from empty ones and
- * a Query asks nothing.
+ * How one module or building is set, where its type leaves a choice: the statement a Query or a Cron sends, the
+ * endpoint a Cron's requests name, the rules and length of a Router. Unset, a Query asks nothing and a Router sends
+ * requests to its outlets in turn.
  */
 export interface PartConfig {
-	readonly match?: string;
 	/** For a Query, fetch the whole page the request asks for, one row to a tray. */
 	readonly page?: true;
 	readonly statement?: import('../resources/statement').Statement;
 	readonly endpoint?: string;
 	/** For a trigger, the event it reacts to; a row change when unset. */
 	readonly on?: 'change' | import('../service/request-path').EventName;
-	/** For a load balancer or a data router, the buildings each endpoint or statement verb goes to. */
-	readonly routes?: import('../resources/routes').Routes;
+	/** For a Router (module or building) or a data router, where each request goes. */
+	readonly routes?: import('../resources/route-rules').RouteRules;
+	/** For a Router module, how many cells long it is: one outlet on the left of each, and one straight on. */
+	readonly length?: number;
 }
 /** Whether a config sets anything. */
-export const configured = (c: PartConfig) => c.match !== undefined || !!c.page || !!c.statement || c.endpoint !== undefined || c.on !== undefined || (!!c.routes && Object.keys(c.routes).length > 0);
+export const configured = (c: PartConfig) => !!c.page || !!c.statement || c.endpoint !== undefined || c.on !== undefined
+	|| ruled(c.routes) || (c.length ?? 1) > 1;
 export interface ModuleRecord {
 	readonly id: string;
 	readonly type: string;
