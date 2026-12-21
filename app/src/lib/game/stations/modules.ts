@@ -31,13 +31,23 @@ export interface ModuleWalk {
 	stamp?: string;
 	/** Set on both trays once a Splitter has made two of the request: a Merge seats them side by side. */
 	forked?: true;
+	/** The revision of the platform's layout the walk started on (`Machine.program.revision`). */
+	revision?: number;
 	/** The tray in the module grid's trace shape, the same record the deck painter animates. After a Pack it is the page's tray. */
 	view: GridTrace;
 }
 
 /** A standard serving layout (Ethernet, three belts, Query, Reply) costs one request's work on the machine. */
 const standardMs = moduleDuration('ethernet') + 3 * moduleDuration('turn') + moduleDuration('query') + moduleDuration('reply');
-const programOf = (node: Machine) => node.program as { readonly grid: Grid; readonly width: number };
+const programOf = (node: Machine) => node.program as { readonly grid: Grid; readonly width: number; readonly revision?: number };
+
+/** True when the walk is on this platform but its modules have been fitted, lifted, moved or turned since it started:
+ * its cell numbers no longer name the modules it was crossing. */
+export function staleWalk(walk: ModuleWalk, node: Machine) {
+	return walk.node === node.id && (walk.revision ?? 0) !== (programOf(node).revision ?? 0);
+}
+/** Why a tray stopped on a platform whose layout changed under it. */
+export const movedUnderTray = 'The modules under this tray were changed while it crossed the platform.';
 
 /** Why a walk stopped, for the request's failure. */
 export function walkFailure(end: WalkEnd) {
@@ -57,12 +67,12 @@ export function walkWork(node: Machine, walk: ModuleWalk) {
 /** Starts a request's walk at the platform's Ethernet, or returns the walk it is already on at this platform. */
 export function walkAt(trace: Trace, node: Machine, at: number): ModuleWalk {
 	if (trace.walk?.node === node.id) return trace.walk;
-	const { grid, width } = programOf(node);
+	const { grid, width, revision } = programOf(node);
 	const loaded = trace.kind === 'edit';
 	const stamp = trace.endpoint;
 	const { cells, outs, end } = walkModules(grid, width, [], loaded ? 'loaded' : undefined, undefined, stamp);
 	const walk: ModuleWalk = { node: node.id, visited: [...cells], cells, outs, end: sendable(end, loaded, false), loaded, answered: false,
-		...(stamp === undefined ? {} : { stamp }),
+		...(stamp === undefined ? {} : { stamp }), ...(revision ? { revision } : {}),
 		view: { id: trace.id, key: String(trace.key), at, steps: [], end: Infinity } };
 	trace.walk = walk;
 	return walk;

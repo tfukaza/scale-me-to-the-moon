@@ -7,7 +7,7 @@ import type { Capacity, Kernel } from '../engine/kernel';
 import type { ReplyContext, Station } from '../engine/station';
 
 import { serveInTurn } from './processor';
-import { abandonWalk, afterCall, callReach, callStatement, mergeWalk, paceWalk, parkAtMerge, splitWalk, walkAt, walkFailure, walkWork, type ModuleWalk } from './modules';
+import { abandonWalk, afterCall, callReach, callStatement, mergeWalk, movedUnderTray, paceWalk, parkAtMerge, splitWalk, staleWalk, walkAt, walkFailure, walkWork, type ModuleWalk } from './modules';
 import { routeStore, selfFetching, send, stores, targets } from './routing';
 
 /**
@@ -29,6 +29,10 @@ export class AppStation implements Station {
 	admit(trace: Trace, node: Machine, at: number, _hop: Hop, k: Kernel, capacity: Capacity) {
 		const operation = this.operations[trace.op ?? 'page']?.work(trace, node, k) ?? 1;
 		if (!node.program) return serveInTurn(trace, node, at, capacity, operation);
+		if (trace.walk && staleWalk(trace.walk, node)) {
+			abandonWalk(trace.walk, at);
+			return { failure: movedUnderTray, wait: 0 };
+		}
 		const fresh = trace.walk?.node !== node.id;
 		const walk = walkAt(trace, node, at);
 		if (fresh) k.traffic?.walk(node.id, walk.view);
@@ -45,6 +49,10 @@ export class AppStation implements Station {
 
 	serve(t: Trace, app: Machine, at: number, hop: Hop, k: Kernel) {
 		const walk = app.program ? t.walk : undefined;
+		if (walk && staleWalk(walk, app)) {
+			abandonWalk(walk, at);
+			return k.path.fail(t, at, movedUnderTray);
+		}
 		if (walk && walk.node === app.id && 'reply' in walk.end) {
 			walk.view.end = at;
 			// An Empty reply answers without the record the customer asked for. One tray of a split request just ends there.
@@ -188,6 +196,11 @@ export class AppStation implements Station {
 			walk.view.stop = 'no-value';
 			walk.view.end = at;
 			return false;
+		}
+		if (staleWalk(walk, app)) {
+			abandonWalk(walk, at);
+			k.path.fail(t, at, movedUnderTray);
+			return true;
 		}
 		afterCall(walk, app, found, at, rows);
 		// The Query's cable is behind the request now; it re-enters the platform over the cable it came in on.

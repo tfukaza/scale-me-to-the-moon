@@ -23,7 +23,7 @@ const moduleAt = (host: string) => (type: string, col: number, row: number, dire
 export const savePort = (id: string) => id + '/1,0', loadPort = (id: string) => id + '/5,1';
 
 /**
- * A 6 × 4 platform that serves two endpoints of one table. The In on the near corner feeds a Filter set to `save`: those
+ * A 6 × 4 platform that serves two endpoints of one table. The Ethernet module on the near corner feeds a Filter set to `save`: those
  * trays turn up to a Query that inserts the row they carry, and everything else goes on to a Query that selects it.
  * Each Query's answer goes down a belt to a Reply of its own.
  */

@@ -251,6 +251,7 @@ const loops: Record<ColorGlyph, readonly Face[]> = {
 	Blocked: hold([art.Blocked, recolor(art.Blocked, { w: 'y', R: 'r', r: 'y' })], 3),
 	Pin: hold([art.Pin, shift(art.Pin, 0, 1)], 2),
 	FileText: hold([art.FileText, typed(0), typed(1), typed(2), typed(3)], 2),
+	Move: [art.Move, recolor(art.Move, { y: 'w', a: 'y', o: 'a' })],
 	Cable: [art.Cable, pulse(1), pulse(2), pulse(3), pulse(4), recolor(art.Cable, { a: 'w', y: 'w' })],
 	Wallet: glint(art.Wallet, ['y', 'a', 'o']),
 	ShieldCheck: hold([art.ShieldCheck, checked(0), checked(5), checked(8)], 2),

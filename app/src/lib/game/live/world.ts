@@ -318,6 +318,12 @@ export class LiveWorld {
 			// A scaled machine keeps the tier the scaler gave it, within its new bounds.
 			if (old.autoscale && next.autoscale) next.level = Math.min(next.autoscale.max, Math.max(next.autoscale.min, old.level));
 			if (old.writerId !== undefined && next.writerId === undefined) next.writerId = old.writerId;
+			// Fitting, lifting, moving or turning a module makes a new layout; settings alone keep it.
+			if (old.program && next.program) {
+				const layout = (p: NonNullable<Machine['program']>) => p.grid.map(b => b ? b.kind + b.direction : '').join();
+				const revision = (old.program.revision ?? 0) + (layout(old.program) === layout(next.program) ? 0 : 1);
+				next.program = { ...next.program, ...(revision ? { revision } : {}) };
+			}
 			b.nodes[i] = next;
 			return;
 		}

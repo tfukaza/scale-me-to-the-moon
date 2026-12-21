@@ -62,25 +62,51 @@ export function cableSeats(cable: Pick<Cable, 'from' | 'to' | 'ports'>): CableSe
 	return { from: from && moduleSeat(from), to: to && moduleSeat(to) };
 }
 
+type Deck = { u: number; v: number };
+/** True when the straight run from `a` to `b` (along one tile axis) passes over the inside of box `x`. */
+function crosses(a: Deck, b: Deck, x: Box) {
+	const inset = 0.01;
+	const lo = (p: number, q: number) => Math.min(p, q), hi = (p: number, q: number) => Math.max(p, q);
+	return hi(a.u, b.u) > x.u - x.hu + inset && lo(a.u, b.u) < x.u + x.hu - inset
+		&& hi(a.v, b.v) > x.v - x.hv + inset && lo(a.v, b.v) < x.v + x.hv - inset;
+}
+const clear = (run: readonly Deck[], boxes: readonly Box[]) => run.every((p, i) => !i || boxes.every(x => !crosses(run[i - 1], p, x)));
+const length = (run: readonly Deck[]) => run.reduce((sum, p, i) => sum + (i ? Math.abs(p.u - run[i - 1].u) + Math.abs(p.v - run[i - 1].v) : 0), 0);
+
+/**
+ * The run between two stubs `p` and `q`: the plain bend (one corner, or two when the walls are parallel) when it
+ * keeps off both buildings, or else the shortest run with two corners that goes around them, along a lane a stub
+ * out from a building's wall. A cable plugged into the far wall of a building goes around it, never under it.
+ */
+function between(p: Deck, q: Deck, pAlongU: boolean, qAlongU: boolean, boxes: readonly Box[]): Deck[] {
+	let plain: Deck[];
+	if (pAlongU === qAlongU) {
+		const mid = pAlongU ? snap((p.u + q.u) / 2) : snap((p.v + q.v) / 2);
+		plain = [p, pAlongU ? { u: mid, v: p.v } : { u: p.u, v: mid }, pAlongU ? { u: mid, v: q.v } : { u: q.u, v: mid }, q];
+	} else plain = [p, pAlongU ? { u: q.u, v: p.v } : { u: p.u, v: q.v }, q];
+	if (clear(plain, boxes)) return plain;
+	const us = [p.u, q.u], vs = [p.v, q.v];
+	for (const x of boxes) us.push(x.u - x.hu - stub, x.u + x.hu + stub), vs.push(x.v - x.hv - stub, x.v + x.hv + stub);
+	let best: Deck[] | undefined;
+	const consider = (run: Deck[]) => { if (clear(run, boxes) && (!best || length(run) < length(best))) best = run; };
+	for (const u of us) consider([p, { u, v: p.v }, { u, v: q.v }, q]);
+	for (const v of vs) consider([p, { u: p.u, v }, { u: q.u, v }, q]);
+	return best ?? plain;
+}
+
 /** Deck points from one building to another building or to a free deck point. An end without a seat of its own
  * takes the seat facing the other end (that end's seat when it has one). */
 function route(from: Building, to: Building | PlaneRecord, seats: CableSeats = {}) {
 	const end = 'footprint' in to ? box(to) : point(to);
 	const far = 'footprint' in to && seats.to ? seatJack(to, seats.to) : undefined;
 	const out = seatJack(from, seats.from ?? edgeSeat(from, far ? far.lead : end));
-	const pts = [out.wall, out.lead];
+	const pts: Deck[] = [out.wall];
 	if ('footprint' in to) {
 		const back = far ?? seatJack(to, edgeSeat(to, out.lead));
-		const p = out.lead, q = back.lead;
-		if (out.alongU === back.alongU) {
-			// Parallel walls: cross over halfway.
-			const mid = out.alongU ? snap((p.u + q.u) / 2) : snap((p.v + q.v) / 2);
-			pts.push(out.alongU ? { u: mid, v: p.v } : { u: p.u, v: mid }, out.alongU ? { u: mid, v: q.v } : { u: q.u, v: mid });
-		} else pts.push(out.alongU ? { u: q.u, v: p.v } : { u: p.u, v: q.v });
-		pts.push(q, back.wall);
+		pts.push(...between(out.lead, back.lead, out.alongU, back.alongU, [box(from), end]), back.wall);
 	} else {
 		const p = out.lead;
-		pts.push(out.alongU ? { u: end.u, v: p.v } : { u: p.u, v: end.v }, { u: end.u, v: end.v });
+		pts.push(p, out.alongU ? { u: end.u, v: p.v } : { u: p.u, v: end.v }, { u: end.u, v: end.v });
 	}
 	return pts;
 }

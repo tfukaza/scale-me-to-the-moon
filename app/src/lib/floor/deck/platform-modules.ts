@@ -1,7 +1,7 @@
 // The modules a player fits on a server platform from its window, and how a module turns and seats on a cell:
 // Ethernet faces into the platform from the edge it stands on, a Query faces out through its wall, and R turns any other
 // module a quarter turn clockwise.
-import { clockwise, opposite, returnTile, tileOwners, wall, type Block, type Direction, type Grid } from '../../game/resources/module-grid';
+import { clockwise, opposite, perimeter, returnTile, tileOwners, wall, type Block, type Direction, type Grid } from '../../game/resources/module-grid';
 import type { ModuleType } from '../../game/placeables/catalog';
 import type { ModuleRecord, PlaneRecord } from '../../game/placeables/defs';
 import type { Module, Platform } from '../../game/placeables/entities';
@@ -104,4 +104,25 @@ export function portPlan(platform: Platform, incoming: boolean, at: PlaneRecord,
 	if (!ghostTiles(moduleProgram(platform).grid, cols, index, block).ok)
 		return { refused: 'A Query does not fit on that edge cell: its two return wells need the cells beside it, along the edge.' };
 	return { fit: { type, cell: { col, row }, direction: mounting(block).direction, block, index } };
+}
+
+/**
+ * The module on cell `from` of a platform's grid, carried to cell `to` and turned `quarter` times by R: how it would
+ * sit, the cells it would take, and why it cannot go there, if it cannot. An Ethernet module or a Query goes on the
+ * edge and faces from it; the module's own cell counts as free while it is carried.
+ */
+export function carried(grid: Grid, width: number, from: number, to: number, quarter: number) {
+	const block = grid[from];
+	if (!block) return;
+	const rest = grid.slice();
+	rest[from] = null;
+	const size = grid.length, seat = seated(block, to, width, size / width, quarter);
+	const { tiles, ok } = ghostTiles(rest, width, to, seat);
+	const trial = rest.slice();
+	trial[to] = seat;
+	const reason = rest[to] ? 'Another module stands on that cell.'
+		: block.kind === 'ethernet' && !perimeter(to, width, size) ? 'An Ethernet module goes on the edge of the platform.'
+		: block.kind === 'query' && wall(to, width, size) === undefined ? 'A Query goes on the edge, with room for its two return wells beside it.'
+		: !ok ? 'It does not fit there.' : undefined;
+	return { seat, tiles, trial, reason };
 }

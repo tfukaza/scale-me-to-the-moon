@@ -17,11 +17,11 @@
 	import type { LiveSnapshot } from '$lib/game/live/world';
 	import { engineKindOf, moduleProgram } from '$lib/game/live/floor-board';
 	import type { Block } from '$lib/game/resources/module-grid';
-	import { eventCable, moduleSeat, pluggedInto, seatCell } from '$lib/game/placeables/ports';
+	import { eventCable, moduleSeat, pluggedInto } from '$lib/game/placeables/ports';
 	import { buildingDef, platformDeck, portsMatch, type BuildingType } from '$lib/game/placeables/catalog';
 	import { playCue, playPull } from '$lib/audio/cues';
 	import type { PartConfig, PlaneRecord } from '$lib/game/placeables/defs';
-	import { edgeSeat, type CableSeats } from '../../floor/cable/cable';
+	import type { CableSeats } from '../../floor/cable/cable';
 	import type { ModuleType } from '$lib/game/placeables/catalog';
 	import { machines } from '$lib/game/service/topology';
 	import { liveCourse } from '$lib/campaign/course';
@@ -31,11 +31,11 @@
 	import ModulePicker from './ModulePicker.svelte';
 	import ModuleSettings from './ModuleSettings.svelte';
 	import BuildingSettings from './BuildingSettings.svelte';
-	import { ghostTiles, mounting, portPlan, seated, type ModuleChoice, type PortPlan } from '../../floor/deck/platform-modules';
+	import { carried, ghostTiles, mounting, portPlan, seated, type ModuleChoice, type PortPlan } from '../../floor/deck/platform-modules';
 	import { Platform, type Building, type Cable } from '$lib/game/placeables/entities';
 	import { loadCampaign, storeCampaign, type CampaignSave } from './save';
 
-	type Tool = { kind: 'select' } | { kind: 'build'; type: BuildingType } | { kind: 'cable' } | { kind: 'remove' };
+	type Tool = { kind: 'select' } | { kind: 'build'; type: BuildingType } | { kind: 'cable' } | { kind: 'remove' } | { kind: 'move' };
 
 	const fromUrl = liveCourse.find(entry => entry.key === page.url.searchParams.get('level'));
 	let save: CampaignSave = loadCampaign();
@@ -55,11 +55,13 @@
 	let version = $state(0);
 	let pickerOpen = $state(false), levelsOpen = $state(false), logOpen = $state(false), objectivesOpen = $state(false);
 	let wonOpen = $state(false);
-	let lead = $state<{ from: string; at: { x: number; y: number }; to?: string; seats?: CableSeats; plan?: CablePlan; refused?: string }>();
+	let lead = $state.raw<{ from: string; at: { x: number; y: number }; to?: string; seats?: CableSeats; plan?: CablePlan; refused?: string }>();
 	let undo: FloorCommand[][] = [];
 	/** The module picked in a platform's window, and how many times R has turned it. */
 	let armed = $state<{ choice: ModuleChoice; quarter: number }>();
 	let cellHover = $state.raw<LiveView['cell']>();
+	/** The module the Move tool has picked up: its platform, its id, and how many times R has turned it. */
+	let carry = $state.raw<{ platform: Platform; id: string; quarter: number }>();
 	/** The fitted module whose settings the platform's window shows. */
 	let moduleSelected = $state<string>();
 	/** Where the coach's target is on screen, refreshed each frame because the floor pans and zooms. */
@@ -479,22 +481,48 @@
 		playCue('snap');
 	}
 
-	/** Moves a platform's Ethernet module to another edge cell. The cable plugged into it moves with it. */
-	function moveIntake(platform: Platform, to?: { col: number; row: number; inward: 'right' | 'down' | 'left' | 'up' }) {
-		const intake = platform.modules.find(m => m.type === 'ethernet' && !m.cell.storey);
-		if (!intake || !to || (intake.cell.col === to.col && intake.cell.row === to.row)) return;
-		if (moduleAt(platform, to.col, to.row)) return say('Another module stands on that cell');
-		const host = platform.id;
-		act([{ kind: 'move', id: intake.id, host, cell: { col: to.col, row: to.row }, direction: to.inward }],
-			[{ kind: 'move', id: intake.id, host, cell: intake.cell, direction: intake.direction }]);
-		playCue('connect');
+	/** Where the carried module would land on the cell of its platform under `at`, or undefined off the platform. */
+	function carriedTo(at: PlaneRecord) {
+		if (!carry) return;
+		const { platform, id, quarter } = carry;
+		const module = platform.modules.find(m => m.id === id), cell = moduleCell(platform, at);
+		if (!module || !cell) return;
+		const { grid, width } = moduleProgram(platform);
+		const fit = carried(grid, width, module.cell.row * width + module.cell.col, cell.index, quarter);
+		return fit && { ...fit, module, cell };
+	}
+	/** Shows the carried module where it would land. */
+	function carryGhost(at: PlaneRecord) {
+		const fit = carriedTo(at);
+		if (!carry || !fit) return (cellHover = undefined);
+		const { cols, rows } = carry.platform.grid;
+		cellHover = { at: carry.platform.at, cols, rows, ok: !fit.reason, tiles: fit.tiles, ghost: { grid: fit.trial, index: fit.cell.index } };
+	}
+	/** With the Move tool, a click picks up the module under it, and the next click puts it down where its ghost shows. The cables plugged into it follow. */
+	function moveClick(hit: Building | undefined, at: PlaneRecord) {
+		if (!carry) {
+			const cell = hit instanceof Platform ? moduleCell(hit, at) : undefined;
+			const module = cell && hit instanceof Platform ? moduleAt(hit, cell.col, cell.row) : undefined;
+			if (!module || !(hit instanceof Platform)) return;
+			carry = { platform: hit, id: module.id, quarter: 0 };
+			playCue('grab');
+			return carryGhost(at);
+		}
+		const fit = carriedTo(at);
+		if (!fit) return;
+		if (fit.reason) return say(fit.reason);
+		const { module, cell, seat } = fit, host = carry.platform.id;
+		carry = cellHover = undefined;
+		const direction = mounting(seat).direction;
+		if (module.cell.col === cell.col && module.cell.row === cell.row && module.direction === direction) return;
+		act([{ kind: 'move', id: module.id, host, cell: { col: cell.col, row: cell.row }, direction }],
+			[{ kind: 'move', id: module.id, host, cell: module.cell, direction: module.direction }]);
+		playCue('snap');
 	}
 
 	/** A press either pans the floor (on empty deck), pulls a cable out of the building under it, or, with a server
 	 * platform armed, drags out the platform's rectangle from the cell it started on. */
-	let drag: { x: number; y: number; pan: { x: number; y: number }; moved: boolean; from?: string; corner?: PlaneRecord; at?: PlaneRecord; top?: PlaneRecord;
-		/** A press on a platform's Ethernet module slides the Ethernet module (and the cable plugged into it) along the platform's edge. */
-		intake?: { platform: Platform; to?: { col: number; row: number; inward: 'right' | 'down' | 'left' | 'up' } } } | undefined;
+	let drag: { x: number; y: number; pan: { x: number; y: number }; moved: boolean; from?: string; corner?: PlaneRecord; at?: PlaneRecord; top?: PlaneRecord } | undefined;
 	/** Server platforms are dragged out between 3 and 8 cells a side; both end cells count. */
 	const platformSide = { min: 3, max: 8 };
 	const cellOf = (at: PlaneRecord) => ({ u: Math.floor(at.u), v: Math.floor(at.v) });
@@ -517,10 +545,7 @@
 		const under = pulls ? buildingAt(live.floor, view)?.id : undefined;
 		const from = armed && under === selected ? undefined : under;
 		const corner = tool.kind === 'build' && sized(tool.type) ? cellOf(deck) : undefined;
-		const host = tool.kind === 'select' && !armed && under ? live.floor.get(under) : undefined;
-		const pressed = host instanceof Platform ? moduleCell(host, top) : undefined;
-		const intake = host instanceof Platform && pressed && moduleAt(host, pressed.col, pressed.row)?.type === 'ethernet' ? { platform: host } : undefined;
-		drag = { x: e.clientX, y: e.clientY, pan: { ...pan }, moved: false, from: intake ? undefined : from, corner, at: deck, top, intake };
+		drag = { x: e.clientX, y: e.clientY, pan: { ...pan }, moved: false, from, corner, at: deck, top };
 		if (corner && tool.kind === 'build') ghost = rectangle(tool.type, corner, corner);
 	}
 	function onpointermove(e: PointerEvent) {
@@ -528,21 +553,6 @@
 		if (drag?.corner && tool.kind === 'build') {
 			drag.moved = true;
 			ghost = rectangle(tool.type, drag.corner, cellOf(deck));
-			return;
-		}
-		if (drag?.intake) {
-			const { platform } = drag.intake;
-			const target = seatCell(platform, edgeSeat(platform, top));
-			const { cols, rows } = platform.grid;
-			const changed = target.col !== drag.intake.to?.col || target.row !== drag.intake.to?.row;
-			if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) <= 4) return;
-			if (!drag.moved) playCue('grab');
-			drag.moved = true;
-			if (!changed) return;
-			const taken = moduleAt(platform, target.col, target.row);
-			drag.intake.to = target;
-			cellHover = { at: platform.at, cols, rows, tiles: [target.row * cols + target.col], ok: !taken || taken.type === 'ethernet' };
-			playCue('snap');
 			return;
 		}
 		if (drag) {
@@ -585,6 +595,7 @@
 			}
 		}
 		hover = buildingAt(live.floor, view)?.id;
+		if (carry) return carryGhost(top);
 		const platform = armed && selected ? live.floor.get(selected) : undefined;
 		const cell = platform instanceof Platform ? moduleCell(platform, top) : undefined;
 		cellHover = cell && platform instanceof Platform ? moduleGhost(platform, cell) : undefined;
@@ -606,13 +617,8 @@
 			else say('Drag out a server platform at least ' + platformSide.min + ' × ' + platformSide.min + ' and at most ' + platformSide.max + ' × ' + platformSide.max + ' on empty deck');
 			return;
 		}
-		const pulled = lead, moved = drag?.moved, slid = drag?.intake;
+		const pulled = lead, moved = drag?.moved;
 		drag = undefined;
-		if (slid && moved) {
-			cellHover = undefined;
-			moveIntake(slid.platform, slid.to);
-			return;
-		}
 		lead = undefined;
 		if (pulled) {
 			cellHover = undefined;
@@ -625,6 +631,7 @@
 		const hit = buildingAt(live.floor, view);
 		switch (tool.kind) {
 			case 'build': return place(tool.type, snap(deck));
+			case 'move': return moveClick(hit, top);
 			case 'cable':
 				if (!hit) return (pending = undefined);
 				if (!pending) return (pending = hit.id);
@@ -654,7 +661,7 @@
 
 	function choose(next: Tool) {
 		tool = next;
-		armed = cellHover = undefined;
+		armed = carry = cellHover = undefined;
 		pending = ghost = undefined;
 		if (next.kind !== 'select') selected = undefined;
 	}
@@ -665,6 +672,11 @@
 		const n = Number(e.key);
 		if (n >= 1 && n <= liveSpeeds.length) { speed = liveSpeeds[n - 1]; paused = false; return; }
 		if (e.key === 'Escape') return choose({ kind: 'select' });
+		if (e.key === 'r' && carry) {
+			carry = { ...carry, quarter: carry.quarter + 1 };
+			if (lastTop) carryGhost(lastTop);
+			return;
+		}
 		if (e.key === 'r' && armed) {
 			armed = { ...armed, quarter: armed.quarter + 1 };
 			// Turn the ghost under the pointer with it.
@@ -674,6 +686,7 @@
 			return;
 		}
 		if (e.key === 'c') return choose({ kind: 'cable' });
+		if (e.key === 'm') return choose({ kind: 'move' });
 		if (e.key === 'x') return choose({ kind: 'remove' });
 		if (e.key === 'b') { pickerOpen = true; return; }
 		if (e.key === 'z') return takeBack();
@@ -731,7 +744,8 @@
 	const toolHint = $derived(tool.kind === 'build' && sized(tool.type) ? 'Press on the floor and drag out a ' + buildingDef(tool.type).name.toLowerCase() + ', 3 × 3 to 8 × 8. Esc to stop.'
 		: tool.kind === 'build' ? 'Click the floor to place ' + buildingDef(tool.type).name + '. Esc to stop.'
 		: tool.kind === 'cable' ? (pending ? 'Now click the building to cable it to.' : 'Click the first building, then the second, or pull from one to the other.')
-		: tool.kind === 'remove' ? 'Click a building or a cable to remove it.' : '');
+		: tool.kind === 'remove' ? 'Click a building or a cable to remove it.'
+		: tool.kind === 'move' ? (carry ? 'Click a cell to put the module down. R turns it, Esc stops.' : 'Click a module on a server platform to pick it up.') : '');
 </script>
 
 <svelte:window {onkeydown} />
@@ -804,6 +818,7 @@
 		{#snippet overlay()}{#if toolHint}<p class="hint">{toolHint}</p>{/if}{/snippet}
 		<ToolButton label="Buildings" help="Buildings (B)" icon="Building" data-ui="tool.buildings" pressed={tool.kind === 'build'} onclick={() => (pickerOpen = true)} />
 		<ToolButton label="Fiber" help="Fiber (C): click two buildings, or pull from one to another" icon="Cable" pressed={tool.kind === 'cable'} onclick={() => choose(tool.kind === 'cable' ? { kind: 'select' } : { kind: 'cable' })} />
+		<ToolButton label="Move" help="Move (M): pick up a module on a server platform, R turns it" icon="Move" pressed={tool.kind === 'move'} onclick={() => choose(tool.kind === 'move' ? { kind: 'select' } : { kind: 'move' })} />
 		<ToolButton label="Remove" help="Remove (X)" icon="X" pressed={tool.kind === 'remove'} onclick={() => choose(tool.kind === 'remove' ? { kind: 'select' } : { kind: 'remove' })} />
 		<ToolButton label="Undo" help="Undo (Z)" icon="Undo" onclick={takeBack} />
 		<ToolButton label="Restart level" icon="RotateCcw" onclick={() => switchTo(current, true)} />

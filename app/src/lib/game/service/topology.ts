@@ -43,6 +43,9 @@ export interface Machine {
 		readonly traces: readonly import('../resources/module-grid').Trace[];
 		readonly storeys?: number;
 		readonly floorStates?: readonly { ready: boolean; traces: readonly import('../resources/module-grid').Trace[] }[];
+		/** Counts the changes to which module stands on which cell, facing which way, while the service runs. A tray's
+		 * walk holds cell numbers, so it only goes on across the layout it started on. */
+		readonly revision?: number;
 	};
 	id: string;
 	kind: Kind;

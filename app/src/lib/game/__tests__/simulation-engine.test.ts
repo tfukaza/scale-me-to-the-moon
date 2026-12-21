@@ -655,6 +655,44 @@ describe('live service', () => {
 		expect(result(resumed)).toEqual(result(coarse));
 	});
 
+	it('moves a fitted module with its id: the cable plugged into a Query follows it, and the move replays exactly', () => {
+		const start: FloorRecord = {
+			buildings: [
+				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+				{ id: 'app', type: 'nodejs', at: { u: 6, v: 0 }, modules: servingLayout('app', 4, 4) },
+				{ id: 'db', type: 'postgresql', at: { u: 12, v: 0 } },
+			],
+			cables: [{ id: 'c1', type: 'cable', from: 'modem', to: 'app' }, { id: 'c2', type: 'cable', from: 'app', to: 'db' }],
+		};
+		const { board: _board, ...rest } = setup();
+		const moving: LiveFloorSetup = { ...rest, start, timeline: { events: [] } };
+		const live = LiveFloor.open(moving);
+		live.advanceTo(800);
+		const served = live.world.meters.value('uptime')!;
+		expect(served).toBeGreaterThan(90);
+		// The Query slides along the back wall. Its cable plugs in where it now stands and still reaches the database,
+		// but the belt no longer leads to it, so trays stop short of storage.
+		const query = 'app/0,0';
+		expect(live.run({ kind: 'move', id: query, host: 'app', cell: { col: 0, row: 1 }, direction: 'up' })).toBe('That module cell is taken');
+		expect(live.run({ kind: 'move', id: query, host: 'app', cell: { col: 2, row: 0 }, direction: 'up' })).toBeUndefined();
+		const app = live.floor.get('app');
+		if (!(app instanceof Platform)) throw new Error('Node.js is a platform');
+		expect(portOf(live.floor.cables().find(c => c.id === 'c2')!, app)?.cell).toEqual({ col: 2, row: 0 });
+		expect(live.world.board.links.map(([a, b]) => a + '>' + b)).toEqual(['modem>app', 'app>db']);
+		live.advanceTo(1600);
+		expect(live.world.meters.value('uptime')!).toBeLessThan(served);
+		// Moved back, it serves again.
+		expect(live.run({ kind: 'move', id: query, host: 'app', cell: { col: 0, row: 0 }, direction: 'up' })).toBeUndefined();
+		live.advanceTo(3200);
+		expect(live.world.meters.value('uptime')!).toBeGreaterThan(90);
+		// Saved between the two moves, the attempt resumes exactly.
+		const half = LiveFloor.replay(moving, live.journal, 1203.5);
+		const resumed = LiveFloor.restore(moving, JSON.parse(JSON.stringify(half.checkpoint())));
+		resumed.advanceTo(3200);
+		expect(outcome(resumed.world)).toEqual(outcome(live.world));
+		expect(resumed.floor.toRecord()).toEqual(live.floor.toRecord());
+	});
+
 	it('serves through a platform only while its modules connect the In to a Call and the Call to a Reply', () => {
 		const start: FloorRecord = {
 			buildings: [
