@@ -221,9 +221,9 @@
 				fitted.add(m.type);
 				fittedCount.set(m.type, (fittedCount.get(m.type) ?? 0) + 1);
 				if (m.type === 'query' && m.config?.statement) asks.add(m.config.statement.verb);
-				// The endpoints a Router's rules send somewhere of their own.
-				if (m.type === 'router') for (const rule of m.config?.routes?.rules ?? [])
-					for (const c of rule.when) if (c.field === 'endpoint' && c.op === '=' && 'value' in c) matches.add(String(c.value));
+				// The endpoints a Router's rules send out of an outlet of their own.
+				if (m.type === 'router') for (const when of Object.values(m.config?.routes ?? {}))
+					for (const c of when) if (c.field === 'endpoint' && c.op === '=' && 'value' in c) matches.add(String(c.value));
 			}
 		}
 		for (const c of live.floor.cables()) {
@@ -240,7 +240,7 @@
 	$effect(() => {
 		const steps = current.level.coach;
 		if (!import.meta.env.DEV || !steps) return;
-		const problems = validateCoach(steps, name => name.startsWith('building.') || name.startsWith('module.') || ['tool.buildings', 'tool.objectives', 'time.pause', 'objectives.goals'].includes(name) || name.startsWith('picker.'));
+		const problems = validateCoach(steps, name => name.startsWith('building.') || name.startsWith('module.') || name.startsWith('routes.') || ['tool.buildings', 'tool.objectives', 'time.pause', 'objectives.goals'].includes(name) || name.startsWith('picker.'));
 		if (problems.length) console.error(current.key + ': ' + problems.join('; '));
 	});
 

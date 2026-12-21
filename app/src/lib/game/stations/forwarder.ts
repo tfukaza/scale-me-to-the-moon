@@ -4,13 +4,13 @@ import type { Trace } from '../service/workload';
 import type { Floor, Kernel, Service } from '../engine/kernel';
 import type { Station } from '../engine/station';
 import { serveInTurn } from './processor';
-import { outletsFor, routed } from '../resources/route-rules';
+import { routed, ruled } from '../resources/route-rules';
 import { requestField } from '../service/workload';
 
 /**
  * A machine that passes web requests on: the public source, a Router, a gateway or a load balancer. It sends each
- * request to the next eligible machine in turn, and answers 503 itself when there is none. A Router's rules
- * (`route-rules.ts`) send a request they hold for to the machines they name, in turn.
+ * request to the next eligible machine in turn, and answers 503 itself when there is none. A Router with rules
+ * (`route-rules.ts`) sends each request to the machines that may take it by them, in turn.
  */
 export class Forwarder implements Station<Kernel<Floor>, Service> {
 	admit(trace: Trace, node: Machine, at: number, _hop: Hop, _k: Kernel<Floor>, capacity: Service) {
@@ -20,8 +20,8 @@ export class Forwarder implements Station<Kernel<Floor>, Service> {
 	serve(t: Trace, node: Machine, at: number, _hop: Hop, k: Kernel<Floor>) {
 		const graph = k.route(at);
 		const fields = (field: string) => requestField(t, field);
-		if (node.routes && outletsFor(node.routes, fields)) {
-			const chosen = routed(graph.next(node.id), node.routes, fields, k.cursor(node.id));
+		if (ruled(node.routes)) {
+			const chosen = routed(graph.next(node.id), node.routes, fields, k.cursor(node.id), k.graph.from(node.id));
 			const what = t.endpoint ?? 'this request';
 			if (chosen) return k.path.hop(t, node, chosen, at, { reason: 'Route ' + what });
 			t.status = 503;

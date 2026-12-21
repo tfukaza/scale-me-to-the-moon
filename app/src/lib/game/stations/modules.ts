@@ -3,7 +3,7 @@ import { mergeLane, moduleMove, moduleWork, opposite, returnDuration, returnTile
 import { machines, serviceCapacity, type Machine } from '../service/topology';
 import { requestField, type Trace } from '../service/workload';
 import type { Kernel } from '../engine/kernel';
-import { outletsFor } from '../resources/route-rules';
+import { claimed, takes } from '../resources/route-rules';
 
 /**
  * A tray crossing a server platform's modules, one module at a time (`trays.ts`). The walk is the path: the stretch of
@@ -66,17 +66,20 @@ export function walkFailure(end: ModuleWalk['end'], t: Trace) {
 }
 
 /**
- * How each Router on platform `node` chooses an outlet for request `t`: the outlets its rules allow (numbered from 1
- * as the player reads them) that have a belt on them, in turn. The turn is kept per Router, in the saved state.
+ * How each Router on platform `node` chooses an outlet for request `t`: the outlets that may take it by the Router's
+ * rules (numbered from 1 as the player reads them) and have a belt on them, in turn. A request that passes the
+ * conditions of an outlet with no belt stops at the Router. The turn is kept per Router, in the saved state.
  */
 export function outletPick(k: Kernel, node: Machine, t: Trace): OutletPick {
 	return (index, block, attached, loaded) => {
-		const allowed = outletsFor(block.routes, field => field === 'loaded' ? loaded : requestField(t, field));
+		const fields = (field: string) => field === 'loaded' ? loaded : requestField(t, field);
+		const outlets = Math.max(1, block.length ?? 1) + 1;
+		const isClaimed = claimed(block.routes, fields, name => Number(name) >= 1 && Number(name) <= outlets);
 		let count = 0;
-		for (const outlet of attached) if (!allowed || allowed.includes(String(outlet + 1))) count++;
+		for (const outlet of attached) if (takes(block.routes, String(outlet + 1), fields, isClaimed)) count++;
 		if (!count) return;
 		let turn = k.cursor(node.id + '#' + index) % count;
-		for (const outlet of attached) if ((!allowed || allowed.includes(String(outlet + 1))) && turn-- === 0) return outlet;
+		for (const outlet of attached) if (takes(block.routes, String(outlet + 1), fields, isClaimed) && turn-- === 0) return outlet;
 	};
 }
 

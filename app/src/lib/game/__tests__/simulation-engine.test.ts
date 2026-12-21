@@ -1449,8 +1449,9 @@ describe('live service', () => {
 			({ id: host + '/' + col + ',' + row, type, cell: { col, row }, direction, ...(config ? { config } : {}) });
 		const insert: Statement = { verb: 'insert', table: 'notes' }, select: Statement = { verb: 'select', table: 'notes' };
 		const drop: Statement = { verb: 'delete', table: 'notes' }, keep: Statement = { verb: 'apply', table: 'notes' };
-		const missesOnly: RouteRules = { rules: [{ when: [{ field: 'result', op: '=', value: 'miss' }], to: ['1'] }], otherwise: ['2'] };
-		const anyFailure: RouteRules = { otherwise: ['1'] };
+		// The Router's left outlet, 1, takes what passes its conditions, and the rest goes straight on out of outlet 2.
+		const missesOnly: RouteRules = { 1: [{ field: 'result', op: '=', value: 'miss' }] };
+		const anyFailure: RouteRules = { 1: [{ field: 'result', op: '≠', value: 'ok' }] };
 		// Saves: INSERT into the database, then DELETE the cached copy, then the Reply. `invalidate` false leaves the DELETE out.
 		const writer = (invalidate: boolean) => {
 			const w = at('writer');
@@ -1477,7 +1478,7 @@ describe('live service', () => {
 		const start = (o: { invalidate?: boolean; routes?: RouteRules; fill?: boolean; plain?: boolean; trigger?: boolean; db?: number; entries?: number } = {}): FloorRecord => ({
 			buildings: [
 				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
-				{ id: 'edge', type: 'router', at: { u: 5, v: 0 }, config: { routes: { rules: [{ when: [{ field: 'endpoint', op: '=', value: 'POST /notes' }], to: ['writer'] }], otherwise: ['reader'] } } },
+				{ id: 'edge', type: 'router', at: { u: 5, v: 0 }, config: { routes: { writer: [{ field: 'endpoint', op: '=', value: 'POST /notes' }] } } },
 				{ id: 'writer', type: 'nodejs', at: { u: 10, v: -8 }, size: { tiles: 6, depth: 4 }, settings: { level: 4 }, modules: writer(o.invalidate ?? true) },
 				{ id: 'reader', type: 'nodejs', at: { u: 10, v: 2 }, size: o.plain ? { tiles: 4, depth: 4 } : { tiles: 7, depth: 4 }, settings: { level: 4 },
 					modules: o.plain ? direct() : reader(o.routes ?? missesOnly, o.fill ?? true) },
@@ -1635,9 +1636,9 @@ describe('live service', () => {
 		expect(dropped).toEqual(['expired parts/1', 'evicted parts/2']);
 	});
 
-	it('routes by rules: a data router by statement verb, a Router building by endpoint, and every target in turn without a rule', () => {
+	it('routes by each outlet\'s conditions: a data router by statement verb, a Router building by endpoint, the same conditions in turn, the rest to the outlets with none', () => {
 		const { board: _board, ...rest } = setup([{ meter: 'uptime', atLeast: 95 }]);
-		const verb = (value: string, to: string[]) => ({ when: [{ field: 'verb', op: '=' as const, value }], to });
+		const verb = (value: string) => [{ field: 'verb', op: '=' as const, value }];
 		const data = (routes?: RouteRules): LiveFloorSetup => ({
 			...rest, timeline: { events: [] }, classes: [],
 			tables: [{ name: 'ticks', key: 'id', rows: 32, columns: [] }],
@@ -1653,18 +1654,25 @@ describe('live service', () => {
 			},
 		});
 		const saved = (live: LiveFloor, id: string) => Object.keys(live.world.checkpoint().factory.storage.databases[id]?.records ?? {}).length;
-		// Without a rule the router sends each INSERT to the next database: the read-only copy refuses its share.
+		const run = (routes?: RouteRules) => {
+			const live = LiveFloor.open(data(routes));
+			live.advanceTo(5500);
+			return saved(live, 'db');
+		};
+		// Without a condition the router sends each INSERT to the next database: the read-only copy refuses its share.
 		const spread = LiveFloor.open(data());
 		spread.advanceTo(5500);
 		expect(saved(spread, 'db')).toBe(3);
 		expect(saved(spread, 'copy')).toBe(0);
-		const ruled = LiveFloor.open(data({ rules: [verb('insert', ['db']), verb('select', ['copy'])] }));
-		ruled.advanceTo(5500);
-		expect(saved(ruled, 'db')).toBe(6);
-		// A rule naming only a building it is not cabled to leaves the verb nowhere to go.
-		const lost = LiveFloor.open(data({ rules: [verb('insert', ['elsewhere'])] }));
-		lost.advanceTo(5500);
-		expect(saved(lost, 'db')).toBe(0);
+		expect(run({ db: verb('insert'), copy: verb('select') })).toBe(6);
+		// Two outlets with the same conditions share those queries in turn.
+		expect(run({ db: verb('insert'), copy: verb('insert') })).toBe(3);
+		// An outlet with no conditions takes the rest: the INSERTs no outlet's conditions hold for.
+		expect(run({ copy: verb('select') })).toBe(6);
+		// With conditions on every outlet and none that holds, the query has nowhere to go.
+		expect(run({ db: verb('select'), copy: verb('select') })).toBe(0);
+		// Conditions left on a building the router is not cabled to are ignored.
+		expect(run({ elsewhere: verb('insert') })).toBe(3);
 
 		const web = (routes?: RouteRules, type = 'router'): LiveFloorSetup => ({
 			...rest, timeline: { events: [] }, classes: [],
@@ -1682,14 +1690,18 @@ describe('live service', () => {
 		const turns = LiveFloor.open(web());
 		turns.advanceTo(4500);
 		expect(reached(turns)).toEqual(['app1', 'app2']);
-		const reports = (to: string[]): RouteRules => ({ rules: [{ when: [{ field: 'endpoint', op: '=', value: 'POST /reports' }], to }] });
+		const reports = (to: string[], endpoint = 'POST /reports'): RouteRules => Object.fromEntries(to.map(id => [id, [{ field: 'endpoint', op: '=' as const, value: endpoint }]]));
 		const pinned = LiveFloor.open(web(reports(['app2'])));
 		pinned.advanceTo(4500);
 		expect(reached(pinned)).toEqual(['app2']);
-		// A request no rule holds for goes where `otherwise` says.
-		const other = LiveFloor.open(web({ rules: [{ when: [{ field: 'endpoint', op: '=', value: 'GET /elsewhere' }], to: ['app2'] }], otherwise: ['app1'] }));
+		// A request that passes no outlet's conditions is the rest: it goes to the machine with none.
+		const other = LiveFloor.open(web(reports(['app2'], 'GET /elsewhere')));
 		other.advanceTo(4500);
 		expect(reached(other)).toEqual(['app1']);
+		// Both machines with the same conditions take the requests in turn.
+		const shared = LiveFloor.open(web(reports(['app1', 'app2'])));
+		shared.advanceTo(4500);
+		expect(reached(shared)).toEqual(['app1', 'app2']);
 		// A load balancer takes no rules: it sends every request to each machine in turn.
 		const balanced = LiveFloor.open(web(reports(['app2']), 'nginx'));
 		balanced.advanceTo(4500);
@@ -1741,10 +1753,20 @@ describe('live service', () => {
 		const two = outlets(skipping);
 		expect(two).toHaveLength(2);
 		expect(Math.abs(two[0] - two[1])).toBeLessThanOrEqual(1);
-		// Rules send every tray out of outlet 3.
-		const ruled = LiveFloor.open(floorSetup(layout().map(m => m.type === 'router' ? { ...m, config: { length: 2, routes: { otherwise: ['3'] } } } : m)));
-		ruled.advanceTo(2000);
-		expect(outlets(ruled)).toHaveLength(1);
+		const every = [{ field: 'verb', op: '≠' as const, value: 'delete' }];
+		const ruled = (routes: RouteRules, middle = true) => {
+			const live = LiveFloor.open(floorSetup(layout(middle).map(m => m.type === 'router' ? { ...m, config: { length: 2, routes } } : m)));
+			live.advanceTo(2000);
+			return outlets(live);
+		};
+		// Conditions on outlet 3 that every tray passes send them all out of it.
+		expect(ruled({ 3: every })).toHaveLength(1);
+		// The same conditions on outlets 1 and 3 share the trays in turn, and outlet 2, with none, is left the rest: nothing.
+		const shared = ruled({ 1: every, 3: every });
+		expect(shared).toHaveLength(2);
+		expect(Math.abs(shared[0] - shared[1])).toBeLessThanOrEqual(1);
+		// A tray that passes the conditions of an outlet with no belt stops at the Router: it does not spill to the rest.
+		expect(ruled({ 2: every }, false)).toHaveLength(0);
 		// A tray saved mid-Router goes on, and the turn is the same after it.
 		const whole = floorSetup(layout());
 		const half = LiveFloor.replay(whole, [], 1003.5);

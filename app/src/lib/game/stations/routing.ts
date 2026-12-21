@@ -61,8 +61,8 @@ export function routeStore(k: Kernel, t: Trace, source: Machine, at: number, dir
 
 /**
  * Sends a query from `source` through data router `router`, which picks the database by its rules (by the statement's
- * verb or table, say), in turn, and carries the query there. A query no rule holds for goes to every database the
- * router reaches in turn.
+ * verb or table, say), in turn, and carries the query there. A query that passes no database's conditions goes to the
+ * databases with none, in turn.
  */
 export function viaRouter(k: Kernel, t: Trace, source: Machine, router: Machine, at: number,
 	refuse: Refuse = (reason, outcome) => k.path.reject(t, at, reason, outcome)) {

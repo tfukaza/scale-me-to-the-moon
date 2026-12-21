@@ -2,8 +2,8 @@
 	import type { PartConfig } from '$lib/game/placeables/defs';
 	import { sqlOf, type Condition, type Statement, type TableDef, type Verb } from '$lib/game/resources/statement';
 	import ConditionList from './ConditionList.svelte';
-	import RouteRulesEditor from './RouteRulesEditor.svelte';
-	import { endpointRouter, missRouter } from '$lib/game/placeables/layouts';
+	import RouterEditor from './RouterEditor.svelte';
+	import { routeValues } from './route-values';
 	import { requestFieldNames } from '$lib/game/service/workload';
 	import type { RouteRules } from '$lib/game/resources/route-rules';
 
@@ -43,14 +43,6 @@
 		({ id: String(i + 1), label: i === length ? (i + 1) + ' ↑' : (i + 1) + ' ←' })));
 	/** What a Router's rules can test: the request's own fields and the columns of the rows it may carry. */
 	const routeFields = $derived([...requestFieldNames, ...tables.flatMap(t => t.columns.map(c => c.name)).filter(c => !requestFieldNames.includes(c))]);
-	/** The field and value a Router sends left while everything else goes straight on, when its rules say just that. */
-	const preset = $derived.by(() => {
-		const rules = config?.routes?.rules;
-		const when = rules?.length === 1 ? rules[0].when : undefined;
-		const only = when?.length === 1 ? when[0] : undefined;
-		return only && only.op === '=' && 'value' in only && rules![0].to.join() === '1' && config?.routes?.otherwise?.join() === '2'
-			? only.field + '=' + String(only.value) : undefined;
-	});
 	const route = (routes: RouteRules | undefined) => onconfigure({ ...config, routes });
 	const resize = (next: number) => onconfigure({ ...config, length: next > 1 ? next : undefined });
 
@@ -100,20 +92,7 @@
 {:else if type === 'router'}
 	<fieldset class="settings" data-ui="module.routes">
 		<legend>This Router sends</legend>
-		{#if endpoints.length}
-			<div class="column" role="group" aria-label="By endpoint">
-				{#each endpoints as endpoint (endpoint)}
-					<button type="button" data-ui={'module.match.' + endpoint} aria-pressed={preset === 'endpoint=' + endpoint}
-						onclick={() => onconfigure({ ...config, ...endpointRouter(endpoint) })}>{endpoint} ← left, the rest ↑ on</button>
-				{/each}
-			</div>
-		{/if}
-		<div class="column" role="group" aria-label="By result">
-			<button type="button" data-ui="module.match.miss" aria-pressed={preset === 'result=miss'}
-				title="After a Query: a key the store did not hold goes left; any other failure, such as a busy or down store, goes straight on."
-				onclick={() => onconfigure({ ...config, ...missRouter() })}>Misses ← left, other failures ↑ on</button>
-		</div>
-		<RouteRulesEditor routes={config?.routes} {outlets} fields={routeFields} sources={requestFieldNames} onchange={route} />
+		<RouterEditor routes={config?.routes} {outlets} fields={routeFields} sources={requestFieldNames} values={routeValues(endpoints, tables)} onchange={route} />
 		<div class="limit" role="group" aria-label="Length">
 			<span>Length</span>
 			<button type="button" data-ui="module.length.shorter" disabled={length <= 1} onclick={() => resize(length - 1)}>−</button>
@@ -128,7 +107,6 @@
 	.settings { margin: 0 0 8px; padding: 4px 6px 6px; border: 1px solid #808080; }
 	legend { padding: 0 4px; font-size: 12px; font-weight: bold; }
 	.row { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--ui-gap, 4px); }
-	.column { display: grid; gap: var(--ui-gap, 4px); }
 	button { min-width: 0; padding: 2px 4px; font: 11px 'Space Mono', monospace; }
 	button[aria-pressed='true'] { background: var(--desktop-title); color: white; }
 	label { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 6px; font-size: 12px; }

@@ -6,7 +6,8 @@
 	import { requestFieldNames } from '$lib/game/service/workload';
 	import { defaultCachePolicy } from '$lib/game/service/cache-policy';
 	import ModuleSettings from './ModuleSettings.svelte';
-	import RouteRulesEditor from './RouteRulesEditor.svelte';
+	import RouterEditor from './RouterEditor.svelte';
+	import { routeValues } from './route-values';
 
 	/**
 	 * The controls of a building that has any beyond its tier: whether a PostgreSQL takes saves, how long a cache keeps
@@ -112,7 +113,7 @@
 {:else if (kind === 'router' || kind === 'datarouter') && targets.length}
 	<fieldset class="settings" data-ui="building.routes">
 		<legend>{kind === 'datarouter' ? 'Sends each query to' : 'Sends each request to'}</legend>
-		<RouteRulesEditor routes={config?.routes} {outlets} fields={routeFields} sources={requestFieldNames}
+		<RouterEditor routes={config?.routes} {outlets} fields={routeFields} sources={requestFieldNames} values={routeValues(endpoints, tables)}
 			onchange={routes => onconfigure({ ...config, routes })} />
 	</fieldset>
 {:else if kind === 'cron'}

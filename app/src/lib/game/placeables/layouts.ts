@@ -24,7 +24,7 @@ export const savePort = (id: string) => id + '/1,0', loadPort = (id: string) => 
 
 /** A one-cell Router that sends requests whose `field` is `value` out of its left (outlet 1) and everything else straight on (outlet 2). */
 export const fieldRouter = (field: string, value: string): PartConfig =>
-	({ routes: { rules: [{ when: [{ field, op: '=', value }], to: ['1'] }], otherwise: ['2'] } });
+	({ routes: { 1: [{ field, op: '=', value }] } });
 /** A Router that sends trays for `endpoint` out of its left side and the rest straight on. */
 export const endpointRouter = (endpoint: string) => fieldRouter('endpoint', endpoint);
 /** A Router that sends trays whose last query missed its key out of its left side, and other failures straight on. */
