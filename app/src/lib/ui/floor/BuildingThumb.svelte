@@ -8,10 +8,13 @@
 	$effect(() => {
 		const c = canvas?.getContext('2d');
 		if (!c) return;
-		const pixels = Math.round(size * (devicePixelRatio || 1));
+		const shown = type, pixels = Math.round(size * (devicePixelRatio || 1));
 		canvas!.width = canvas!.height = pixels;
-		const sheets: SpriteSheets = new SpriteSheets(() => paintThumb(c, sheets, type, pixels));
-		paintThumb(c, sheets, type, pixels);
+		// A sheet can finish loading after the thumbnail has gone, or shows another building.
+		let gone = false;
+		const sheets: SpriteSheets = new SpriteSheets(() => { if (!gone) paintThumb(c, sheets, shown, pixels); });
+		paintThumb(c, sheets, shown, pixels);
+		return () => { gone = true; };
 	});
 </script>
 

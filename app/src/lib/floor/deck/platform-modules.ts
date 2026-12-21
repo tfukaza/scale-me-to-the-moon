@@ -23,9 +23,9 @@ export const platformModules: readonly ModuleChoice[] = [
 	{ id: 'query', name: 'Query', description: 'Asks the store its cable reaches: saves a row or fetches one. Goes on the edge.',
 		block: { kind: 'query', source: 'storage', direction: 3 } },
 	{ id: 'belt', name: 'Belt', description: 'Carries a tray one cell on. Press R to turn it.', block: { kind: 'turn', direction: 0 } },
-	{ id: 'router', name: 'Router', description: 'Sends each tray out of one of its outlets, by its rules or in turn. Drag its far end to give it more outlets. Press R to turn it.', block: { kind: 'router', direction: 0 } },
+	{ id: 'router', name: 'Router', description: 'Sends each tray out of one of its outlets, by the conditions on each outlet, or in turn. Drag its far end to give it more outlets. Press R to turn it.', block: { kind: 'router', direction: 0 } },
 	{ id: 'reply', name: 'Reply', description: 'Returns the receipt or copy to the crew.', block: { kind: 'reply', direction: 0 } },
-	{ id: 'remove', name: 'Remove module', description: 'Lifts a module off the platform.', block: null },
+	{ id: 'remove', name: 'Remove', description: 'Lifts a module off the platform.', block: null },
 ];
 
 /** True when R changes how this module sits. */
