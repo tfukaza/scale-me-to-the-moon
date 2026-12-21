@@ -19,10 +19,6 @@ export interface Bulletin extends MonitorIssue {
 	at: number;
 	resolved: boolean;
 }
-export interface MonitorState {
-	serial: number;
-	history: Bulletin[];
-}
 export interface MonitorSnapshot {
 	run: object;
 	metrics: MonitorMetric[];
@@ -36,31 +32,7 @@ export class CustomerMonitor {
 	private readonly run = {};
 	private serial = 0;
 	private history: Bulletin[] = [];
-	private restoredThrough = 0;
 	private now = 0;
-
-	constructor(saved?: MonitorState) {
-		if (!saved || !Array.isArray(saved.history)) return;
-		this.history = saved.history
-			.filter(
-				(item) =>
-					item &&
-					Number.isSafeInteger(item.id) &&
-					typeof item.key === 'string' &&
-					typeof item.message === 'string' &&
-					typeof item.target === 'string' &&
-					Number.isFinite(item.at) &&
-					Number.isFinite(item.opened),
-			)
-			.slice(-historyLimit)
-			.map((item) => ({ ...item }));
-		this.serial = Math.max(
-			0,
-			...this.history.map((item) => item.id),
-			Number.isSafeInteger(saved.serial) ? saved.serial : 0,
-		);
-		this.restoredThrough = this.serial;
-	}
 
 	advance(time: number) {
 		this.now = Math.max(this.now, time);
@@ -97,14 +69,11 @@ export class CustomerMonitor {
 		}
 		this.history.push(item);
 	}
-	save(): MonitorState {
-		return { serial: this.serial, history: this.history.map((item) => ({ ...item })) };
-	}
 	snapshot(metrics: MonitorMetric[], time = this.now): MonitorSnapshot {
 		const history = this.history.map((item) => ({ ...item })).reverse();
 		let bulletin: Bulletin | undefined;
 		for (const item of history) {
-			if (item.id <= this.restoredThrough || time - item.opened >= bulletinSeconds) continue;
+			if (time - item.opened >= bulletinSeconds) continue;
 			// Resolving an issue creates a newer recovery entry for the same key.
 			if (item.resolved && history.some((newer) => newer.id > item.id && newer.key === item.key))
 				continue;
@@ -127,17 +96,6 @@ export interface RunEvent {
 	detail?: string;
 	target?: string;
 	critical?: boolean;
-}
-export interface CaseLog {
-	name: string;
-	events: RunEvent[];
-	elapsed?: number;
-	passed?: boolean;
-}
-export interface RunLog {
-	version: 1;
-	seed: number;
-	cases: CaseLog[];
 }
 /** Known before playback. Positions use the progress bar unit (seconds by default). */
 export interface PlannedEvent { at: number; label: string }

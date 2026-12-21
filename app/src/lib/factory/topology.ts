@@ -1,8 +1,5 @@
 import { engineKinds, feeds, type EngineKind } from '../game/placeables/engine-kinds';
-import type { InstancePhase, ServiceArt } from './service-art';
-import type { AssignedPod } from './cluster';
-import type { Hazard } from './incidents';
-import type { AppModuleSnapshot } from './app-modules';
+import type { ServiceArt } from './service-art';
 export const machines = engineKinds;
 export type Kind = EngineKind;
 export type CacheMode = 'read-through' | 'cache-aside';
@@ -34,7 +31,7 @@ export function isPooler(machine: Machine) {
 }
 /** Service completions per simulated second at the installed level. */
 export function serviceCapacity(machine: Machine) {
-	return (machine.baseCapacity ?? machines[machine.kind].capacity) * machine.level;
+	return machines[machine.kind].capacity * machine.level;
 }
 export interface Machine {
 	/** The mounted deck dimensions in board units. */
@@ -47,8 +44,6 @@ export interface Machine {
 		readonly storeys?: number;
 		readonly floorStates?: readonly { ready: boolean; traces: readonly import('../game/resources/module-grid').Trace[] }[];
 	};
-	region?: string;
-	baseCapacity?: number;
 	id: string;
 	kind: Kind;
 	label: string;
@@ -58,19 +53,9 @@ export interface Machine {
 	/** Lets the live service move `level` between `min` and `max` with demand; a tier it adds is ready `warmMs` after it is asked for. */
 	autoscale?: { readonly min: number; readonly max: number; readonly warmMs: number };
 	art?: ServiceArt;
-	modules?: readonly AppModuleSnapshot[];
-	instancePhase?: InstancePhase;
-	fixed?: boolean;
-	copies?: readonly InstancePhase[];
-	cluster?: { kind: 'socket' } | { kind: 'host'; pods: readonly AssignedPod[] };
-	healthChecks?: boolean;
 	writerId?: string;
-	datasetId?: string;
 	sourceId?: string;
-	replicationPaused?: boolean;
 	replicationCable?: boolean;
-	role?: 'mirror';
-	splitRouting?: boolean;
 	fiberSlot?: number;
 	cachePolicy?: { ttl: number; entries: number; eviction?: 'fifo' | 'lru' };
 	/**
@@ -119,12 +104,7 @@ export const machineArt = (kind: Kind) =>
 		: kind === 'olap' ? 'primary' : kind;
 export interface PlatformBounds {x:number; y:number; width:number; height:number}
 export interface Board {
-	/** Show a topology through physical patch panels. Listed links are WAN trunks. */
-	fabricWAN?: readonly string[];
-	infrastructure?: import('../game/infrastructure/plan').Infrastructure;
-	publicIngress?: { id: string; next?: string; status: '' | 'Offline' | 'Cable offline' | 'Disconnected' };
 	platforms?: PlatformBounds[];
-	bays?: (PlatformBounds & { id:string; label:string; anchor:string })[];
 	squareDeck?: boolean;
 	deckLength?: number;
 	nodes: Machine[];
@@ -136,99 +116,6 @@ export interface Board {
 	/** How a database's copies trail it: how long a new replica prepares and how old the changes it receives are. Two seconds each when unset. */
 	copies?: import('./records').CopyTiming;
 }
-export interface Offer {
-	id: string;
-	name: string;
-	client: string;
-	number: string;
-	description: string;
-	peak: number;
-	hot: number;
-	keys: number;
-	budget: number;
-	reward: number;
-	mix: string;
-	hazard?: Hazard;
-	requireFreshReads?: boolean;
-	sharedPublication?: boolean;
-	/** Who the customers are, for labels: shoppers and merchants. Readers and authors when unset. */
-	audience?: 'shop';
-	/** The featured record's headline before its first edit. */
-	headline?: string;
-	/**
-	 * Keeps a second-by-second record of demand and replies through each surge, and of what the player changed
-	 * during it, so an outage can be graded by how long service was missing.
-	 */
-	outageRecord?: boolean;
-	/** Rush start offsets in seconds from surge onset. Defaults to a single opening rush. */
-	rush?: { seconds: number; multiplier: number; offsets?: readonly number[] };
-}
-export const offers: Offer[] = [
-	{
-		id: 'blog',
-		mix: 'Most readers open the same featured post.',
-		name: 'The viral blog',
-		client: 'Lunar Press',
-		number: '01',
-		description:
-			'A front-page feature is about to send a wave of readers to a small publishing service.',
-		peak: 104,
-		hot: 0.84,
-		keys: 250,
-		budget: 48,
-		reward: 240,
-		sharedPublication: true,
-		headline: 'A field guide to the lunar coast',
-	},
-	{
-		id: 'catalog',
-		mix: 'Shoppers browse 1,600 products with little overlap.',
-		name: 'Catalog launch',
-		client: 'Orbit Supply',
-		number: '02',
-		description:
-			'A storewide launch sends shoppers across a wide catalog while merchants update prices.',
-		peak: 109,
-		hot: 0.04,
-		keys: 1600,
-		budget: 52,
-		reward: 320,
-		sharedPublication: true,
-		audience: 'shop',
-	},
-	{
-		id: 'relay',
-		number: '04',
-		name: 'Orbital relay',
-		client: 'Meridian Network',
-		description:
-			'A ground station goes dark during a live broadcast. Keep the remaining application pool serving the audience.',
-		peak: 114,
-		hot: 0.8,
-		keys: 350,
-		budget: 60,
-		reward: 460,
-		hazard: 'app-outage',
-		outageRecord: true,
-		mix: 'Most viewers request the live broadcast page. Each app server can process 88 requests/s per size unit.',
-	},
-	{
-		id: 'archive',
-		number: '05',
-		name: 'Archive night',
-		client: 'Umbra Library',
-		description:
-			'An archive release collides with storage compaction. Readers still expect the latest dispatch on time.',
-		peak: 87,
-		hot: 0.89,
-		keys: 700,
-		budget: 56,
-		reward: 510,
-		hazard: 'disk-pressure',
-		requireFreshReads: true,
-		mix: 'Nine in ten readers open the same dispatch. Rare requests spread across the archive.',
-	},
-];
 export const fiberMount = { x: 0, y: 177.5 } as const;
 const fiberSockets = [0, 112, -112] as const;
 function fiberSocket(slot = 0) {

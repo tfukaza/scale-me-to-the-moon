@@ -33,24 +33,19 @@ interface WorldState<S, E> {
 	events: WorldEvent<E>[];
 }
 
-export interface EventScheduler<E> {
-	schedule(at: number, event: E, phase?: Phase): void;
-}
-
-interface WorldDefinition<S, E, V> {
+interface WorldDefinition<S, E> {
 	initial(): S;
-	handle(state: S, event: E, world: SimulationWorld<S, E, V>): void;
-	view(state: S): V;
+	handle(state: S, event: E, world: SimulationWorld<S, E>): void;
 }
 
-export class SimulationWorld<S, E, V> {
+export class SimulationWorld<S, E> {
 	private activePhase?: Phase;
 	private advancing = false;
 	private order = 0;
 	private queue: Scheduled<E>[] = [];
 	private state: Omit<WorldState<S, E>, 'events'>;
 
-	constructor(private readonly definition: WorldDefinition<S, E, V>, state: WorldState<S, E>) {
+	constructor(private readonly definition: WorldDefinition<S, E>, state: WorldState<S, E>) {
 		this.state = this.load(state);
 	}
 
@@ -62,10 +57,9 @@ export class SimulationWorld<S, E, V> {
 	}
 
 	get timeMs() { return this.state.timeMs; }
-	get nextEventTime() { return this.queue[0]?.at; }
 	get nextId() { return this.state.nextId; }
 	get randomState() { return this.state.randomState; }
-	/** Installed components share this state. Renderers consume snapshot(). */
+	/** Installed components share this state. */
 	get data(): S { return this.state.data; }
 
 	pendingEvents(): WorldEvent<E>[] {
@@ -114,15 +108,11 @@ export class SimulationWorld<S, E, V> {
 		return event;
 	}
 
-	advanceTo(until: number) { this.drain(until, true); }
-
 	/**
 	 * Stops before the commands and deliveries at `until`, so a caller can install the next interval's commands
 	 * first. Boundary events at `until` do run: they belong to the interval that ends there.
 	 */
-	advanceBefore(until: number) { this.drain(until, false); }
-
-	private drain(until: number, inclusive: boolean) {
+	advanceBefore(until: number) {
 		if (!Number.isFinite(until) || until < this.timeMs) throw new RangeError('Invalid world advance');
 		if (this.advancing) throw new Error('World is already advancing');
 		this.advancing = true;
@@ -130,7 +120,7 @@ export class SimulationWorld<S, E, V> {
 		try {
 			while (events.length) {
 				const next = events[0];
-				if (next.at > until || (!inclusive && next.at === until && next.phase !== 'boundary')) break;
+				if (next.at > until || (next.at === until && next.phase !== 'boundary')) break;
 				const event = this.take();
 				this.state.timeMs = event.at;
 				this.activePhase = event.phase ?? 'delivery';
@@ -141,13 +131,6 @@ export class SimulationWorld<S, E, V> {
 			this.activePhase = undefined;
 			this.advancing = false;
 		}
-	}
-
-	snapshot(): V { return structuredClone(this.definition.view(this.state.data)); }
-
-	checkpoint(): WorldState<S, E> {
-		if (this.advancing) throw new Error('Checkpoint requires a settled world');
-		return structuredClone({ ...this.state, events: this.pendingEvents() });
 	}
 
 	restore(checkpoint: WorldState<S, E>) {
@@ -168,7 +151,7 @@ export class SimulationWorld<S, E, V> {
 	}
 }
 
-export function createWorld<S, E, V>(definition: WorldDefinition<S, E, V>, seed: number) {
+export function createWorld<S, E>(definition: WorldDefinition<S, E>, seed: number) {
 	return new SimulationWorld(definition, {
 		data: definition.initial(), timeMs: 0, nextId: 1, randomState: seed >>> 0, events: [],
 	});

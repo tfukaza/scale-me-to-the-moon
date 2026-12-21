@@ -26,15 +26,11 @@ export class EdgeStation implements Station {
 	serve(t: Trace, node: Machine, at: number, _hop: Hop, k: Kernel) {
 		if (t.op === 'segment') {
 			const copy = k.cache(node.id).get(copyKey(t));
-			if (copy && cacheIsLive(copy.expires, at)) {
-				k.cacheMeter(node.id).hits++;
-				return k.path.reply(t, at);
-			}
-			k.cacheMeter(node.id).misses++;
+			if (copy && cacheIsLive(copy.expires, at)) return k.path.reply(t, at);
 		}
 		const graph = k.route(at);
 		const next = graph.forward(node.id, k.cursor(node.id));
-		if (next) return k.path.hop(t, node, next, at, { role: 'web', reason: t.op === 'segment' ? 'Fetch segment from origin' : 'Pass to origin' });
+		if (next) return k.path.hop(t, node, next, at, { reason: t.op === 'segment' ? 'Fetch segment from origin' : 'Pass to origin' });
 		t.status = 503;
 		t.failure = 'No origin behind ' + node.label + '. ' + graph.diagnostics(node.id).join(' ');
 		k.path.reply(t, at);

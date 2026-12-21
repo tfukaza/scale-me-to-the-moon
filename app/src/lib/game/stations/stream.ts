@@ -40,7 +40,7 @@ export class StreamStation implements Station {
 		const trace: Trace = { id: batch.id, kind: 'read', key: 0, start: at, steps: [], version: 0, expected: 0, ms: 0,
 			ok: false, op: 'count', batch: batch.count, origin: batch.oldest, work: Math.max(1, batch.videos * batchWorkPerVideo) };
 		trace.steps.push({ name: node.label, node: node.id, kind: node.kind, wait: 0, operation: 'Batch ' + batch.count + ' views' });
-		k.path.hop(trace, node, store, at, { role: 'store', via: node.id, reason: 'Count ' + batch.count + ' views of ' + batch.videos + ' videos' });
+		k.path.hop(trace, node, store, at, { via: node.id, reason: 'Count ' + batch.count + ' views of ' + batch.videos + ' videos' });
 	}
 }
 

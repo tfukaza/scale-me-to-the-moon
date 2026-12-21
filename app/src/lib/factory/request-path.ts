@@ -1,5 +1,5 @@
 import { ReturnDelivery } from '../game/return-delivery';
-import { WebTransport, type CableProfile } from './web-transport';
+import { WebTransport } from './web-transport';
 import type { RequestLinks } from './request-links';
 import type { Connections, InstalledHop } from './connections';
 import type { Machine } from './topology';
@@ -10,10 +10,9 @@ import type { LinkLosses } from '../game/engine/link-loss';
 
 export interface Hop {
 	node: string;
-	/** `pool` carries a query through a connection pooler on its way to the `store` named in `store`. */
-	role: 'web' | 'lookup' | 'pool' | 'store';
+	/** For a hop to a connection pooler, the database its query is on its way to. */
 	store?: string;
-	/** For a `store` hop, the machine whose connection pool carries the query: the caller or its pooler. */
+	/** For a hop to a database, the machine whose connection pool carries the query: the caller or its pooler. */
 	via?: string;
 	app?: string;
 	cache?: string;
@@ -36,8 +35,6 @@ export interface BufferedWrite {
 	dataset: string;
 	key: number;
 	record: StoredRecord;
-	/** When the cache accepted the edit, in simulated milliseconds. */
-	since: number;
 }
 export type WebEvent =
 	| { kind: 'arrival' | 'processed'; trace: Trace; hop: Hop }
@@ -56,7 +53,6 @@ export interface RequestEquipment {
 	graph: Connections;
 	links: RequestLinks;
 	online(id: string, at: number): boolean;
-	cableOnline?(link: InstalledHop, at: number): boolean;
 	deadline(trace: Trace): number;
 	process(trace: Trace, node: Machine, at: number, hop: Hop): void;
 	finish(trace: Trace, at: number, ok: boolean): void;
@@ -67,8 +63,6 @@ export interface RequestEquipment {
 	/** The shared record every crossing is written to. */
 	traffic?: Traffic;
 	linkLoss?: LinkLosses;
-	/** Where the level's cables differ from the usual: distance, message size, a visible send buffer. */
-	cables?: CableProfile;
 }
 export type ReplyEvent = Extract<WebEvent, { index: number }>;
 type ReplyContext = Pick<ReplyEvent, 'fill' | 'miss'>;
@@ -85,12 +79,11 @@ export class RequestPath {
 	readonly transport: WebTransport;
 	private readonly returns: ReturnDelivery<Trace, InstalledHop, ReplyContext>;
 	constructor(private readonly equipment: RequestEquipment, private readonly application: Application) {
-		this.transport = new WebTransport(equipment.graph, equipment.links, equipment.traffic, equipment.cables, equipment.linkLoss);
+		this.transport = new WebTransport(equipment.graph, equipment.links, equipment.traffic, equipment.linkLoss);
 		this.returns = new ReturnDelivery({
 			send: (t, wire, at) => this.transport.sendReply(t, wire, at, equipment.deadline(t)),
 			receive: (t, wire, at) => {
-				const online = equipment.online(wire.from, at) && equipment.online(wire.to, at)
-					&& (equipment.cableOnline?.(wire, at) ?? true);
+				const online = equipment.online(wire.from, at) && equipment.online(wire.to, at);
 				if (!this.transport.receiveReply(t, wire, at, online)) return false;
 				equipment.replied?.(wire, t);
 				return true;
@@ -145,7 +138,7 @@ export class RequestPath {
 		if (!n) return this.fail(t, at, 'Machine removed before completion.');
 		if (event.kind === 'arrival') {
 			const wire = t.path?.at(-1);
-			if (!wire || !this.equipment.graph.installed(wire) || this.equipment.cableOnline?.(wire, at) === false)
+			if (!wire || !this.equipment.graph.installed(wire))
 				return this.fail(t, at, 'Cable cut during transmission.');
 			return this.equipment.process(t, n, at, event.hop);
 		}

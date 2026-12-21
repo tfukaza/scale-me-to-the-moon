@@ -9,28 +9,16 @@ export const serviceRate = (node: Machine, c: Service) => c.rate?.(node) ?? serv
 
 /** Reserves the machine's one processor for a request, in arrival order. `work` scales its service time. */
 export function serveInTurn(trace: Trace, node: Machine, at: number, c: Service, work = 1, limit?: number): Admission {
-	const slot = reserveService(c.machine(node.id), at, serviceRate(node, c), c.patience(trace, at),
-		c.faults.incident, node.id, work, limit);
+	const slot = reserveService(c.machine(node.id), at, serviceRate(node, c), c.patience(trace, at), work, limit);
 	return typeof slot === 'string' ? queueFull(node, at, c) : slot;
 }
 
-/**
- * Reserves a core for a request unless the machine already holds `limit` requests, waiting or running. Past the
- * limit the machine turns the request away.
- */
-export function serveWithinLimit(trace: Trace, node: Machine, at: number, c: Service, limit: number): Admission {
-	return serveInTurn(trace, node, at, c, 1, limit);
-}
-
-/** The request would wait past its patience: the machine turns it away and counts the rejection. */
+/** The request would wait past its patience: the machine turns it away. */
 export function queueFull(node: Machine, at: number, c: Service): Rejection {
-	const state = c.machine(node.id), second = c.second();
-	if (state.rejections?.second === second) state.rejections.count++;
-	else state.rejections = { second, count: 1 };
-	return { failure: node.label + ' queue is full.', wait: Math.round(Math.max(at, state.free) - at) };
+	return { failure: node.label + ' queue is full.', wait: Math.round(Math.max(at, c.machine(node.id).free) - at) };
 }
 
 /** The same CPU admission primitive for service endpoints without a factory Trace. */
 export function serveProcessor(state: Processor, at: number, rate: number, waitUntil: number, limit?: number, work = 1) {
-	return reserveService(state, at, rate, waitUntil, undefined, undefined, work, limit);
+	return reserveService(state, at, rate, waitUntil, work, limit);
 }

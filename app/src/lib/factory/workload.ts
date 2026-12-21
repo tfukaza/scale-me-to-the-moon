@@ -1,29 +1,6 @@
-import type { Kind, Offer } from './topology';
+import type { Kind } from './topology';
 import type { CacheLookup } from './cache-policy';
 import type { InstalledHop } from './connections';
-export const editOffsets: readonly number[] = [5, 20];
-export const editDelayMs = 40;
-const openingRush = [0];
-
-function rushOffsets(offer: Offer) {
-	return offer.rush ? offer.rush.offsets ?? openingRush : [];
-}
-
-/** Public reads in one simulated second. `surgeOffset` is seconds since the surge began. */
-export function rate(second: number, offer: Offer, peak: boolean, surgeOffset = -1) {
-	const wave = Math.sin(second * 0.73) * 3 + Math.sin(second * 1.91) * 2;
-	let rush = 1;
-	if (offer.rush && surgeOffset >= 0) {
-		for (const start of rushOffsets(offer)) {
-			if (surgeOffset >= start && surgeOffset < start + offer.rush.seconds) {
-				rush = offer.rush.multiplier;
-				break;
-			}
-		}
-	}
-	if (peak) return Math.round(offer.peak * rush + wave);
-	return Math.round(26 + Math.sin(second * 0.27) * 5 + wave);
-}
 /**
  * What one class of request asks of the floor. A level that serves several kinds of request at once (a watch page,
  * a video segment, an upload) lists them as profile data; the stations decide by `op` where each one goes.
@@ -60,8 +37,6 @@ export interface RequestClass {
 	readonly workMs?: number;
 	/** Whether the sender waits for the job to finish before its reply, instead of taking a receipt once it is queued. */
 	readonly waits?: boolean;
-	/** For a job: the simulated second by which it must be finished and stored. */
-	readonly dueBy?: number;
 	/** The queue lane the job belongs to. A queue set to one lane takes only that lane's jobs; an unset queue takes all. */
 	readonly lane?: string;
 	/**
@@ -86,12 +61,6 @@ export function classArrivals(c: Pick<RequestClass, 'from' | 'until' | 'perSecon
 	return count;
 }
 
-/** Jitter each visitor within its own interval so the count and order stay stable. */
-export function arrivalOffsetMs(index: number, count: number, draw: number) {
-	const spacing = 1000 / count;
-	const jitter = Math.min(50, spacing * 0.45);
-	return (index + 0.5) * spacing + (2 * draw - 1) * jitter;
-}
 function windowArrivals(perSecond: number, from: number, until: number | undefined, sec: number) {
 	const span = windowSpan(from, until, sec);
 	if (!span) return 0;
@@ -115,8 +84,7 @@ export function partialRushes(c: Pick<RequestClass, 'rushes'>, sec: number) {
 }
 
 export interface Trace {
-	manual?: boolean;
-	/** The request class this trace belongs to, on a level that lists classes. Unset traces are publishing traffic. */
+	/** The request class this trace belongs to. Unset on a request the engine makes itself, such as the read after a save. */
 	cls?: string;
 	op?: RequestOp;
 	sizeMB?: number;
@@ -133,12 +101,7 @@ export interface Trace {
 	batch?: number;
 	/** Small requests' worth of processing the request costs where it is served, when it is not one. */
 	work?: number;
-	catalog?: boolean;
-	ingressId?: string;
-	probeAt?: number;
-	audienceAt?: number;
 	failure?: string;
-	headline?: string;
 	id: number;
 	kind: 'read' | 'edit' | 'author';
 	key: number;
@@ -176,7 +139,6 @@ export interface Trace {
 	acknowledgedVersions?: Readonly<Record<string, number>>;
 	stale?: boolean;
 	cacheLookup?: CacheLookup;
-	idempotencyKey?: string;
 	committed?: boolean;
 	status?: number;
 	version: number;
@@ -184,32 +146,8 @@ export interface Trace {
 	ms: number;
 	ok: boolean;
 }
-/** The station to inspect for a failed request or a slow successful one.
- * Rejections carry the wait the station predicted, never time spent there.
- * A return can fail upstream of the final successful operation. */
-export function serviceFocus(trace: Trace) {
-	if (!trace.ok) {
-		const rejection = trace.steps.find(step => step.rejected);
-		if (rejection) return rejection;
-		const lost = trace.replies?.find(hop => hop.lost);
-		if (lost) return trace.steps.findLast(step => step.name === lost.from);
-		return trace.steps.at(-1);
-	}
-	let longest: Trace['steps'][number] | undefined;
-	for (const step of trace.steps) {
-		if (!step.rejected && step.wait > (longest?.wait ?? 0)) longest = step;
-	}
-	return longest;
-}
-
 export function recordReply(t: Trace, from: string, to: string, at: number, lost = false) {
 	(t.replies ??= []).push({ from, to, at, lost });
 	if (lost) t.failure = 'Reply lost from ' + from + ' to ' + to +
 		(t.committed ? ' after commit. Outcome unknown to caller.' : '.');
-}
-export interface Entry {
-	time: number;
-	tag: string;
-	text: string;
-	trace?: Trace;
 }

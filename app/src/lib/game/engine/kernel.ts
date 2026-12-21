@@ -13,7 +13,6 @@ import type { LockReservations } from '../resources/locks';
 
 /** A cache's copies, keyed `dataset/key`, oldest first. */
 export type CacheItems = Map<string, { record: StoredRecord; dataset: string; expires: number }>;
-export type CacheMeter = { hits: number; misses: number; expired: number; evicted: number; invalidated?: number };
 /** Edits a write-behind cache has acknowledged and not yet written, keyed like its copies (`dataset/key`). */
 export type WriteBuffer = Map<string, BufferedWrite>;
 /**
@@ -31,21 +30,14 @@ export function landFlight(k: Pick<Kernel, 'flights' | 'schedule' | 'traffic'>, 
 		k.schedule(at, { kind: 'arrival', trace, hop });
 	}
 }
-export type WriteReceipt = { dataset: string; key: number; record: StoredRecord };
 
-/** One machine's processor and how many requests it turned away this second. Plain data, saved with the run. */
+/** One machine's processor and how many connections it refused this second. Plain data, saved with the run. */
 export interface ServiceState extends Processor {
-	rejections?: { second: number; count: number };
 	/** New connections a database refused this second. */
 	refusals?: { second: number; count: number };
-	/** Requests a machine with an admission limit has let in this second. */
-	admitted?: { second: number; count: number };
 }
 /** A machine of a publishing floor: its processor, its counters and, for a cache, its copies. */
 export interface MachineState extends ServiceState {
-	processed: number;
-	arrivals: number;
-	incoming: number;
 	cache: CacheItems;
 	forwarded: number;
 }
@@ -60,8 +52,6 @@ export interface Floor extends RequestEquipment {
 	route(at: number): Connections;
 	/** The next round-robin position at forwarding machine `id`. */
 	cursor(id: string): number;
-	/** Buffered edits that will never reach the database: the cache went down or lost its route. */
-	lost?(cache: string, writes: readonly BufferedWrite[], at: number): void;
 	/** The floor's job queues and worker slots, on a floor that runs background jobs. */
 	jobs?: MediaJobs;
 	/** View counting: the batches event logs hold, on floors that count views. */
@@ -89,19 +79,14 @@ export interface Floor extends RequestEquipment {
 	lostAt(id: string, from: number, until: number): number | undefined;
 }
 
-/** A floor that serves a publication: its records, write receipts, caches and write buffers. */
+/** A floor that serves a publication: its records, caches and write buffers. */
 export interface Host extends Floor {
 	records: Records;
-	receipts: Map<string, WriteReceipt>;
-	sharedPublication: boolean;
 	cache(id: string): CacheItems;
-	cacheMeter(id: string): CacheMeter;
 	advanceRecords(at: number): void;
 	lookup?(trace: Trace, hit: boolean, cache: string, at: number): void;
-	commit?(trace: Trace, replay: boolean): void;
 	/** The write buffer of a write-behind cache. Without it, write-behind edits are refused. */
 	writeBuffer?(id: string): WriteBuffer;
-	invalidated?(cache: string, at: number): void;
 }
 
 /** What a station can reach: everything the model supplies, plus the request path every station sends on. */
@@ -136,8 +121,4 @@ export interface Capacity extends Service {
 	/** `db` accepts one more connection. */
 	open(db: string): void;
 	window(db: string): DatabaseWindow;
-	/** `db` or a pool in front of it turned a query away. */
-	refused(trace: Trace, reason: 'connectionRefusals' | 'poolTimeouts'): void;
-	/** A query took a pooled connection to `db`. */
-	pooled(trace: Trace, db: string): void;
 }

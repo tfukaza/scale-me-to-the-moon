@@ -22,8 +22,6 @@ interface Reader {
 	records: Table;
 	readyAt: number;
 	transfer?: Transfer;
-	/** Records the copy confirmed to its writer one by one, which a transfer sent earlier must not undo. */
-	confirmed?: Table;
 }
 /** How a database's copies trail it. Profile data. */
 export interface CopyTiming {
@@ -40,9 +38,7 @@ export interface StorageState {
 	databases: Record<string, Database>;
 	readers: Record<string, Reader>;
 	acknowledged?: Record<number, Readonly<Record<string, number>>>;
-	publication?: Record<number, string>;
 	wires?: Record<string, RequestLink>;
-	lastFailover?: { source: string; target: string; lost: { key: number; acknowledged: number; recovered: number }[] };
 	pending: { source: string; key: number; record: StoredRecord; due: number }[];
 }
 export const newStorage = (): StorageState => ({ databases: {}, readers: {}, pending: [] });
@@ -88,35 +84,19 @@ interface ReadPromise {
 	version: number;
 }
 export function machineDataset(node: Machine, board: Board) {
-	if (node.kind === 'primary') return node.datasetId ?? node.id;
-	const source = sourceFor(node, board);
-	return board.nodes.find(candidate => candidate.id === source)?.datasetId ?? source;
+	return node.kind === 'primary' ? node.id : sourceFor(node, board);
 }
 export function datasetFor(source: Machine, targets: readonly Machine[], board: Board, key?: number) {
 	const reader = targets.find((n) => n.kind === 'replica');
 	const shard = key === undefined ? undefined : ownerOf(targets, key, isShard);
 	const writer = shard?.id ?? source.writerId ?? writerFor(source, targets)?.id;
-	return writer ? board.nodes.find(candidate => candidate.id === writer)?.datasetId ?? writer
-		: reader && machineDataset(reader, board);
+	return writer || (reader && machineDataset(reader, board));
 }
 export class Records {
 	private readonly eligible: Machine[] = [];
 	constructor(readonly state: StorageState, private readonly timing: CopyTiming = snapshotCopies) {}
-	trackRead(trace: Trace, sharedPublication = false) {
+	trackRead(trace: Trace) {
 		trace.acknowledgedVersions = this.state.acknowledged?.[trace.key];
-		if (!sharedPublication) return;
-		const publication = this.state.publication?.[trace.key];
-		if (publication) {
-			trace.expectedDataset = publication;
-			return;
-		}
-		// Older saves recorded per-dataset versions without tracking the last publication.
-		let known: string | undefined;
-		for (const dataset in trace.acknowledgedVersions) {
-			if (known !== undefined) return;
-			known = dataset;
-		}
-		trace.expectedDataset = known;
 	}
 	observeReply(trace: Trace) {
 		if (trace.kind === 'edit' && trace.committed && trace.ok && trace.dataset) {
@@ -139,15 +119,9 @@ export class Records {
 		const previous = acknowledged[key];
 		if ((previous?.[dataset] ?? 1) >= version) return;
 		acknowledged[key] = { ...previous, [dataset]: version };
-		(this.state.publication ??= {})[key] = dataset;
 	}
 	private database(id: string) {
 		return (this.state.databases[id] ??= { records: {}, mature: {}, generation: 0 });
-	}
-	seed(id: string, key: number, record: StoredRecord) {
-		const db = this.database(id);
-		db.mature[key] = db.records[key] = record;
-		db.generation++;
 	}
 	write(id: string, key: number, now: number, headline?: string) {
 		const record = { version: this.nextVersion(id, key), headline };
@@ -177,13 +151,7 @@ export class Records {
 		this.state.pending.push({ source: id, key, record, due: now + this.timing.settleMs });
 		return true;
 	}
-	advance(
-		now: number,
-		board: Board,
-		failedWire?: string,
-		offlineSource?: string,
-		send?: (source: string, target: string, at: number) => number | null,
-	) {
+	advance(now: number, board: Board, send?: (source: string, target: string, at: number) => number | null) {
 		let remaining = 0;
 		for (const change of this.state.pending) {
 			if (change.due > now) this.state.pending[remaining++] = change;
@@ -196,11 +164,6 @@ export class Records {
 		this.state.pending.length = remaining;
 		for (const node of board.nodes) {
 			if (node.kind !== 'replica') continue;
-			if (node.id === offlineSource) {
-				const reader = this.state.readers[node.id];
-				if (reader) delete reader.transfer;
-				continue;
-			}
 			const source = sourceFor(node, board);
 			if (!source || !board.nodes.some((n) => n.id === source && n.kind === 'primary')) continue;
 			const db = this.database(source);
@@ -213,9 +176,9 @@ export class Records {
 					readyAt: now + this.timing.warmupMs,
 				};
 			const wire = node.replicationCable
-				? board.links.find(([from, to, id]) => from === source && to === node.id && (!failedWire || id !== failedWire))
+				? board.links.find(([from, to]) => from === source && to === node.id)
 				: undefined;
-			const live = source !== offlineSource && (!node.replicationCable || !!wire) && !node.replicationPaused;
+			const live = !node.replicationCable || !!wire;
 			if (!live) {
 				delete reader.transfer;
 				if (reader.generation < 0) reader.readyAt = now + this.timing.warmupMs;
@@ -239,103 +202,11 @@ export class Records {
 			}
 		}
 	}
-	/** A transfer reaches its copy, which now holds what the writer sent and anything it confirmed since. */
+	/** A transfer reaches its copy, which now holds what the writer sent. */
 	private land(reader: Reader, transfer: Transfer) {
 		reader.records = transfer.records;
 		reader.generation = transfer.generation;
 		delete reader.transfer;
-		const confirmed = reader.confirmed;
-		if (!confirmed) return;
-		let newer = false;
-		for (const name in confirmed) {
-			const key = Number(name);
-			if (confirmed[key].version > (reader.records[key]?.version ?? 0)) {
-				reader.records[key] = confirmed[key];
-				newer = true;
-			} else delete confirmed[key];
-		}
-		if (!newer) delete reader.confirmed;
-	}
-	/**
-	 * The transfer on its way to copy `id` arrives at `now`, for a host that acts at the moment a transfer is due
-	 * instead of waiting for the next `advance`. With `live` false its cable or its writer went away on the
-	 * way, and the transfer is lost. True when the copy took it.
-	 */
-	deliver(id: string, now: number, live = true) {
-		const reader = this.state.readers[id], transfer = reader?.transfer;
-		if (!transfer || transfer.due > now) return false;
-		if (!live) {
-			delete reader.transfer;
-			return false;
-		}
-		this.land(reader, transfer);
-		return true;
-	}
-	/**
-	 * A synchronous commit: copy `id` takes `key` as its writer `source` holds it now and confirms it, without
-	 * waiting for the next transfer. False when `id` is not a copy of `source`.
-	 */
-	confirm(source: string, id: string, key: number) {
-		const reader = this.state.readers[id], record = this.state.databases[source]?.records[key];
-		if (!reader || reader.source !== source || !record) return false;
-		if ((reader.records[key]?.version ?? 0) >= record.version) return true;
-		reader.records[key] = record;
-		(reader.confirmed ??= {})[key] = record;
-		return true;
-	}
-	promote(node: Machine) {
-		const reader = this.state.readers[node.id];
-		if (
-			node.kind !== 'replica' ||
-			!reader ||
-			reader.generation < 0 ||
-			(node.sourceId && node.sourceId !== reader.source)
-		)
-			return false;
-		this.state.databases[node.id] = {
-			records: { ...reader.records },
-			mature: { ...reader.records },
-			generation: 1,
-		};
-		delete this.state.readers[node.id];
-		node.kind = 'primary';
-		node.label = 'Promoted writer ' + node.id;
-		delete node.sourceId;
-		delete node.datasetId;
-		delete node.replicationPaused;
-		delete node.replicationCable;
-		return true;
-	}
-	/** Promote a wired, initialized copy during a confirmed writer outage. */
-	failover(board: Board, reader: Machine, failed: string) {
-		const former = board.nodes.find(node => node.id === failed && node.kind === 'primary');
-		const replication = board.links.find(([from, to]) => from === failed && to === reader.id);
-		if (!former || !replication || sourceFor(reader, board) !== failed || !this.promote(reader)) return false;
-		const dataset = former.datasetId ?? failed;
-		reader.datasetId = former.datasetId = dataset;
-		former.kind = 'replica';
-		former.label = 'Fenced former writer ' + failed;
-		former.sourceId = reader.id;
-		former.replicationCable = true;
-		const previous = this.state.databases[failed];
-		const promoted = this.state.databases[reader.id];
-		promoted.versionFloor = {};
-		for (const [key, record] of Object.entries(previous?.records ?? {})) promoted.versionFloor[Number(key)] = record.version;
-		const lost: NonNullable<StorageState['lastFailover']>['lost'] = [];
-		for (const [key, versions] of Object.entries(this.state.acknowledged ?? {})) {
-			const acknowledged = versions[dataset];
-			const recovered = promoted.records[Number(key)]?.version ?? 1;
-			if (acknowledged > recovered) lost.push({ key: Number(key), acknowledged, recovered });
-		}
-		this.state.lastFailover = { source: failed, target: reader.id, lost };
-		replication[0] = reader.id;
-		replication[1] = failed;
-		delete this.state.databases[failed];
-		this.state.pending = this.state.pending.filter(change => change.source !== failed);
-		for (const node of board.nodes) if (node.writerId === failed && board.links.some(([a,b]) => a === node.id && b === reader.id))
-			node.writerId = reader.id;
-
-		return true;
 	}
 	target(
 		source: Machine,

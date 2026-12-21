@@ -1,4 +1,3 @@
-import { RegionalNetwork, regionOf, connects } from '../game/infrastructure/regions';
 import { compatible, cableMismatch, type Board, type Machine } from './topology';
 
 export interface InstalledHop {
@@ -12,7 +11,6 @@ function forwardingTarget(candidates: readonly Machine[], cursor: number): Machi
 }
 
 export class Connections {
-	readonly network?: RegionalNetwork;
 	private machines: Map<string, Machine>;
 	private cables = new Map<string, string | undefined>();
 	private blockedReplies = new Set<string>();
@@ -22,13 +20,11 @@ export class Connections {
 	private forwarding = new Map<string, Machine[]>();
 	constructor(
 		board: Board,
-		offline: (id: string) => boolean = () => false,
 		/** Machines every route leaves out, such as a site without power once health checks have noticed. */
 		gone: (id: string) => boolean = () => false,
 	) {
 		const nodes = new Map(board.nodes.map((n) => [n.id, n]));
 		this.machines = nodes;
-		if (board.infrastructure) this.network = new RegionalNetwork(board.infrastructure);
 		const reaches = (start: string, target: string) => {
 			const seen = new Set<string>(), visit = [start];
 			while (visit.length) {
@@ -45,13 +41,6 @@ export class Connections {
 			const dest = nodes.get(to);
 			const source = nodes.get(from);
 			if (!source || !dest) continue;
-			if (regionOf(source) !== regionOf(dest) &&
-				!this.network?.plan.links.some(l => connects(l, regionOf(source), regionOf(dest)))) {
-				const reason = 'Install a private inter-region link.';
-				this.invalid.set(from, [reason]);
-				this.failures.set(from, { next: dest, reason, rejected: true });
-				continue;
-			}
 			this.cables.set(from + '>' + to, id);
 			if (replyPolicy === 'block') this.blockedReplies.add(from + '>' + to);
 			if (!compatible(source.kind, dest.kind)) {
@@ -87,23 +76,10 @@ export class Connections {
 				}
 				this.forwarding.set(
 					node.id,
-					this.from(node.id).filter((n) =>
-						n.kind === 'app'
-							? node.kind !== 'balance' || node.healthChecks === false || !offline(n.id)
-							: this.next(n.id).length > 0,
-					),
+					this.from(node.id).filter((n) => n.kind === 'app' || this.next(n.id).length > 0),
 				);
 			}
 		}
-	}
-	inspect(node: Machine, version?: number) {
-		const replica = node.kind === 'replica';
-		const primaries = (replica ? [...this.machines.values()] : this.from(node.id)).filter(n => n.kind === 'primary');
-		const count = this.next(node.id).length;
-		return {kind: node.kind, primaries, version, writer: node.writerId ?? primaries[0]?.id,
-			source: node.sourceId ?? primaries[0]?.id, paused: !!node.replicationPaused,
-			web: node.kind === 'balance' ? count + (count === 1 ? ' eligible web target.' : ' eligible web targets.') : '',
-			issues: this.diagnostics(node.id)};
 	}
 	machine(id: string) { return this.machines.get(id); }
 	wire(a: string,b: string) { return this.cables.get(a + '>' + b); }
@@ -133,38 +109,5 @@ export class Connections {
 	}
 	next(id: string) {
 		return this.forwarding.get(id) ?? [];
-	}
-	/** Concrete public routes for services that submit work to a particular backend. */
-	servicePaths(client: Machine, backend: 'counter' | 'primary') {
-		const paths: Machine[][] = [];
-		const path = [client];
-		const visit = (node: Machine) => {
-			if (node.kind === 'app') {
-				const dest = this.from(node.id).find(n => n.kind === backend &&
-					(backend !== 'primary' || !node.writerId || n.id === node.writerId));
-				if (dest) paths.push([...path, dest]);
-				return;
-			}
-			for (const next of this.next(node.id)) {
-				path.push(next);
-				visit(next);
-				path.pop();
-			}
-		};
-		visit(client);
-		return paths;
-	}
-	reachableApps(source: string) {
-		const found = new Set<Machine>();
-		const visited = new Set<string>();
-		const visit = (id: string) => {
-			if (visited.has(id)) return;
-			visited.add(id);
-			for (const n of this.next(id))
-				if (n.kind === 'app') found.add(n);
-				else visit(n.id);
-		};
-		visit(source);
-		return [...found];
 	}
 }

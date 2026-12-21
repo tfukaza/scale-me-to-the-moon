@@ -63,6 +63,6 @@ export function routeStore(k: Kernel, t: Trace, source: Machine, at: number, cac
 	const reason = t.kind === 'edit' ? 'Commit edit to writer' : db.kind === 'replica' ? 'Read selected replica' : 'Read configured writer';
 	// A store reached only through a pooler is queried on one of the pooler's connections.
 	const pooler = direct.includes(db) ? undefined : direct.find(target => isPooler(target) && targets(k, target).includes(db));
-	if (pooler) k.path.hop(t, source, pooler, at, { role: 'pool', store: db.id, cache, aside, reason });
-	else k.path.hop(t, source, db, at, { role: 'store', via: source.id, cache, aside, reason });
+	if (pooler) k.path.hop(t, source, pooler, at, { store: db.id, cache, aside, reason });
+	else k.path.hop(t, source, db, at, { via: source.id, cache, aside, reason });
 }

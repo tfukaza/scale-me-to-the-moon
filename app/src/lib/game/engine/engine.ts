@@ -60,7 +60,7 @@ export class Engine<E extends object, C = undefined, S = unknown> {
 	readonly linkLoss: LinkLosses;
 	readonly intervalMs: number;
 	readonly durationMs?: number;
-	private readonly world: SimulationWorld<Map<string, S>, E | Tick<C>, number>;
+	private readonly world: SimulationWorld<Map<string, S>, E | Tick<C>>;
 	private readonly streams = new Map<string, number>();
 	private closedCount = 0;
 	private begun = false;
@@ -71,14 +71,13 @@ export class Engine<E extends object, C = undefined, S = unknown> {
 		this.linkLoss = new LinkLosses(options.linkLoss ?? [], name => this.stream(name));
 		if (!(this.intervalMs > 0) || !Number.isFinite(this.intervalMs)) throw new RangeError('Invalid interval');
 		if (this.durationMs !== undefined && !(this.durationMs > 0)) throw new RangeError('Invalid duration');
-		this.world = createWorld<Map<string, S>, E | Tick<C>, number>({
+		this.world = createWorld<Map<string, S>, E | Tick<C>>({
 			initial: () => new Map(),
 			handle: (_, event, world) => {
 				if (!isTick(event)) return this.model.handle(world.timeMs, event);
 				if (event.clock === 'open') return this.open();
 				this.close(event.index, event.carried);
 			},
-			view: states => states.size,
 		}, seed);
 		for (const { at, event } of options.commands ?? []) this.world.apply(event, at);
 		this.world.apply({ clock: 'open' });
@@ -100,13 +99,10 @@ export class Engine<E extends object, C = undefined, S = unknown> {
 
 	/** The simulated clock in milliseconds. */
 	get now() { return this.world.timeMs; }
-	get nextEventTime() { return this.world.nextEventTime; }
 	/** The interval the clock stands in. On a boundary this is the one about to begin. */
 	get interval() { return Math.floor(this.world.timeMs / this.intervalMs); }
 	/** Whether the interval the clock stands in has opened. It has not when the clock rests on a boundary. */
 	get opened() { return this.begun; }
-	/** How many intervals have closed since this engine was built or restored. */
-	get closed() { return this.closedCount; }
 	get done() { return this.durationMs !== undefined && this.world.timeMs >= this.durationMs; }
 	/** Plain per-machine state, saved and restored with the run. */
 	get states() { return this.world.data; }
@@ -129,8 +125,6 @@ export class Engine<E extends object, C = undefined, S = unknown> {
 	eachPending(visit: (event: E) => void) {
 		for (const { value } of this.world.pendingEvents()) if (!isTick(value)) visit(value);
 	}
-	/** A command takes effect at `at`, before the deliveries of that moment. */
-	apply(command: E, at?: number) { this.world.apply(command, at); }
 
 	/**
 	 * Runs the simulation up to `until` ms, or to the end of the run if that comes first. An interval that ends

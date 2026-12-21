@@ -1,7 +1,6 @@
 import { PublicIngress } from '../../factory/public-ingress';
 import { Factory } from '../../factory/engine';
-import { newService } from '../../factory/service';
-import { copyBoard, hourly, link, machines, place, spotPrice, uninstall, type Board, type Kind, type Machine, type Offer, tileSize } from '../../factory/topology';
+import { copyBoard, hourly, link, machines, place, spotPrice, uninstall, type Board, type Kind, type Machine, tileSize } from '../../factory/topology';
 import { requestDirection } from './floor-board';
 import type { RequestClass } from '../../factory/workload';
 import type { SiteOutage } from '../engine/faults';
@@ -132,12 +131,8 @@ export class LiveWorld {
 		this.meters = new Meters(setup.classes, this.sampleMs, setup.meters, setup.economy);
 		this.streak = new Streak(setup.goals, setup.holdMs);
 		this.force(0);
-		const keys = Math.max(1, ...setup.classes.map(c => c.keys));
-		const offer: Offer = { id: 'live', name: 'Live service', client: '', number: '', description: '', peak: 0, hot: 0, keys,
-			budget: Infinity, reward: 0, mix: '' };
 		const live = this;
-		this.factory = new Factory(board, offer, setup.seed, newService('online'), {
-			readsPerSecond: () => 0, hot: 0,
+		this.factory = new Factory(board, setup.seed, {
 			get classes() { return live.classesNow; },
 			get outages() { return live.outagesNow; },
 		}, setup.dns && new PublicIngress(setup.dns.ttlMs / 1000));

@@ -1,10 +1,7 @@
 import type { DatabaseActivity } from './database-window';
 import { missedDeadline } from '../game/resources/deadline';
 
-/**
- * A pool as plain data: what a save holds, and what a floor that keeps its state as plain data holds between
- * calls (see `ConnectionPool.over`).
- */
+/** A pool as plain data: what a save holds. */
 export interface SavedConnectionPool {
 	size: number;
 	/** null stands for an unbounded wait, which JSON cannot hold. */
@@ -34,9 +31,7 @@ export interface ConnectionReading {
 	/** New connections a database refused in the last few seconds. */
 	refused?: number;
 	/** A database's cores, the busy connections it runs at full speed, and what it did over the last few seconds. */
-	database?: { cores: number; efficient: number; activity: DatabaseActivity;
-		/** True for the reading kept after a run: the worst of each figure across the surge, with asked and answered from its busiest second. */
-		peak?: boolean };
+	database?: { cores: number; efficient: number; activity: DatabaseActivity };
 }
 
 /**
@@ -59,17 +54,13 @@ function firstAfter(sorted: readonly number[], at: number) {
 	return low;
 }
 
-/** The pool over each plain state handed to `ConnectionPool.over`, so a floor gets the same one back. */
-const shared = new WeakMap<SavedConnectionPool, ConnectionPool>();
-
 /**
  * A caller-side database connection pool, like pg.Pool in a Node.js process or PgBouncer's server pool.
  * Connections open lazily, up to `size`, and stay open once opened, so the database keeps counting them
  * even when idle. A query borrows one for its whole time at the database. When every open connection is
  * busy and the pool is full, callers wait for the first one to free, up to `waitMs`.
  *
- * Every pool in the game is this class. Its state is one plain object: a floor whose world is plain data
- * keeps that object and asks for the pool over it.
+ * Every pool in the game is this class. Its state is one plain object.
  */
 export class ConnectionPool {
 	private readonly state: SavedConnectionPool;
@@ -86,26 +77,15 @@ export class ConnectionPool {
 			waited: 0, timeouts: 0, longestWait: 0 };
 	}
 
-	/** The pool whose state is `state`. It works on that object itself, which can be saved or cloned at any moment. */
-	static over(state: SavedConnectionPool) {
-		let pool = shared.get(state);
-		if (!pool) shared.set(state, pool = new ConnectionPool(state));
-		return pool;
-	}
-
 	/** `size` can change mid-run when the caller is resized; connections opened above it stay open (see `resize`). */
 	get size() { return this.state.size; }
 	set size(size: number) { this.state.size = size; }
 	get waitMs() { return this.state.waitMs ?? Infinity; }
 	set waitMs(ms: number) { this.state.waitMs = Number.isFinite(ms) ? ms : null; }
 	get opened() { return this.state.free.length; }
-	/** The most connections busy at once, and the most callers queued at once, since the meters began. */
-	get peakBusy() { return this.state.peakBusy; }
-	get peakQueued() { return this.state.peakQueued; }
 	/** Callers that waited and got a connection, and those that gave up, since the meters began. */
 	get waited() { return this.state.waited; }
 	get timeouts() { return this.state.timeouts; }
-	get longestWait() { return this.state.longestWait; }
 
 	/** Connections busy at `at`. */
 	inUse(at: number) {
@@ -169,12 +149,6 @@ export class ConnectionPool {
 		}
 	}
 
-	/** All open connections are volatile. Historical meters survive a restart. */
-	disconnect() {
-		this.state.free.length = 0;
-		this.state.queue.length = 0;
-	}
-
 	/** Holds the granted connection until `end`, opening it first when the grant asked for a new one. */
 	commit(grant: ConnectionGrant, end: number) {
 		const state = this.state;
@@ -212,8 +186,7 @@ export class ConnectionPool {
 	}
 
 	static restore(saved: SavedConnectionPool) {
-		// A save from before pools counted their queue has none.
-		return new ConnectionPool({ ...saved, free: saved.free.slice(), queue: (saved.queue ?? []).slice(), peakQueued: saved.peakQueued ?? 0 });
+		return new ConnectionPool({ ...saved, free: saved.free.slice(), queue: saved.queue.slice() });
 	}
 }
 
@@ -256,8 +229,3 @@ export function connectionEfficiency(active: number, level: number) {
 export const flatQueryMs = 100;
 /** How long a caller waits for a connection on a floor whose databases each lend from one pool of their own. */
 export const defaultPoolWaitMs = 150;
-/**
- * The Sandbox's connection limit for a database nobody has tuned: as many as it serves at full speed. A higher
- * limit lets more queries in at once and slows every one of them; a lower one makes callers wait for a turn.
- */
-export const defaultLimit = (level: number) => efficientConnectionsPerLevel * level;

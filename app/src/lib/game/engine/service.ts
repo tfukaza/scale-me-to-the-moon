@@ -7,7 +7,7 @@ import type { Service, ServiceState } from './kernel';
  */
 export function steadyService(engine: { readonly states: Map<string, ServiceState>; readonly interval: number }): Service {
 	return {
-		faults: new Faults(() => null),
+		faults: new Faults(),
 		machine(id) {
 			let state = engine.states.get(id);
 			if (!state) engine.states.set(id, state = { free: 0 });

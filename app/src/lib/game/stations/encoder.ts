@@ -72,8 +72,8 @@ export class EncoderStation implements Station {
 				return k.finish(trace, at, false);
 			}
 			if (store.kind === 'cache')
-				return k.path.hop(trace, worker, store, at, { role: 'lookup', app: worker.id, set: true, reason: 'Set feed copy of post ' + job.key });
-			k.path.hop(trace, worker, store, at, { role: 'store', via: worker.id, reason: copy ? 'Write feed copy of post ' + job.key : 'Store transcoded video ' + job.key });
+				return k.path.hop(trace, worker, store, at, { app: worker.id, set: true, reason: 'Set feed copy of post ' + job.key });
+			k.path.hop(trace, worker, store, at, { via: worker.id, reason: copy ? 'Write feed copy of post ' + job.key : 'Store transcoded video ' + job.key });
 		}, (job, outcome) => {
 			// The sender of a job the queue gave up on hears so; a job that will be handed out again keeps it waiting.
 			if (outcome !== 'retry' && job.waiter) k.path.reject(job.waiter, at, 'The queue gave up on the job after ' + job.attempts + ' deliveries.');

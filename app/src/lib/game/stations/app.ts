@@ -95,7 +95,7 @@ export class AppStation implements Station {
 
 	/** The platform takes the request in again for its next stretch of modules. */
 	private carryOn(t: Trace, app: Machine, at: number, k: Kernel, reason: string) {
-		k.schedule(at, { kind: 'arrival', trace: t, hop: { node: app.id, role: 'web', reason } });
+		k.schedule(at, { kind: 'arrival', trace: t, hop: { node: app.id, reason } });
 	}
 
 	/**
@@ -120,21 +120,21 @@ export class AppStation implements Station {
 		t.list = !!walk && 'call' in walk.end && !!walk.end.list && t.kind !== 'edit';
 		// A read that already carries its record hands it to the cache to keep: the fill of a cache-aside read.
 		if (cache && t.kind !== 'edit' && walk?.loaded && t.dataset)
-			return k.path.hop(t, app, cache, at, { role: 'lookup', app: app.id, set: true, reason: 'Set cached key ' + t.key });
+			return k.path.hop(t, app, cache, at, { app: app.id, set: true, reason: 'Set cached key ' + t.key });
 		if (t.kind === 'read' && !t.expectedDataset && (t.sources ?? 1) < 2) {
 			const cacheTargets = cache ? stores(k, cache) : undefined;
 			const appDataset = datasetFor(app, stores(k, app), k.board, t.key);
 			const cacheDataset = cache && selfFetching(k, cache) ? datasetFor(cache, cacheTargets ?? [], k.board, t.key) : undefined;
-			t.expectedDataset = k.sharedPublication ? appDataset ?? cacheDataset : cacheDataset ?? appDataset;
+			t.expectedDataset = cacheDataset ?? appDataset;
 		}
 		if (cache && t.kind === 'edit') {
 			const writes = cacheWrites(cache);
 			if (writes === 'behind' || (writes === 'through' && selfFetching(k, cache)))
-				return k.path.hop(t, app, cache, at, { role: 'lookup', app: app.id,
+				return k.path.hop(t, app, cache, at, { app: app.id,
 					reason: (writes === 'behind' ? 'Write edit to cache · key ' : 'Write edit through cache · key ') + t.key });
 		}
 		if (cache && t.kind !== 'edit' && !(t.kind === 'author' && k.board.authorPrimary))
-			k.path.hop(t, app, cache, at, { role: 'lookup', app: app.id, reason: 'Look up key ' + t.key });
+			k.path.hop(t, app, cache, at, { app: app.id, reason: 'Look up key ' + t.key });
 		else routeStore(k, t, app, at, undefined, undefined, reach, this.asker(t, app, reach));
 	}
 
@@ -209,7 +209,7 @@ export class AppStation implements Station {
 		if (writes !== 'through' || selfFetching(k, cache)) return false;
 		// Write-through from the app: SET the committed record, then acknowledge the edit.
 		t.path!.length = t.path!.lastIndexOf(link);
-		k.path.hop(t, app, cache, at, { role: 'lookup', app: app.id, reason: 'Update cached key ' + t.key });
+		k.path.hop(t, app, cache, at, { app: app.id, reason: 'Update cached key ' + t.key });
 		return true;
 	}
 }

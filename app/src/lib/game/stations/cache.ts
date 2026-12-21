@@ -26,7 +26,7 @@ export class CacheStation implements Station {
 		if (t.kind === 'edit') return this.write(t, cache, at, k);
 		if (hop.set && t.dataset) {
 			// The caller read the record elsewhere and hands it over to keep, like a Redis SET after a miss.
-			this.keep(cache, t.dataset, t.key, { version: t.version, headline: t.headline, ...(t.got && t.got > 1 ? { rows: t.got } : {}) }, at, k);
+			this.keep(cache, t.dataset, t.key, { version: t.version, ...(t.got && t.got > 1 ? { rows: t.got } : {}) }, at, k);
 			t.steps.at(-1)!.operation = 'Cache set · key ' + t.key;
 			return k.path.reply(t, at);
 		}
@@ -35,38 +35,23 @@ export class CacheStation implements Station {
 		const dataset = datasetFor(source, stores(k, source), k.board, t.key);
 		const items = k.cache(cache.id);
 		const key = (dataset ?? '') + '/' + t.key;
-		const meter = k.cacheMeter(cache.id);
-		while (items.size > (cache.cachePolicy ?? defaultCachePolicy).entries) {
-			items.delete(items.keys().next().value!);
-			meter.evicted++;
-		}
-		const legacyKey = '/' + t.key;
+		while (items.size > (cache.cachePolicy ?? defaultCachePolicy).entries) items.delete(items.keys().next().value!);
 		// A write-behind cache always serves the edits it has not written yet, even if their copy was evicted.
 		const buffered = k.writeBuffer?.(cache.id).get(key);
 		const held = items.get(key);
 		if (buffered && (!held || !cacheIsLive(held.expires, at) || held.record.version < buffered.record.version))
 			this.keep(cache, buffered.dataset, t.key, buffered.record, at, k);
-		const item = items.get(key) ?? items.get(legacyKey);
-		if (item && !item.dataset && dataset) {
-			items.delete(legacyKey);
-			item.dataset = dataset;
-			items.set(key, item);
-		}
+		const item = items.get(key);
 		t.cacheLookup = item ? cacheLookup(at, item.expires, item.record.version) : { outcome: 'cold' };
 		if (item && t.cacheLookup.outcome === 'hit') {
-			meter.hits++;
 			lookup(items, key, at, cache.cachePolicy?.eviction === 'fifo');
-			t.version = item.record.version; t.headline = item.record.headline; t.dataset = item.dataset;
+			t.version = item.record.version; t.dataset = item.dataset;
 			t.got = item.record.rows ?? 1;
 			t.steps.at(-1)!.operation = 'Cache hit · key ' + t.key;
 			k.lookup?.(t, true, cache.id, at);
 			k.path.reply(t, at);
 		} else {
-			meter.misses++;
-			if (item) {
-				items.delete(key);
-				meter.expired++;
-			}
+			if (item) items.delete(key);
 			t.steps.at(-1)!.operation = t.cacheLookup.outcome === 'expired'
 				? 'Cache miss · expired key ' + t.key : 'Cache miss · key ' + t.key;
 			k.lookup?.(t, false, cache.id, at);
@@ -104,9 +89,6 @@ export class CacheStation implements Station {
 		}
 		if (message.kind !== 'evict' || !k.online(cache.id, at)) return false;
 		k.cache(cache.id).delete(message.fill.dataset + '/' + message.fill.key);
-		const meter = k.cacheMeter(cache.id);
-		meter.invalidated = (meter.invalidated ?? 0) + 1;
-		k.invalidated?.(cache.id, at);
 		return true;
 	}
 
@@ -138,17 +120,13 @@ export class CacheStation implements Station {
 	powerLost(cache: Machine, at: number, k: Kernel) {
 		k.cache(cache.id).clear();
 		for (const [id, flight] of [...k.flights]) if (flight.cache === cache.id) landFlight(k, id, at);
-		const buffer = k.writeBuffer?.(cache.id);
-		if (!buffer?.size) return;
-		const lost = [...buffer.values()];
-		buffer.clear();
-		k.lost?.(cache.id, lost, at);
+		k.writeBuffer?.(cache.id).clear();
 	}
 
 	/** An edit that reaches the cache: a write-through SET, a write through the cache to its database, or a write-behind. */
 	private write(t: Trace, cache: Machine, at: number, k: Kernel) {
 		if (t.committed) {
-			this.keep(cache, t.dataset!, t.key, { version: t.version, headline: t.headline }, at, k);
+			this.keep(cache, t.dataset!, t.key, { version: t.version }, at, k);
 			t.steps.at(-1)!.operation = 'Cache set · key ' + t.key;
 			return k.path.reply(t, at);
 		}
@@ -158,19 +136,13 @@ export class CacheStation implements Station {
 		if (!writer || !buffer)
 			return k.path.reject(t, at, cache.label + ' writes edits behind but has no cable to a primary database to write them to.');
 		const dataset = machineDataset(writer, k.board) ?? writer.id;
-		const receipt = t.idempotencyKey ? k.receipts.get(t.idempotencyKey) : undefined;
-		const record = receipt?.record ?? { version: k.records.reserveVersion(writer.id, t.key), headline: t.headline };
-		if (!receipt) {
-			buffer.set(dataset + '/' + t.key, { writer: writer.id, dataset, key: t.key, record, since: at });
-			if (t.idempotencyKey) k.receipts.set(t.idempotencyKey, { dataset: writer.id, key: t.key, record });
-		}
+		const record = { version: k.records.reserveVersion(writer.id, t.key) };
+		buffer.set(dataset + '/' + t.key, { writer: writer.id, dataset, key: t.key, record });
 		this.keep(cache, dataset, t.key, record, at, k);
 		t.dataset = dataset;
 		t.committed = true;
 		t.version = record.version;
-		t.headline = record.headline;
 		t.steps.at(-1)!.operation = 'Buffered edit · key ' + t.key;
-		k.commit?.(t, !!receipt);
 		k.path.reply(t, at);
 	}
 
@@ -179,7 +151,6 @@ export class CacheStation implements Station {
 		const policy = cache.cachePolicy ?? defaultCachePolicy;
 		const items = k.cache(cache.id);
 		const key = dataset + '/' + recordKey;
-		const meter = k.cacheMeter(cache.id);
-		fill(items, key, { record, dataset, expires: at + policy.ttl * 1000 }, at, policy.entries, meter);
+		fill(items, key, { record, dataset, expires: at + policy.ttl * 1000 }, at, policy.entries);
 	}
 }

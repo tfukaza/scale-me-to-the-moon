@@ -46,29 +46,24 @@ export class DatabaseStation implements Station {
 		const via = hop.via ? k.graph.machine(hop.via) : undefined;
 		const pool = via && c.pool(via.id, db.id, callerPool(via));
 		const grant = pool ? pool.reserve(at) : undefined;
-		if (pool && via && !grant) {
-			c.refused(t, 'poolTimeouts');
+		if (pool && via && !grant)
 			return { failure: via.label + ' waited too long for a free database connection.', wait: 0 };
-		}
 		if (grant && grant.slot < 0) {
 			// The caller has to open a new connection, and the database has to accept it.
 			if (c.opened(db.id) >= (db.maxConnections ?? defaultMaxConnections)) {
 				const second = c.second();
 				if (state.refusals?.second === second) state.refusals.count++;
 				else state.refusals = { second, count: 1 };
-				c.refused(t, 'connectionRefusals');
 				return { failure: db.label + ' refused a new connection: too many clients already.', wait: 0 };
 			}
 			c.open(db.id);
 		}
-		if (pool) c.pooled(t, db.id);
 		const start = grant?.start ?? at;
 		const cores = coresPerLevel * db.level;
 		if (state.lanes?.length !== cores) setLanes(state, cores, at);
 		c.window(db.id).ask(Math.floor(at / 1000));
 		const efficiency = pool ? connectionEfficiency(c.activeConnections(db.id, start), db.level) : 1;
-		const slot = reserveService(state, start, serviceRate(db, c) * efficiency, c.patience(t, at),
-			c.faults.incident, db.id, queryWork(t, db));
+		const slot = reserveService(state, start, serviceRate(db, c) * efficiency, c.patience(t, at), queryWork(t, db));
 		if (typeof slot === 'string') {
 			if (grant) pool!.commit(grant, start);
 			const full = queueFull(db, at, c);
@@ -96,18 +91,12 @@ export class DatabaseStation implements Station {
 		let record: StoredRecord | undefined;
 		if (t.kind === 'edit') {
 			if (db.kind !== 'primary') return k.path.reject(t, at, 'Former writer fenced before commit.');
-			const receipt = t.idempotencyKey ? k.receipts.get(t.idempotencyKey) : undefined;
-			if (receipt && (receipt.dataset !== db.id || receipt.key !== t.key))
-				return k.path.reject(t, at, 'Retry key belongs to a different record.');
-			record = receipt?.record ?? k.records.write(db.id, t.key, at, t.headline);
-			if (t.idempotencyKey) k.receipts.set(t.idempotencyKey, { dataset: db.id, key: t.key, record });
+			record = k.records.write(db.id, t.key, at);
 			t.committed = true;
 			t.version = record.version;
-			k.commit?.(t, !!receipt);
 		} else record = k.records.read(db, t.key);
 		if (!record) return k.path.reject(t, at, 'Replica is initializing.');
 		t.version = record.version;
-		t.headline = record.headline;
 		// A list read brings back every row of the page; a keyed read brings one.
 		t.got = t.list ? t.rows ?? 1 : 1;
 		if (t.got > 1) record = { ...record, rows: t.got };

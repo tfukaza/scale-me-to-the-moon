@@ -11,8 +11,6 @@ export type Granted = ServiceSlot & { readonly waitsAt?: string };
 export interface Rejection {
 	readonly failure: string;
 	readonly wait: number;
-	/** The machine answers the request with this HTTP status at the door. Without one, the request is lost there. */
-	readonly status?: number;
 }
 export type Admission = Granted | Rejection;
 

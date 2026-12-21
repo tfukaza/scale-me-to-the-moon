@@ -41,11 +41,11 @@ function routeMedia(k: Kernel, t: Trace, app: Machine, at: number) {
 	if (t.op === 'render') return routeRender(k, t, app, at);
 	if (t.op === 'post') return routePost(k, t, app, at);
 	const queue = t.op === 'upload' ? jobQueue(k, app) : undefined;
-	if (queue) return k.path.hop(t, app, queue, at, { role: 'web', reason: 'Queue transcode of video ' + t.key });
+	if (queue) return k.path.hop(t, app, queue, at, { reason: 'Queue transcode of video ' + t.key });
 	const store = objectStore(k, app);
 	if (!store) return k.path.reject(t, at, app.label + ' has no object storage connected for video files.');
 	const reason = t.op === 'upload' ? 'Store transcoded video ' + t.key : 'Fetch segment of video ' + t.key;
-	k.path.hop(t, app, store, at, { role: 'store', via: app.id, reason });
+	k.path.hop(t, app, store, at, { via: app.id, reason });
 }
 
 /**
@@ -55,18 +55,18 @@ function routeMedia(k: Kernel, t: Trace, app: Machine, at: number) {
 function routePost(k: Kernel, t: Trace, app: Machine, at: number) {
 	const copies = t.fanOut ?? 1;
 	const queue = jobQueue(k, app, t.lane);
-	if (queue) return k.path.hop(t, app, queue, at, { role: 'web', reason: 'Queue ' + copies + ' feed copies of post ' + t.key });
+	if (queue) return k.path.hop(t, app, queue, at, { reason: 'Queue ' + copies + ' feed copies of post ' + t.key });
 	const db = targets(k, app).find(n => n.kind === 'primary');
 	if (!db) return k.path.reject(t, at, app.label + ' has no database or job queue cabled to keep posts.');
 	t.work = copies;
-	k.path.hop(t, app, db, at, { role: 'store', via: app.id, reason: 'Write post ' + t.key + ' to ' + copies + ' feeds' });
+	k.path.hop(t, app, db, at, { via: app.id, reason: 'Write post ' + t.key + ' to ' + copies + ' feeds' });
 }
 
 /** Sends a render job to the queue cabled to the app that takes its lane. A job no queue takes is refused. */
 function routeRender(k: Kernel, t: Trace, app: Machine, at: number) {
 	const queue = jobQueue(k, app, t.lane);
 	if (!queue) return k.path.reject(t, at, app.label + ' has no queue cabled that takes ' + (t.lane ?? 'render') + ' jobs.');
-	k.path.hop(t, app, queue, at, { role: 'web', reason: 'Queue ' + (t.lane ? t.lane + ' ' : '') + 'render of shot ' + t.key });
+	k.path.hop(t, app, queue, at, { reason: 'Queue ' + (t.lane ? t.lane + ' ' : '') + 'render of shot ' + t.key });
 }
 
 /**
@@ -75,10 +75,10 @@ function routeRender(k: Kernel, t: Trace, app: Machine, at: number) {
  */
 function routeView(k: Kernel, t: Trace, app: Machine, at: number) {
 	const log = targets(k, app).find(n => n.kind === 'stream');
-	if (log) return k.path.hop(t, app, log, at, { role: 'web', reason: 'Append view of video ' + t.key });
+	if (log) return k.path.hop(t, app, log, at, { reason: 'Append view of video ' + t.key });
 	const db = targets(k, app).find(n => n.kind === 'primary');
 	if (!db) return k.path.reject(t, at, app.label + ' has nowhere to count views.');
-	k.path.hop(t, app, db, at, { role: 'store', via: app.id, reason: 'Add a view to video ' + t.key });
+	k.path.hop(t, app, db, at, { via: app.id, reason: 'Add a view to video ' + t.key });
 }
 
 const media = { work: appWork, route: routeMedia };

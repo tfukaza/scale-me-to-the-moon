@@ -1,5 +1,3 @@
-import { endOfService, type Incident } from './incidents';
-
 /**
  * A machine's CPU. `free` is when it can next start work. A processor with `lanes` has that many cores: each
  * entry is when that core is next free, one task runs per core, and `free` tracks the earliest of them.
@@ -18,7 +16,7 @@ export type ServiceSlot = { start: number; end: number; waiting: number; lane?: 
  * ordinary requests' worth of processing this one takes, such as a large upload transcoded on the spot.
  */
 export function reserveService(processor: Processor, at: number, rate: number, waitUntil: number,
-	incident?: Incident | null, node = '', work = 1, limit?: number): ServiceSlot | 'queue' {
+	work = 1, limit?: number): ServiceSlot | 'queue' {
 	if (rate <= 0) return 'queue';
 	// A time limit alone cannot bound a burst of short tasks. Count actual
 	// admitted jobs, including those still waiting. A completion exactly at
@@ -38,7 +36,7 @@ export function reserveService(processor: Processor, at: number, rate: number, w
 	const duration = (lanes?.length ?? 1) * 1000 * work / rate;
 	if (!Number.isFinite(start + duration) || start + duration <= start)
 		throw new RangeError('A processor needs positive, finite service time.');
-	const end = endOfService(start, duration, incident ?? null, node);
+	const end = start + duration;
 	if (limit !== undefined) processor.held!.push(end);
 	if (lanes) {
 		lanes[lane] = end;

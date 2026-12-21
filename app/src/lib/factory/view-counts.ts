@@ -54,9 +54,6 @@ export class ViewCounts {
 		return at - oldest;
 	}
 
-	/** Views `log` holds that no batch has carried yet. */
-	held(log: string) { return this.pending.get(log)?.count ?? 0; }
-
 	/** What each log holds and which rows are locked at `at`, as plain data for a checkpoint. */
 	save() {
 		return {

@@ -2,7 +2,7 @@ import { RequestPath, type Hop, type WebEvent } from '../../factory/request-path
 import type { Machine } from '../../factory/topology';
 import type { Trace } from '../../factory/workload';
 import type { Capacity, Floor, Host, Kernel, Service } from './kernel';
-import type { Admission, Granted, Message, Station } from './station';
+import type { Admission, Message, Station } from './station';
 
 /**
  * Runs requests through the installed machines. Each machine's station says what it does with a request, a
@@ -35,7 +35,7 @@ export class Stations<F extends Floor = Host, C extends Service = Capacity> {
 
 	/** A request enters the floor at `node`, which acts on it at once. */
 	enter(trace: Trace, node: Machine, at: number) {
-		this.stationOf(node).serve(trace, node, at, { node: node.id, role: 'web', reason: trace.kind }, this.kernel);
+		this.stationOf(node).serve(trace, node, at, { node: node.id, reason: trace.kind }, this.kernel);
 	}
 
 	/** Asks the machine's station for service on `capacity`. */
@@ -45,23 +45,17 @@ export class Stations<F extends Floor = Host, C extends Service = Capacity> {
 
 	/**
 	 * A request reaches `node`. Its station grants service or turns the request away; a granted request waits its
-	 * turn there and is served when the work ends. Returns the service granted when the machine will finish the work.
+	 * turn there and is served when the work ends.
 	 */
-	arrive(trace: Trace, node: Machine, at: number, hop: Hop, capacity: C): Granted | undefined {
+	arrive(trace: Trace, node: Machine, at: number, hop: Hop, capacity: C) {
 		const k = this.kernel;
 		const granted = this.admit(trace, node, at, hop, capacity);
 		if ('failure' in granted) {
-			if (granted.status !== undefined) {
-				// Answered at the door: the machine does no work on the request.
-				trace.status = granted.status;
-				this.path.reply(trace, at);
-				return undefined;
-			}
 			k.traffic?.stay(trace, node.id, at, at, at, { rejected: true });
 			trace.steps.push({ name: node.label, node: node.id, kind: node.kind, wait: granted.wait, rejected: true });
 			trace.failure = granted.failure;
 			k.finish(trace, at, false);
-			return undefined;
+			return;
 		}
 		const { start, end } = granted;
 		const lostAt = capacity.faults.lostAt(node.id, at, end);
@@ -76,12 +70,11 @@ export class Stations<F extends Floor = Host, C extends Service = Capacity> {
 			trace.steps.push({ name: node.label, node: node.id, kind: node.kind, wait: Math.round(Math.max(0, begins - at)), operation: hop.reason });
 			trace.failure = node.label + ' was offline during signal loss.';
 			k.schedule(lostAt, { kind: 'failed', trace });
-			return undefined;
+			return;
 		}
 		k.traffic?.stay(trace, node.id, at, start, end, granted.waitsAt ? { waitsAt: granted.waitsAt } : undefined);
 		trace.steps.push({ name: node.label, node: node.id, kind: node.kind, wait: Math.round(start - at), operation: hop.reason });
 		k.schedule(end, { kind: 'processed', trace, hop });
-		return granted;
 	}
 
 	/** The clock reached a whole second: every machine with timed work does it, in installation order. */
@@ -107,7 +100,6 @@ export class Stations<F extends Floor = Host, C extends Service = Capacity> {
 		// Fills and evictions are best effort. A flushed edit is not: it goes back to the cache that sent it.
 		if (message.kind !== 'flush') return;
 		const origin = k.graph.machine(message.cache);
-		if (origin && k.online(origin.id, at) && this.stationOf(origin).undelivered?.(message, origin, at, k)) return;
-		k.lost?.(message.cache, [message.write], at);
+		if (origin && k.online(origin.id, at)) this.stationOf(origin).undelivered?.(message, origin, at, k);
 	}
 }

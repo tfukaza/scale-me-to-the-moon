@@ -10,9 +10,6 @@ interface Line {
 	freeAt: number;
 	capacity: number;
 	connected: boolean;
-	assigned: number;
-	served: number;
-	dropped: number;
 }
 
 /**
@@ -26,21 +23,18 @@ export class PublicIngress {
 	private readonly eligible: Line[] = [];
 	private lookup = 0;
 	private totalWeight = 0;
-	private second = 0;
-	unresolved = 0;
 
 	/** @param ttl seconds a resolver keeps an address */
 	constructor(public ttl = 4) {}
 
-	/** Starts second `second`: `up` says which fibers are cabled and have power, and so may be handed out. */
-	begin(board: Board, up: (node: Machine) => boolean, second: number) {
-		this.second = second;
+	/** Starts a second: `up` says which fibers are cabled and have power, and so may be handed out. */
+	begin(board: Board, up: (node: Machine) => boolean) {
 		for (const line of this.lines.values()) line.connected = false;
 		for (const node of board.nodes) {
 			if (node.kind !== 'client') continue;
 			let line = this.lines.get(node.id);
 			if (!line) {
-				line = { id: node.id, weight: 1, freeAt: 0, capacity: 0, connected: false, assigned: 0, served: 0, dropped: 0 };
+				line = { id: node.id, weight: 1, freeAt: 0, capacity: 0, connected: false };
 				this.lines.set(node.id, line);
 			}
 			line.connected = up(node);
@@ -71,32 +65,18 @@ export class PublicIngress {
 
 	admit(at: number): { id: string; arrival: number } | null {
 		const address = this.dns.lookup(at, this.ttl * 1000, this.resolve, 1e-8);
-		if (address === undefined) {
-			this.unresolved++;
-			return null;
-		}
+		if (address === undefined) return null;
 		const line = this.lines.get(address)!;
-		line.assigned++;
 		const waiting = Math.max(0, Math.ceil((line.freeAt - at) * line.capacity / 1000 - 1e-8));
-		if (!line.connected || waiting >= lineBuffer) {
-			line.dropped++;
-			return null;
-		}
+		if (!line.connected || waiting >= lineBuffer) return null;
 		line.freeAt = Math.max(at, line.freeAt) + 1000 / line.capacity;
 		return { id: line.id, arrival: line.freeAt };
-	}
-
-	complete(id: string, ok: boolean) {
-		const line = this.lines.get(id);
-		if (!line) return;
-		if (ok) line.served++;
-		else line.dropped++;
 	}
 
 	checkpoint() {
 		return {
 			dns: this.dns.checkpoint(), lines: [...this.lines.values()].map(line => ({ ...line })),
-			lookup: this.lookup, second: this.second, ttl: this.ttl, unresolved: this.unresolved,
+			lookup: this.lookup, ttl: this.ttl,
 		};
 	}
 
@@ -105,9 +85,7 @@ export class PublicIngress {
 		this.lines.clear();
 		for (const line of state.lines) this.lines.set(line.id, { ...line });
 		this.lookup = state.lookup;
-		this.second = state.second;
 		this.ttl = state.ttl;
-		this.unresolved = state.unresolved;
 		this.updateEligible();
 	}
 }

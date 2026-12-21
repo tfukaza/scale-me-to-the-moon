@@ -18,7 +18,7 @@ export class PoolerStation implements Station {
 	serve(t: Trace, pooler: Machine, at: number, hop: Hop, k: Kernel) {
 		const db = hop.store ? k.graph.machine(hop.store) : undefined;
 		if (!db || !targets(k, pooler).includes(db)) return k.path.reject(t, at, pooler.label + ' lost its connection to the database.');
-		k.path.hop(t, pooler, db, at, { role: 'store', via: pooler.id, cache: hop.cache, aside: hop.aside, reason: hop.reason });
+		k.path.hop(t, pooler, db, at, { via: pooler.id, cache: hop.cache, aside: hop.aside, reason: hop.reason });
 	}
 
 	/** A flushed edit on its way to the database is passed on. */

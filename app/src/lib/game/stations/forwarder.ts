@@ -17,7 +17,7 @@ export class Forwarder implements Station<Kernel<Floor>, Service> {
 	serve(t: Trace, node: Machine, at: number, _hop: Hop, k: Kernel<Floor>) {
 		const graph = k.route(at);
 		const next = graph.forward(node.id, k.cursor(node.id));
-		if (next) return k.path.hop(t, node, next, at, { role: 'web', reason: 'Forward web request' });
+		if (next) return k.path.hop(t, node, next, at, { reason: 'Forward web request' });
 		t.status = 503;
 		t.failure = 'No eligible web target at ' + node.label + '. ' + graph.diagnostics(node.id).join(' ');
 		k.path.reply(t, at);

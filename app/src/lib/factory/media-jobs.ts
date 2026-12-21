@@ -51,7 +51,7 @@ export class MediaJobs {
 	private resuming?: SavedSlot[];
 
 	/** `allocate` hands out request ids, for the requests that carry finished work to storage. */
-	constructor(readonly allocate: () => number, private readonly pickup?: (job: MediaJob, slot: number, at: number) => void) {}
+	constructor(readonly allocate: () => number) {}
 
 	queue(id: string) {
 		let queue = this.queues.get(id);
@@ -78,12 +78,6 @@ export class MediaJobs {
 
 	/** Jobs waiting in queue `id`. */
 	depth(id: string) { return this.queues.get(id)?.depth ?? 0; }
-	/** Slots of worker `id` with a job under way at `at`. */
-	busy(id: string, at: number) {
-		let busy = 0;
-		for (const slot of this.slots.slots) if (slot.node === id && slot.job && slot.due > at) busy++;
-		return busy;
-	}
 
 	/**
 	 * Matches the slots to the installed workers: their levels and the queues cabled to them. A change rebuilds
@@ -165,11 +159,7 @@ export class MediaJobs {
 
 	/** Starts queued jobs on the free slots of workers `online` says have power. `start` returns how long each one takes and is told which slot took it. */
 	dispatch(at: number, online: (worker: string) => boolean, start: (job: MediaJob, slot: Slot) => number) {
-		this.slots.dispatch(at, slot => online(slot.node), (job, slot) => {
-			const duration = start(job, slot);
-			this.pickup?.(job, slot.index, at);
-			return duration;
-		});
+		this.slots.dispatch(at, slot => online(slot.node), start);
 	}
 
 	/**
