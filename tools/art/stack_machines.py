@@ -1,7 +1,8 @@
-"""Bake the factory stack at the same projection, mounting point and frame rate as its racks.
+"""Bake the Trigger, Cron and Pgpool sheets at the same projection and mounting point as the machine sheets
+`lunar/bake-release.mjs` renders, with the same 16 poses to a loop.
 
-Writes the animated sheet of every family, or only the families named on the command line:
-`python3 stack_machines.py trigger cron`."""
+Writes those three, or only the families named on the command line: `python3 stack_machines.py trigger cron`.
+The other families listed here are baked by `lunar/bake-release.mjs`."""
 import math
 import sys
 from PIL import Image, ImageDraw
@@ -234,12 +235,12 @@ def lid(art, top):
         m.box(-16,-12,20,24,top,6,RED)
         m.cyl(-6,0,top+6,6,12,m.STEEL)
         m.cyl(-6,0,top+18,6,2,(CREAM,)*3)
-        pull = [0,3,5,5,3,1][phase] if m.mode == "active" else 0
+        pull = round(keyed([0,3,5,5,3,1])) if m.mode else 0
         m.box(10,-3,6,6,top,16,m.TRIM)
         arm = [(-12,0,top+24),(-6,0,top+25-pull),(14,0,top+24-pull)]
         m.line(arm, m.INK, 4)
         m.line(arm, CREAM, 2)
-        lit = m.mode == "active" and pull >= 3
+        lit = bool(m.mode) and pull >= 3
         m.cyl(13,0,top+16,3,2,(m.lamp(0) if lit else RED[2],)*3)
         m.face(-14,12,top+2,6,2,m.lamp(1))
     elif art == "pgpool":
@@ -250,9 +251,9 @@ def lid(art, top):
             m.line(pipe, m.INK, 7)
             m.line(pipe, BLUE[0], 4)
             m.cyl(side*14,-12,top+6,5,7,BLUE)
-        swing = [-1,-1,0,1,1,0][phase] if m.mode == "active" else -1
-        m.line([(0,2,top+14),(swing*9,-4,top+18)], m.INK, 4)
-        m.line([(0,2,top+14),(swing*9,-4,top+18)], CREAM, 2)
+        swing = round(9*keyed([-1,-1,0,1,1,0])) if m.mode else -9
+        m.line([(0,2,top+14),(swing,-4,top+18)], m.INK, 4)
+        m.line([(0,2,top+14),(swing,-4,top+18)], CREAM, 2)
         m.cyl(0,2,top+13,3,3,(m.lamp(0),)*3)
     elif art == "cron":
         # A cream clock dial on a brass case: its hand sweeps round, and the bell lamp rings when it comes up on the hour.
@@ -264,10 +265,10 @@ def lid(art, top):
         for i in range(12):
             angle = math.pi*i/6
             m.draw.point((round(cx+10*math.sin(angle)), round(cy-10*math.cos(angle))), m.INK)
-        angle = math.pi*phase/3
+        angle = math.pi*beat/3 if m.mode else 0
         m.draw.line([(cx,cy),(round(cx+9*math.sin(angle)),round(cy-9*math.cos(angle)))], m.INK, 2)
         m.draw.line([(cx,cy),(cx,cy-6)], RED[2], 2)
-        bell = m.lamp(0) if m.mode != "active" or phase == 0 else GOLD[2]
+        bell = m.lamp(0) if m.mode != "active" or beat < 1 else GOLD[2]
         m.draw.ellipse((cx-4,cy-21,cx+4,cy-15), fill=bell, outline=m.INK)
 
 
@@ -299,20 +300,36 @@ def pose(art, tier, pitch):
     return im
 
 
+# Poses in a work or overload loop: one to a frame of the floor's 30 fps clock (`machineLoop` in the app's
+# `floor/animation/clip.ts`). A machine is keyed on six beats; `beat` is how far through them a pose is.
+LOOP = 16
+beat = 0.0
+
+
+def keyed(keys):
+    """The value between the keys of the six beats at `beat`."""
+    at = int(beat)
+    return keys[at] + (keys[(at+1) % len(keys)] - keys[at]) * (beat - at)
+
+
 def build(only=()):
-    """The floor loads only the animated sheets: idle, active and overloaded rows of six frames each."""
+    """The floor loads only the animated sheets: a row each for the machine at rest, at work and overloaded."""
+    global beat
     (OUT / "motion").mkdir(parents=True, exist_ok=True)
     for art,pitch,count in FAMILIES:
-        if only and art not in only:
+        if art not in (only or {"trigger", "cron", "pgpool"}):
             continue
         for tier in range(1,count+1):
             name = art + (f"-{tier}" if tier>1 else "") + ".png"
-            m.mode, m.step = None, 0
+            m.mode, m.step, beat = None, 0, 0.0
             w,h = pose(art,tier,pitch).size
-            sheet = Image.new("RGBA",(w*6,h*3))
+            sheet = Image.new("RGBA",(w*LOOP,h*3))
             for state,m.mode in enumerate(("idle","active","overloaded")):
-                for m.step in range(6):
-                    sheet.paste(pose(art,tier,pitch), (m.step*w,state*h))
+                for k in range(LOOP if state else 1):
+                    # Lamps and the older keyed parts change on the beat. The moving parts follow it between beats.
+                    beat = k*6/LOOP
+                    m.step = int(beat)
+                    sheet.paste(pose(art,tier,pitch), (k*w,state*h))
             sheet.save(OUT/"motion"/name, optimize=True)
 
 

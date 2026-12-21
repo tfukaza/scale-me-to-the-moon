@@ -11,9 +11,6 @@ type Pen = CanvasRenderingContext2D;
 const datum = -groundOffset;
 const steps = 36;
 const home = anchors.positions[0].record;
-export function settledQueueShutter(waiting: number) {
-	return 3 * Math.min(waiting, 3);
-}
 
 function depth(version?: number) {
 	const { tray, box, revised } = anchors.receiver;

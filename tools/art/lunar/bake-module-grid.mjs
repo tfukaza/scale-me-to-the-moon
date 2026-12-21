@@ -15,7 +15,7 @@ const serviceDeckRise = Number(/platformDeck = \{[^}]*\brise: ([\d.]+)/.exec(cat
 assert.ok(serviceDeckRise > 0, 'No platform deck rise in the catalog');
 const path = '../../../app/static/machines/module-grid.webp';
 const manifest = '../../../app/src/lib/floor/deck/module-grid.json';
-const width = 104, height = 80, columns = 39;
+const width = 104, height = 80;
 const exits = [0, 1, 3];
 const rows = [];
 for (const kind of ['socket', 'ethernet', 'query', 'hit', 'miss', 'park', 'router', 'turn', 'reply', 'empty', 'pack', 'splitter', 'merge']) {
@@ -72,7 +72,8 @@ async function bake(page, spec) {
 	layers[key] = [body];
 	async function strip(drive) {
 		const frames = [];
-		for (let pose = 0; pose < 4; pose++) frames.push(await draw(drive, pose));
+		const poses = await page.evaluate(async args => (await import('/module-grid.js')).poseCount(...args), [kind, drive]);
+		for (let pose = 0; pose < poses; pose++) frames.push(await draw(drive, pose));
 		const idle = new PNG({ width, height, fill: true });
 		let movingEdge = false;
 		for (let i = 0; i < rest.data.length; i += 4) {
@@ -212,31 +213,54 @@ try {
 // Keep the result independent of the order workers finish.
 baked.push(Object.fromEntries(Object.entries(attachments).sort(([a], [b]) => a < b ? -1 : 1)));
 
-// Pack complete strips, sharing identical drives between
-// castings with different sets of neighboring inputs.
-const index = {}, positions = new Map(), cells = [];
-// Pack longer drives first. Use the single resting poses to fill the
-// gaps between strips instead of adding transparent cells at row ends.
-const used = [];
-for (const [key, frames] of baked.flatMap(Object.entries).sort((a, b) => b[1].length - a[1].length)) {
+// Crop each strip to the box its poses paint, and share identical strips between castings with different sets of
+// neighboring inputs. A manifest entry is the strip's place in the sheet, its pose size, where a pose stands in the
+// 104×80 cell, and its pose count: [x, y, width, height, left, top, poses].
+function crop(frames) {
+	let l = width, r = -1, t = height, b = -1;
+	for (const frame of frames) for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+		if (!frame.data[(y * width + x) * 4 + 3]) continue;
+		l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y);
+	}
+	return r < 0 ? { l: 0, t: 0, w: 0, h: 0 } : { l, t, w: r - l + 1, h: b - t + 1 };
+}
+const strips = new Map();
+const keys = {};
+for (const [key, frames] of baked.flatMap(Object.entries)) {
 	const hash = createHash('sha256');
 	for (const frame of frames) hash.update(frame.data);
 	const id = hash.digest('hex');
-	if (!positions.has(id)) {
-		let row = used.findIndex(n => n + frames.length <= columns);
-		if (row < 0) row = used.push(0) - 1;
-		positions.set(id, [used[row] * width, row * height]);
-		for (const frame of frames) cells[row * columns + used[row]++] = frame;
-	}
-	index[key] = positions.get(id);
+	if (!strips.has(id)) strips.set(id, { frames, ...crop(frames) });
+	keys[key] = id;
 }
-const sheet = new PNG({ width: columns * width, height: Math.ceil(cells.length / columns) * height });
+// Tallest first onto shelves the full width of the sheet, so each shelf wastes little under its strips.
+const sheetWidth = 4096, shelves = [];
+let sheetHeight = 0;
+const ordered = [...strips.entries()].sort(([a, x], [b, y]) => y.h - x.h || y.w * y.frames.length - x.w * x.frames.length || (a < b ? -1 : 1));
+for (const [, strip] of ordered) {
+	const span = strip.w * strip.frames.length;
+	assert.ok(span <= sheetWidth, 'A strip is wider than the sheet');
+	let shelf = shelves.find(s => s.used + span <= sheetWidth);
+	if (!shelf) {
+		shelves.push(shelf = { y: sheetHeight, used: 0 });
+		sheetHeight += strip.h;
+	}
+	strip.x = shelf.used;
+	strip.y = shelf.y;
+	shelf.used += span;
+}
+const index = {};
+for (const [key, id] of Object.entries(keys)) {
+	const { x, y, w, h, l, t, frames } = strips.get(id);
+	index[key] = [x, y, w, h, l, t, frames.length];
+}
+const sheet = new PNG({ width: sheetWidth, height: sheetHeight });
 assert.ok(sheet.height <= 4096, 'Atlas too tall: ' + sheet.height);
-cells.forEach((cell, i) => {
-	if (cell) PNG.bitblt(cell, sheet, 0, 0, width, height, i % columns * width, Math.floor(i / columns) * height);
-});
+for (const { frames, x, y, w, h, l, t } of strips.values()) {
+	if (w) frames.forEach((frame, pose) => PNG.bitblt(frame, sheet, l, t, w, h, x + pose * w, y));
+}
 const data = execFileSync('cwebp', ['-quiet', '-lossless', '-m', '6', '-o', '-', '--', '-'], {
-	input: PNG.sync.write(sheet), maxBuffer: 8_000_000,
+	input: PNG.sync.write(sheet), maxBuffer: 32_000_000,
 });
 const json = '{\n' + Object.keys(index).sort().map(key => '\t"' + key + '": ' + JSON.stringify(index[key])).join(',\n') + '\n}\n';
 console.log(sheet.width, sheet.height, data.length, 'bytes');

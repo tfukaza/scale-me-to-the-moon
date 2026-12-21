@@ -33,18 +33,20 @@ export interface GridMotion {
 	progress?: number;
 }
 
-/** A moving part of the module on cell `index`, and how far through its stroke it is. */
+/** A moving part of the module on cell `index`. */
 export interface Drive {
 	index: number;
 	part: string;
-	pose: number;
+	/** How far through its stroke the part is: 0 at rest, 1 at the end. The painter picks the pose of its strip. */
+	stroke: number;
+	/** For a part that has states in place of a stroke, such as a Merge's two seats: the state. */
+	state?: number;
 }
 
 const axes = [[1, 1], [-1, 1], [-1, -1], [1, -1]] as const;
 export const liftDepth = 34;
 /** How far a tray that rides off the edge of the deck falls, in art pixels: from the belt's height to the floor beside it. */
 export const spillDrop = 12;
-const liftPose = (lift: number) => Math.round(-lift * 4 / liftDepth) - 1;
 /** How far across a Merge each of its two seats is from the centre, in tiles. */
 const mergeSeat = 0.25;
 
@@ -64,12 +66,14 @@ function shift(pallet: GridMotion, direction: Direction, stride: Point, tiles: n
 }
 
 /**
- * Which pose of the belts' tread shows at simulated time `now` on a platform of CPU speed `speed`: the tread moves
- * one tile in the time a tray takes to cross one, so a tray rides it without sliding. -1 for a still picture.
+ * How far the belts' tread has run at simulated time `now` on a platform of CPU speed `speed`, as a share of its
+ * print's repeat, which is half a tile. The tread moves one tile in the time a tray takes to cross one, so a tray
+ * rides it without sliding. -1 for a still picture.
  */
 export function beltPhase(now: number, speed: number, still: boolean) {
 	if (still || !(speed > 0)) return -1;
-	return Math.floor(now * speed / modules.turn.moveMs * 8) % 4;
+	const repeats = now * speed / modules.turn.moveMs * 2;
+	return repeats - Math.floor(repeats);
 }
 
 export function ethernetInlet(index: number, direction: Direction, width: number | undefined, size: number) {
@@ -197,6 +201,21 @@ export function trayAt(trace: Trace, now: number, stride: Point, grid: Grid, wid
 	return pallet;
 }
 
+/** How long an Ethernet's shutter takes to open or close one notch for a tray that joins or leaves its buffer, in simulated ms. */
+const shutterMs = 1;
+
+/**
+ * Adds to `waiting`, by cell, how far `trace`'s tray holds its Ethernet's shutters open at `now`: it opens a notch as
+ * the tray joins the buffer below the deck, and closes it as the lift takes the tray up. A whole number when settled.
+ */
+export function ethernetBuffer(trace: Trace, now: number, grid: Grid, waiting: Float64Array) {
+	const first = trace.steps[0];
+	if (!first || grid[first.index]?.kind !== 'ethernet' || now < first.arrive) return;
+	const opened = Math.min(1, (now - first.arrive) / shutterMs);
+	const closed = first.start <= now ? Math.min(1, (now - first.start) / shutterMs) : 0;
+	if (opened > closed) waiting[first.index] += opened - closed;
+}
+
 /** How far each Merge has drawn its two trays together at `now`, by cell: from the second tray's own recorded work there. */
 export function mergesMeeting(traces: readonly Trace[], now: number, meeting: Float64Array) {
 	meeting.fill(0);
@@ -206,29 +225,26 @@ export function mergesMeeting(traces: readonly Trace[], now: number, meeting: Fl
 	}
 }
 
-/** Out over the first two fifths of a stroke, held, and back over the last two fifths. */
+/** Out over the first two fifths of a span, held, and back over the last two fifths. */
 function press(drives: Drive[], index: number, part: string, t: number) {
-	const level = t < 0.42 ? ease(t / 0.42) : t < 0.58 ? 1 : ease((1 - t) / 0.42);
-	const pose = Math.round(4 * level) - 1;
-	if (pose >= 0) drives.push({ index, part, pose });
-}
-
-function carriage(drives: Drive[], index: number, part: string, lift: number) {
-	const pose = liftPose(lift);
-	if (pose >= 0) drives.push({ index, part, pose });
+	const stroke = t < 0.42 ? ease(t / 0.42) : t < 0.58 ? 1 : ease((1 - t) / 0.42);
+	if (stroke > 0) drives.push({ index, part, stroke });
 }
 
 /** A lift that lowers its tray over `from` to `to`, then comes back up empty over the following `back` ms. */
 function lowering(drives: Drive[], index: number, part: string, now: number, from: number, to: number, back: number) {
 	if (now < from || now >= to + back) return;
-	carriage(drives, index, part, -liftDepth * (now < to ? through(now, from, to) : 1 - through(now, to, to + back)));
+	drives.push({ index, part, stroke: now < to ? through(now, from, to) : 1 - through(now, to, to + back) });
 }
 
 /**
- * The parts `trace`'s tray moves at `now`: each lift under it, a Router's gate, the Pack's press, a Merge's seat.
- * Every span is one the simulation recorded. A lift that raised a tray goes back down while the tray rolls off it,
- * which the platform waits for before it raises the next. A lift that lowered a tray comes back up in the time a
- * tray takes to travel onto it, so it is level when the next one arrives.
+ * The parts `trace`'s tray moves at `now`: each lift under it, a Router's gate, a bend's rollers, the Pack's press,
+ * a Merge's seat. Every span is one the simulation recorded.
+ *
+ * A lift that raises trays (an Ethernet's, a Query's return) rests down, and goes back down while the tray it raised
+ * rolls off it, which the platform waits for before it raises the next. Its stroke is how far it has risen. A lift
+ * that lowers trays (a Query's Send, a Reply's) rests level, and comes back up in the time a tray takes to travel
+ * onto it, so it is level when the next one arrives. Its stroke is how far it has sunk.
  */
 export function trayDrives(trace: Trace, now: number, grid: Grid, drives: Drive[]) {
 	const steps = trace.steps;
@@ -238,17 +254,15 @@ export function trayDrives(trace: Trace, now: number, grid: Grid, drives: Drive[
 		const block = grid[step.index];
 		if (!block) continue;
 		const { index, start, moved, worked, call } = step, next = steps[i + 1];
-		// While the tray rolls off a lift that raised it, the empty lift goes back down.
-		const clearing = next && now >= next.start && now < next.moved ? -liftDepth * through(now, next.start, next.moved) : undefined;
+		// A lift that raised the tray holds it until it starts off, and from that moment goes back down empty.
+		const onLift = next ? now < next.moved : now < step.end;
+		const raised = next && now >= next.start ? 1 - through(now, next.start, next.moved) : 1;
 		if (block.kind === 'ethernet') {
-			if (now < worked) carriage(drives, index, 'tool', -liftDepth * (1 - through(now, moved, worked)));
-			else if (clearing !== undefined) carriage(drives, index, 'tool', clearing);
+			if (onLift) drives.push({ index, part: 'tool', stroke: now < worked ? through(now, moved, worked) : raised });
 		} else if (block.kind === 'query') {
 			if (!step.returnOnly) lowering(drives, index, 'send', now, moved, worked, moved - start);
-			if (call && now >= call.liftAt) {
-				if (now < call.resume) carriage(drives, step.port ?? index, 'return', -liftDepth * (1 - through(now, call.liftAt, call.resume)));
-				else if (clearing !== undefined) carriage(drives, step.port ?? index, 'return', clearing);
-			}
+			if (call && now >= call.liftAt && onLift)
+				drives.push({ index: step.port ?? index, part: 'return', stroke: now < call.resume ? through(now, call.liftAt, call.resume) : raised });
 		} else if (block.kind === 'reply' || block.kind === 'empty') {
 			lowering(drives, index, 'tool', now, moved, worked, moved - start);
 		} else if (block.kind === 'router') {
@@ -256,14 +270,16 @@ export function trayDrives(trace: Trace, now: number, grid: Grid, drives: Drive[
 			// the tray rolls onto a later one. It stays until the tray leaves, and swings back as the tray rolls on.
 			const lane = step.out === undefined || step.out === opposite[block.direction] ? undefined : (step.out + 4 - block.direction) % 4;
 			if (lane === undefined) continue;
-			const level = block.segment ? through(now, start, moved) : through(now, moved, worked);
-			const back = now < step.end ? 0 : next ? through(now, next.start, next.moved) : 1;
-			const pose = Math.round(4 * ease(back ? 1 - back : level)) - 1;
-			if (pose >= 0) drives.push({ index, part: 'sort' + lane, pose });
+			const across = block.segment ? through(now, start, moved) : through(now, moved, worked);
+			const stroke = ease(now < step.end ? across : next ? 1 - through(now, next.start, next.moved) : 0);
+			if (stroke > 0) drives.push({ index, part: 'sort' + lane, stroke });
+		} else if (block.kind === 'turn') {
+			// A bend's rollers swing to take the tray as it rolls on, and are back in line to send it on when it arrives.
+			if (now < moved) press(drives, index, 'tool', through(now, start, moved));
 		} else if (block.kind === 'pack') {
 			if (!filedRow(step) && now >= moved && now < worked) press(drives, index, 'tool', through(now, moved, worked));
 		} else if (block.kind === 'merge' && step.merge?.lane !== undefined && now >= moved && now < step.end) {
-			drives.push({ index, part: 'tool', pose: step.merge.received === 2 ? 3 : 1 << step.merge.lane });
+			drives.push({ index, part: 'tool', stroke: 1, state: step.merge.received === 2 ? 3 : 1 << step.merge.lane });
 		}
 	}
 }

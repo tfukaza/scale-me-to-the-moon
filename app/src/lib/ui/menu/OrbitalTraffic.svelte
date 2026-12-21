@@ -92,9 +92,14 @@
 			round(nearest, var(--altitude) + var(--drift) * var(--path), var(--unit))
 		);
 		will-change: transform;
-		background: 0 0 / calc(16 * var(--span)) 100% no-repeat;
-		/* The bearing repeats independently of the pass across the sky. */
-		background-position-x: calc(-1 * var(--span) * round(down, 16 * var(--scene-phase), 1));
+		/* A ship turns once in `--cycle` seconds, through one pose a frame of the 30 fps clock: `--poses` of them, twelve
+		   to a row of its sheet (`tools/art/lunar/bake-orbital.mjs`). The turn repeats independently of the pass. */
+		/* `--stage` is written to four decimals, so a frame boundary can fall a hair short of its cell. */
+		--cell: mod(round(down, var(--poses) * var(--scene-phase) + .01, 1), var(--poses));
+		background: 0 0 / calc(12 * var(--span)) calc(var(--rows) * 84 * var(--unit)) no-repeat;
+		background-position:
+			calc(-1 * var(--span) * mod(var(--cell), 12))
+			calc(-84 * var(--unit) * round(down, var(--cell) / 12, 1));
 		opacity: .76;
 	}
 	.title .probe { opacity: 1; }
@@ -102,11 +107,15 @@
 		background-image: url('/probe-voyager.png');
 		--slot: 0;
 		--cycle: 3.6;
+		--poses: 108;
+		--rows: 9;
 	}
 	.survey {
 		background-image: url('/probe-survey.png');
 		--slot: 1;
 		--cycle: 3;
+		--poses: 90;
+		--rows: 8;
 		--path: calc(1 - var(--progress));
 		--altitude: 53cqh;
 	}
@@ -114,6 +123,8 @@
 		background-image: url('/probe-relay.png');
 		--slot: 2;
 		--cycle: 3.2;
+		--poses: 96;
+		--rows: 8;
 		--altitude: 29cqh;
 		--drift: -10cqh;
 	}
@@ -121,6 +132,8 @@
 		background-image: url('/orbital-shuttle.png');
 		--slot: 3;
 		--cycle: 2;
+		--poses: 60;
+		--rows: 5;
 		--altitude: 48cqh;
 		--drift: 20cqh;
 	}

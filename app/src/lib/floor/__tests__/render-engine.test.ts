@@ -1,13 +1,15 @@
 import { clampPlacement, footprintOf, project, rimEdge, socketRadius } from '../camera/isometric';
 import { gridMachine, footprintRadius, occupiedAt, tileSize, type Machine } from '../../game/service/topology';
 import { expect, it } from 'vitest';
-import { waitingEthernet, type Grid, type Trace } from '../../game/resources/module-grid';
+import type { Grid, Trace } from '../../game/resources/module-grid';
 import type { AddressLookup } from '../../game/infrastructure/regions';
 import { socketRise } from '../cable/fiber';
 import { serviceDeckRise } from '../camera/deck-grid';
 import { deckMount } from '../deck/open-deck';
 import { gridCastings } from '../deck/grid-floor';
 import { beltPhase, liftDepth, mergesMeeting, trayAt, trayDrives, type Drive } from '../deck/grid-motion';
+import moduleAtlas from '../deck/module-grid.json';
+import { loopPose, machineLoop, phasePose, stageFrameMs, strokePose } from '../animation/clip';
 import { LiveFloor } from '../../game/live/live-floor';
 import { modules, returnLiftMs } from '../../game/placeables/catalog';
 import { atOffset, placedAt, WorkshopCamera } from '$lib/floor/camera/workshop-camera';
@@ -80,11 +82,49 @@ it('runs the tread of every connected belt at the speed of a tray riding it, fro
 	expect(through).toBe(cells[1].controls.get('belt2'));
 	expect(belts.has(through)).toBe(true);
 	expect(belts.has(cells[3].controls.get('belt0')!)).toBe(false);
-	// The tread's four poses pass twice in the 4 ms a tray takes to cross a tile, and twice as fast at CPU speed 2.
-	const poses = (speed: number) => [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4].map(at => beltPhase(at, speed, false));
-	expect(poses(1)).toEqual([0, 1, 2, 3, 0, 1, 2, 3, 0]);
-	expect(poses(2)).toEqual([0, 2, 0, 2, 0, 2, 0, 2, 0]);
+	// The tread's print repeats every half tile. It passes twice in the 4 ms a tray takes to cross a tile: a pose of
+	// its strip on each frame at 1×, and every other pose at CPU speed 2.
+	const frame = stageFrameMs * livePace, strip = through.strip[6];
+	const poses = (speed: number) => Array.from({ length: 13 }, (_, i) => phasePose(beltPhase(i * frame, speed, false), strip));
+	expect(poses(1)).toEqual([0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 0]);
+	expect(poses(2)).toEqual([0, 2, 4, 0, 2, 4, 0, 2, 4, 0, 2, 4, 0]);
 	expect(beltPhase(2, 1, true)).toBe(-1);
+});
+
+it('gives every moving part a pose for each frame its motion lasts at 1×: lifts, gates, presses, treads and building loops', () => {
+	// One frame of the 30 fps stage clock is a third of a simulated millisecond at 1× and CPU speed 1.
+	const frames = (ms: number) => Math.round(ms / (stageFrameMs * livePace));
+	const strips: Record<string, number[]> = moduleAtlas;
+	const needs = (kind: string, part: string) => {
+		const module = modules[kind as keyof typeof modules] ?? modules.query;
+		// A tread runs its half-tile print while a tray crosses half a tile.
+		if (part.startsWith('belt') || part.startsWith('out') || part === 'inlet') return frames(modules.turn.moveMs / 2);
+		if (part === 'send') return frames(modules.query.workMs);
+		if (part === 'return') return frames(returnLiftMs);
+		if (part.startsWith('sort')) return frames(modules.router.workMs);
+		// A press closes and opens within the module's work, and a bend's rollers swing and return within a tray's travel:
+		// each way is two fifths of the span.
+		if (part === 'tool' && kind === 'pack') return Math.ceil(frames(module.workMs) * 0.42);
+		if (part === 'tool' && kind === 'turn') return Math.ceil(frames(module.moveMs) * 0.42);
+		if (part === 'tool' && kind !== 'merge') return frames(module.workMs);
+	};
+	let checked = 0;
+	for (const [key, strip] of Object.entries(strips)) {
+		// A part's strip is named by its casting and the part. Its picture at rest (`:idle`) is one pose.
+		const [kind, ...names] = key.split(':');
+		const [part, rest] = names.filter(name => !/^\d+$/.test(name));
+		const need = part && !rest && needs(kind, part);
+		if (!need) continue;
+		expect(strip[6], key).toBeGreaterThanOrEqual(need);
+		checked++;
+	}
+	expect(checked).toBeGreaterThan(400);
+	// A lift's strip covers its 34 px of travel in steps of no more than two art pixels.
+	expect(liftDepth / strips['query:0:0:send'][6]).toBeLessThanOrEqual(2);
+	// A loop shows a pose on each frame, and returns to its first after the last.
+	expect(Array.from({ length: machineLoop.poses + 1 }, (_, i) => loopPose(i * stageFrameMs, machineLoop)))
+		.toEqual([...Array.from({ length: machineLoop.poses }, (_, i) => i), 0]);
+	expect([0, 0.01, 0.5, 0.99, 1].map(t => strokePose(t, 12))).toEqual([-1, 0, 5, 11, 11]);
 });
 
 it('snaps a fractional pivot only after composing its parent and local offsets', () => {
@@ -138,7 +178,7 @@ it('draws a platform\'s trays from the record alone: belt speed on every frame, 
 	expect(traces.some(t => t.stop)).toBe(false);
 	const { centers, stride } = deckMount(grid, width)!.layout;
 	// One frame of the 30 fps clock at 1× is a third of a simulated millisecond.
-	const frame = 1000 / 30 * livePace, from = 700, frames = 360;
+	const frame = stageFrameMs * livePace, from = 700, frames = 360;
 	const tile = modules.turn.moveMs, lift = Math.min(modules.ethernet.workMs, modules.query.workMs, returnLiftMs);
 	interface Seen { u: number; v: number; lift: number; travelling: boolean }
 	const meeting = new Float64Array(grid.length);
@@ -165,7 +205,7 @@ it('draws a platform\'s trays from the record alone: belt speed on every frame, 
 			// One tray to a module: no two trays move the same part.
 			for (const d of drives.slice(before)) {
 				expect(driven.has(d.index + d.part), 'two trays drive ' + d.part + ' of module ' + d.index + ' at ' + now).toBe(false);
-				driven.set(d.index + d.part, d.pose);
+				driven.set(d.index + d.part, d.stroke);
 			}
 		}
 		const onDeck = [...film[i].values()];

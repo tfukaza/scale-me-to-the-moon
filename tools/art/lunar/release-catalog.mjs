@@ -1,26 +1,5 @@
 import familiesData from '../../../app/src/lib/floor/buildings/machine-families.json' with { type: 'json' };
-// Keep these names in the same order as the rows in MachineBadge.
-export const base = ['client', 'app', 'cache', 'primary', 'replica', 'router', 'balance'];
-export const services = [
-	'cache-bank',
-	'log',
-	'analytics',
-	'search',
-	'chat',
-	'object-store',
-	'worker',
-	'vault',
-	'kube-service',
-	'pod',
-	'virtual-db',
-	'firewall',
-	'dish',
-	'terminal',
-	'node-mount',
-	'node-server',
-	'node-cloud',
-	'docker',
-];
+/** The arts whose sheets live in `machines/stack/`. */
 export const stacks = [
 	'nodejs',
 	'redis',
@@ -94,6 +73,9 @@ export const families = {
 		'virtual-db',
 	],
 };
+/** Models the floor draws with painters of their own (the dock, the server platform, PostgreSQL) or not at all:
+ * they keep their place in a family for the menu's exhibits, and have no machine sheet. */
+export const unsheeted = new Set(['client', 'nodejs', 'postgresql', 'postgresql-replica', 'postgresql-read', 'sqlite-read']);
 export const pitch = (art) => familiesData.steps[art.replace(/-read$/, '')] ?? 0;
 export const key = (art, tier) => art + (tier > 1 ? '-' + tier : '');
 export const out = '../../../app/static/machines/';

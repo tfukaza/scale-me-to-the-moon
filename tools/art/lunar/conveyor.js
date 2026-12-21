@@ -27,10 +27,10 @@ export function conveyor(m, lo, hi, v, top, swap, direction, phase, route, roof 
 	// between them, so belt direction is legible without moving the rim.
 	if (roof) for (const side of [-1, 1])
 		m.box(...at((lo + hi) / 2, v + side * 8.8), top - 0.55, ...at(hi - lo, 1.8), 0.75, lamp(safetyOrange));
-	// Broad gunmetal links with rolled leading edges. Both the link
-	// joints and the enamel stencil travel one quarter pitch per pose.
+	// Broad gunmetal links with rolled leading edges. Both the link joints and the enamel stencil travel with
+	// `phase`, the share of one repeat the tread has run, or -1 for a tread standing still.
 	const active = phase >= 0;
-	const advance = direction * Math.max(0, phase) / 4;
+	const advance = direction * Math.max(0, phase);
 	for (let i = Math.floor(lo / repeat) - 1; i <= Math.ceil(hi / repeat); i++) {
 		const u = repeat * (i + advance);
 		for (const offset of [0, repeat / 2]) {

@@ -46,13 +46,6 @@ export type Block = {
 };
 export type Grid = readonly (Block | null)[];
 
-/** The Ethernet module's buffer holds a ticket after arrival and before its first booking. */
-export function waitingEthernet(grid: Grid, trace: Trace, at: number) {
-	const first = trace.steps[0];
-	return first && grid[first.index]?.kind === 'ethernet' && first.arrive <= at && at < first.start
-		? first.index : undefined;
-}
-
 export type Stop = 'no-route' | 'no-input' | 'unwired' | 'backwards' | 'no-source' | 'cycle' | 'no-value' | 'already-saved' | 'schema' | 'packet-loss' | 'loose-rows';
 /** Why a request stopped on a platform, for the player. */
 export const stopText: Record<Stop, string> = {

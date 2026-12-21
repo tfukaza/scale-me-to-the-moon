@@ -1,11 +1,11 @@
-import { opposite, exitFor, coupling, tileOwners, clockwise, returnTile, isFork, waitingEthernet, type Block, type Direction, type Grid, type Trace } from '../../game/resources/module-grid';
+import { opposite, exitFor, coupling, tileOwners, clockwise, returnTile, isFork, type Block, type Direction, type Grid, type Trace } from '../../game/resources/module-grid';
 import { aperture } from '../buildings/cargo';
-import { settledQueueShutter } from '../buildings/vault';
 import { WorkshopCamera, halfTile } from '$lib/floor/camera/workshop-camera';
 import { Platform } from '../../game/placeables/entities';
-import { type QueryOptions, spillDrop, filedRow, inBelt, ethernetInlet, liftDepth, mergesMeeting, outBelt, trayAt, trayDrives, type Drive, type GridMotion } from './grid-motion';
+import { type QueryOptions, spillDrop, ethernetBuffer, filedRow, inBelt, ethernetInlet, liftDepth, mergesMeeting, outBelt, trayAt, trayDrives, type Drive, type GridMotion } from './grid-motion';
 import { gridCargo as cargo, gridLoad, kitFrame } from './grid-cargo';
 import frames from './module-grid.json';
+import { phasePose, strokePose } from '../animation/clip';
 
 export { kitFrame };
 
@@ -48,8 +48,10 @@ function casting(block: Block | null, inputs = 0) {
 		: [kind, block.direction, inputs].join(':');
 }
 
-function stamp(ctx: Pen, art: Pick<Art, 'atlas'>, [sx, sy]: number[], pose: number, x: number, y: number) {
-	ctx.drawImage(art.atlas, sx + pose * 104, sy, 104, 80, x - 52, y - 46, 104, 80);
+/** Draws pose `pose` of a strip of the atlas with its cell's foot at `x`, `y`. A strip is its place in the sheet, its pose
+ * size, where a pose stands in the 104×80 cell, and its pose count: [x, y, width, height, left, top, poses]. */
+function stamp(ctx: Pen, art: Pick<Art, 'atlas'>, [sx, sy, w, h, left, top]: number[], pose: number, x: number, y: number) {
+	if (w) ctx.drawImage(art.atlas, sx + pose * w, sy, w, h, x - 52 + left, y - 46 + top, w, h);
 }
 
 export function paintPackHatch(ctx: Pen, image: CanvasImageSource | undefined, facing: Direction,
@@ -266,6 +268,11 @@ export function paintCasting(ctx: Pen, art: Pick<Art, 'atlas'> & Partial<Pick<Ar
 	if (shutter !== null && mount) paintEthernetShutters(ctx, art.shutters, mount, x, y, shutter);
 }
 
+/** The shutters' pose for `waiting` trays in an Ethernet's buffer: three poses to a tray, and wide open at three trays. */
+function shutterPose(waiting: number) {
+	return Math.round(3 * Math.min(waiting, 3));
+}
+
 export function paintEthernetShutters(ctx: Pen, art: Art['shutters'] | undefined, mount: typeof shutterMounts[number],
 	x: number, y: number, pose: number) {
 	if (art) ctx.drawImage(art, mount.column * 56, pose * 64, 56, 64, x - 28, y - 42, 56, 64);
@@ -337,14 +344,14 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 	const hatches = new Float64Array(grid.length);
 	const meeting = new Float64Array(grid.length);
 	const hatchArt = images[packHatchArt];
-	const intakeWaiting = new Uint8Array(grid.length);
+	const intakeWaiting = new Float64Array(grid.length);
 	const registers = cells.flatMap(({ mount }, index) => {
 		if (!mount) return [];
 		const { x, y } = centers[index];
 		return [{ x, y, mount, index, depth: y + mount.depth }];
 	}).sort((a, b) => a.depth - b.depth);
 	const paintRegister = ({ x, y, mount, index }: typeof registers[number]) =>
-		paintEthernetShutters(ctx, art.shutters, mount, x, y, settledQueueShutter(intakeWaiting[index]));
+		paintEthernetShutters(ctx, art.shutters, mount, x, y, shutterPose(intakeWaiting[index]));
 	const drives: Drive[] = [];
 	const loads: GridMotion[] = [];
 	const depth = (p: GridMotion) => centers[p.index].y + p.y;
@@ -377,8 +384,7 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 		let followed: GridMotion | undefined;
 		for (const trace of traces) {
 			if (now < trace.at) continue;
-			const waiting = waitingEthernet(grid, trace, now);
-			if (waiting !== undefined && intakeWaiting[waiting] < 3) intakeWaiting[waiting]++;
+			ethernetBuffer(trace, now, grid, intakeWaiting);
 			if (!reduced) trayDrives(trace, now, grid, drives);
 			// A tray is gone once its record ends: delivered, joined with another, or burst where it stopped.
 			if (now > trace.end) continue;
@@ -388,10 +394,12 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 			loads.push(pallet);
 			if (trace === focus) followed = pallet;
 		}
-		if (!reduced && belt >= 0) for (const layer of belts) layer.pose = belt;
-		for (const { index, part, pose } of drives) {
+		if (!reduced && belt >= 0) for (const layer of belts) layer.pose = phasePose(belt, layer.strip[6]);
+		for (const { index, part, stroke, state } of drives) {
 			const layer = cells[index].controls.get(part);
-			if (layer) layer.pose = part === 'tool' && grid[index]?.kind === 'merge' ? Math.max(0, layer.pose) | pose : Math.max(layer.pose, pose);
+			if (!layer) continue;
+			// A Merge's two seats light one by one. Any other part is at the pose of its stroke.
+			layer.pose = state !== undefined ? Math.max(0, layer.pose) | state : Math.max(layer.pose, strokePose(stroke, layer.strip[6]));
 		}
 		if (skirting) paintDeckEdge(ctx, art, layout, 'skirt');
 		paintHousings(ctx, art, layout, grid, false);

@@ -5,7 +5,8 @@ import { iron, pewter, dark, nickel, ice, lamp, mint } from './mechanics.js';
 
 export function workshop(m, art, motion, tier) {
 	const { frame, state, idle, stroke, shake } = motion;
-	const phase = state === 'idle' ? 0 : frame * 2;
+	// These machines are keyed on a cycle of twelve steps, whatever the number of poses in the loop.
+	const phase = state === 'idle' ? 0 : motion.phase * 12;
 	switch (art) {
 		case 'client':
 			shortCrane(m, 5*idle+9*stroke+3*shake);

@@ -28,6 +28,7 @@ import { cablePath, cableSeats, distanceTo, fiberFor, jackets, legCable, paintCa
 import { light } from './deck/flight-light';
 import { gridCastings, registerMachine, type DeckGhost } from './deck/grid-floor';
 import { beltPhase } from './deck/grid-motion';
+import { loopPose, machineLoop } from './animation/clip';
 import type { Trace as GridTrace } from '../game/resources/module-grid';
 import { messageHopMs, type TrafficLeg } from '../game/traffic';
 
@@ -161,10 +162,12 @@ function programOf(id: string, cols: number, rows: number, platform?: Platform) 
 	return program;
 }
 
-/** Draws a building's body at `at`, at stage time `stage`. Returns false while its art is still loading. */
+/** Draws a building's body at `at`, at stage time `stage`. A machine with a work loop shows it `loop` stage ms in.
+ * Returns false while its art is still loading. */
 function body(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string, at: PlaneRecord, level: number, state: 0 | 1 | 2,
 	stage: number, still: boolean, platform?: { id: string; cols: number; rows: number; entity?: Platform },
-	walks?: { readonly now: number; readonly traces: readonly GridTrace[]; readonly spills?: TraySpill[] }, readOnly = false, ghost?: DeckGhost) {
+	walks?: { readonly now: number; readonly traces: readonly GridTrace[]; readonly spills?: TraySpill[] }, readOnly = false, ghost?: DeckGhost,
+	loop = stage) {
 	const def = buildingDef(type);
 	const p = liveCamera.anchor({ u: at.u, v: at.v, z: 0 });
 	if (def.deck && platform) {
@@ -185,8 +188,16 @@ function body(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string, a
 			state === 2, nothing, false, 'idle', false, true, undefined, cargo);
 		return true;
 	}
-	machine(c, sheets, type, at, level, state, stage);
+	machine(c, sheets, type, at, level, state, loop);
 	return true;
+}
+
+/** By machine: when its run of work began, and the latest moment it was serving, up to the playhead. */
+const runFrom = new Map<string, number>(), runLast = new Map<string, number>();
+const waiting = new Map<string, number>();
+/** When a mechanism that began at `from` and was last serving at `last` finishes the stroke it is in. */
+function strokesEnd(from: number, last: number, stroke: number) {
+	return from + Math.max(1, Math.ceil((last - from) / stroke - 1e-9)) * stroke;
 }
 
 function machine(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string, at: PlaneRecord, level: number, state: 0 | 1 | 2, stage: number) {
@@ -200,8 +211,9 @@ function machine(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string
 		c.fillRect(g.x - 16, g.y - 40, 32, 40);
 		return;
 	}
-	const w = sheet.width / 6, h = sheet.height / 3;
-	const col = state ? Math.floor(stage / 90) % 6 : 0;
+	// One row for each state: at rest, at work and overloaded. The two loops show a pose each frame of the stage clock.
+	const w = sheet.width / machineLoop.poses, h = sheet.height / 3;
+	const col = state ? loopPose(stage, machineLoop) : 0;
 	c.drawImage(sheet, col * w, state * h, w, h, g.x - sheetFoot.x, g.y - (h - sheetFoot.fromBottom), w, h);
 }
 
@@ -241,12 +253,25 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 		else walksOf.set(w.node, [w.trace]);
 	}
 
-	// Which machines are working or have packets waiting at the playhead.
-	const working = new Set<string>(), waiting = new Map<string, number>();
+	// Which machines are working or have packets waiting at the playhead. A machine's mechanism runs whole strokes:
+	// it starts with the first packet it serves, keeps on while packets follow, and finishes the stroke it is in.
+	const strokeMs = machineLoop.ms * view.pace;
+	waiting.clear();
+	runFrom.clear();
+	runLast.clear();
 	for (const s of traffic.stays) {
-		if (s.arrive > now || s.end <= now) continue;
-		if (s.start <= now) working.add(s.node);
-		else waiting.set(s.waitsAt ?? s.node, (waiting.get(s.waitsAt ?? s.node) ?? 0) + 1);
+		if (s.arrive > now) continue;
+		if (s.start <= now) {
+			const from = runFrom.get(s.node), last = Math.min(s.end, now);
+			if (from === undefined || s.start > strokesEnd(from, runLast.get(s.node)!, strokeMs)) {
+				runFrom.set(s.node, s.start);
+				runLast.set(s.node, last);
+			} else {
+				// Service recorded out of order belongs to the run it touches, which began with whichever came first.
+				if (s.start < from) runFrom.set(s.node, s.start);
+				if (last > runLast.get(s.node)!) runLast.set(s.node, last);
+			}
+		} else if (s.end > now) waiting.set(s.waitsAt ?? s.node, (waiting.get(s.waitsAt ?? s.node) ?? 0) + 1);
 	}
 
 	// The launch dock is the lunar crane: its fiber hangs from the jib down past the deck, so the drop goes first.
@@ -309,7 +334,9 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 	for (const b of buildings) {
 		if (placing && placing.at.u + placing.at.v < b.at.u + b.at.v) drawPlacing();
 		const level = b.setting('level', 1);
-		const state = down.has(b.id) ? 2 : working.has(b.id) ? 1 : 0;
+		const began = runFrom.get(b.id);
+		const busy = began !== undefined && now < strokesEnd(began, runLast.get(b.id)!, strokeMs);
+		const state = down.has(b.id) ? 2 : busy ? 1 : 0;
 		if (down.has(b.id)) c.globalAlpha = 0.45;
 		const crane = cranes.get(b.id);
 		if (crane) {
@@ -337,7 +364,7 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 			body(c, sheets, b.type, b.at, level, state, stage, still,
 				b instanceof Platform ? { id: b.id, cols: b.grid.cols, rows: b.grid.rows, entity: b } : { id: b.id, cols: Math.round(tiles), rows: Math.round(depth) },
 				b instanceof Platform ? { now, traces: walksOf.get(b.id) ?? [], spills } : undefined, !!b.setting('readOnly'),
-				marks?.host === b.id ? moduleGhost : undefined);
+				marks?.host === b.id ? moduleGhost : undefined, state === 1 ? stageOf(now - began!, view.pace) : stage);
 			if (marks?.host === b.id) cellMarks(c, b.at, marks);
 		}
 		c.globalAlpha = 1;

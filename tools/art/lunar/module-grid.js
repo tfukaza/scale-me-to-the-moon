@@ -247,7 +247,7 @@ function rotate(scene, start, angle) {
 	}
 }
 
-function junction(m, drive, pose, count, scene, gate) {
+function junction(m, drive, t, count, scene, gate) {
 	const { post, block, box, ring } = m;
 	post(0, 0, 6, 11, 3, enamel);
 	ring(0, 0, 9, 10.5, 1, pewter);
@@ -258,7 +258,6 @@ function junction(m, drive, pose, count, scene, gate) {
 	}
 	const start = count();
 	const side = drive === 'sort1' ? 1 : drive === 'sort3' ? -1 : 0;
-	const t = drive.startsWith('sort') || drive === 'tool' ? (pose + 1) / 4 : 0;
 	post(0, 0, 9, 9, 2, iron);
 	rollers(m, -rollerPitch, 0, bedHeight, 3, 15);
 	for (const s of [-1, 1]) {
@@ -374,36 +373,53 @@ function reply(m, lift, gate) {
 	}
 }
 
+/**
+ * How many poses the strip of `drive` on a module of `kind` has. The floor shows one each frame of the 30 fps clock at
+ * 1×: a belt's tread runs half a tile (one repeat of its print) in 6 frames, a lift takes up to 18 frames over its
+ * travel, and a gate or a press takes 12 over its stroke. A Merge's seats and a Query's keys are states, not motion.
+ */
+export function poseCount(kind, drive) {
+	if (drive.startsWith('belt') || drive.startsWith('out') || drive === 'inlet') return 6;
+	if (drive === 'send' || drive === 'return') return 18;
+	if (drive.startsWith('sort')) return 12;
+	if (drive === 'tool' || drive === 'jaw') return kind === 'merge' ? 4 : ['ethernet', 'reply', 'empty'].includes(kind) ? 18 : 12;
+	return 4;
+}
+
 export function moduleFrame(kind, facing, ports, drive = '', pose = -1, gate) {
 	return releaseFrame((m, count, move, scene) => {
 		const start = count();
 		casting(m, kind);
 		if (kind === 'socket') return;
-		const lift = drive === 'tool' || drive === 'jaw' || drive === 'send' ? (3 - pose) / 4 : 1;
+		const poses = poseCount(kind, drive);
+		// A tread's pose is how far it has run; a stroke's is how far its part has gone, and the last pose is all the way.
+		const tread = pose < 0 ? -1 : pose / poses;
+		const stroke = (pose + 1) / poses;
+		const lift = drive === 'tool' || drive === 'jaw' || drive === 'send' ? 1 - stroke : 1;
 		if (kind === 'park') {
 			m.block(0, 0, 6, 23, 23, 2, iron);
 			m.block(0, 0, 8, 19, 19, 1.4, enamel);
 			for (const x of [-5, 0, 5]) m.block(x, 0, 9.4, 1.3, 12, 0.6, dark);
 		} else if (kind === 'query' || kind === 'hit' || kind === 'miss') {
 			const send = kind === 'query';
-			feed(m, send ? 2 : 0, drive === (send ? 'inlet' : 'belt' + facing) ? pose : -1,
+			feed(m, send ? 2 : 0, drive === (send ? 'inlet' : 'belt' + facing) ? tread : -1,
 				send ? -1 : 1, send ? 'in' : kind === 'hit' ? 'found' : 'miss');
-			transfer(m, kind, send ? lift : drive === 'return' ? (pose + 1) / 4 : 0, gate, drive === 'keys' ? pose : undefined);
+			transfer(m, kind, send ? lift : drive === 'return' ? stroke : 0, gate, drive === 'keys' ? pose : undefined);
 		} else if (kind === 'router' || kind === 'splitter') {
 			const found = Math.floor(ports / 4), miss = ports % 4;
 			for (const side of new Set([found, miss]))
-				feed(m, side, drive === 'out' + side ? pose : -1, 1, side === found ? side === miss ? 'both' : 'found' : 'miss');
-			feed(m, 2, drive === 'inlet' ? pose : -1, -1, 'in');
+				feed(m, side, drive === 'out' + side ? tread : -1, 1, side === found ? side === miss ? 'both' : 'found' : 'miss');
+			feed(m, 2, drive === 'inlet' ? tread : -1, -1, 'in');
 			if (kind === 'splitter') branchTable(m, new Set([found, miss]));
-			else junction(m, drive, pose, count, scene, true);
+			else junction(m, drive, drive.startsWith('sort') ? stroke : 0, count, scene, true);
 		} else if (kind === 'turn' && (!ports || ports === 1 << ((facing + 2) % 4))) {
-			straight(m, drive.startsWith('belt') ? pose : -1);
+			straight(m, drive.startsWith('belt') ? tread : -1);
 		} else {
 			for (let side = 0; side < 4; side++) {
 				const direction = (facing + side) % 4;
 				const out = ['ethernet', 'turn', 'pack', 'merge'].includes(kind) && side === 0;
 				if (out || (ports & (1 << direction)))
-					feed(m, side, drive === 'belt' + direction ? pose : -1, out ? 1 : -1, out ? 'through' : 'in');
+					feed(m, side, drive === 'belt' + direction ? tread : -1, out ? 1 : -1, out ? 'through' : 'in');
 			}
 			if (kind === 'reply') {
 				rotate(scene, start, -facing * Math.PI / 2);
@@ -416,8 +432,9 @@ export function moduleFrame(kind, facing, ports, drive = '', pose = -1, gate) {
 				if (drive === 'witness' || drive === 'file-witness') packWitness(m);
 			}
 			if (kind === 'merge') mergeTray(m, drive === 'tool' ? pose : 0);
-			if (kind === 'ethernet') intake(m, lift);
-			if (kind === 'turn') junction(m, drive, pose, count, scene, false);
+			// A lift that raises trays rests down, ready for the next, like a Query's return well.
+			if (kind === 'ethernet') intake(m, drive === 'tool' ? stroke : 0);
+			if (kind === 'turn') junction(m, drive, drive === 'tool' ? stroke : 0, count, scene, false);
 			if (kind === 'empty') {
 				m.block(0, 0, 6, 17, 17, 6, 0x973827);
 				m.block(0, 0, 12, 16, 16, 1 + 4 * lift, red);

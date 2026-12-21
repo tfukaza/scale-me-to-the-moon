@@ -37,19 +37,27 @@ function floor(m, art, y, rise) {
 	}
 }
 
-export async function release({ family, art, index, tier, pitch, width, height, ox, oy, scale, stepIndex }) {
+// An overloaded machine shudders through these six offsets in a loop, easing from each to the next.
+const shudder = [0.75, -1, 0.45, -0.85, 1, -0.5];
+
+/**
+ * One pose of a machine. `index` counts through three loops of `frames` poses: at rest, at work and overloaded.
+ * The floor shows a pose of a loop each frame of its 30 fps clock, so the machine sheets bake 16 to a loop.
+ */
+export async function release({ family, art, index, frames = 6, tier, pitch, width, height, ox, oy, scale, stepIndex }) {
 	const model = (await import('./' + family + '.js'))[family];
-	const frame = index % 6;
-	const state = ['idle', 'work', 'overload'][Math.floor(index / 6)];
-	const phase = frame / 6;
+	const frame = index % frames;
+	const state = ['idle', 'work', 'overload'][Math.floor(index / frames)];
+	const phase = frame / frames;
 	const wave = (1 - Math.cos(phase * Math.PI * 2)) / 2;
+	const beat = phase * shudder.length, from = Math.floor(beat);
 	const motion = {
 		frame,
 		phase,
 		state,
 		stroke: state === 'idle' ? 0 : wave,
 		idle: state === 'idle' ? wave : 0,
-		shake: state === 'overload' ? [0.75, -1, 0.45, -0.85, 1, -0.5][frame] : 0,
+		shake: state === 'overload' ? shudder[from] + (shudder[(from + 1) % shudder.length] - shudder[from]) * (beat - from) : 0,
 	};
 	return releaseFrame(
 		(m, count, move, scene) => {

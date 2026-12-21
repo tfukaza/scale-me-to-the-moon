@@ -320,10 +320,15 @@ export function clockwork(tools, name, phase, { idle = 0, shake = 0 } = {}) {
 		if (name === 'rabbitRail') return;
 	}
 	// Independent strokes for an admitted delivery and a worker handoff.
+	// Keyed on the twelve steps of the cycle. A phase between two steps is between their keys.
+	const keyed = (keys) => {
+		const step = Math.floor(phase), next = keys[step + 1] ?? keys[step];
+		return keys[step] + (next - keys[step]) * (phase - step);
+	};
 	const intake = name.endsWith('Out')
 		? 0
-		: [0, 0, 0.08, 0.32, 0.66, 0.92, 1, 0.96, 0.74, 0.45, 0.18, 0.05, 0][phase];
-	const release = name.endsWith('In') ? 0 : brokerShutter[phase];
+		: keyed([0, 0, 0.08, 0.32, 0.66, 0.92, 1, 0.96, 0.74, 0.45, 0.18, 0.05, 0]);
+	const release = name.endsWith('In') ? 0 : keyed(brokerShutter);
 	block(0, 0, 6, 67.8, 67.8, 4, iron);
 	block(0, 0, 10, 67, 67, 1.4, nickel);
 	block(-2, -2, 11, 56, 54, 29, dark);
