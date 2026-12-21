@@ -49,7 +49,7 @@ export class WorkshopCamera {
 
 	/** Snap opposite corners, not just the center. Odd widths put the
 	 * center on a half step. A mixed bank can share one tile lattice.
-	 * At a tie, keep the nearest column and leave room for the roof. */
+	 * At a tie, keep the nearest column and leave room for its top. */
 	foundation(anchor: Point, tiles: number, depth = tiles, minY = 0) {
 		const target = this.feet(anchor);
 		const col = target.u - target.v - (tiles - depth) / 2;

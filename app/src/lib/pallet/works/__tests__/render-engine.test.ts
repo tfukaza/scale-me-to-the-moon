@@ -3,9 +3,9 @@ import { gridMachine, footprintRadius, occupiedAt, tileSize, type Machine } from
 import { expect, it } from 'vitest';
 import { waitingIntake, type Grid, type Trace } from '../../../game/resources/module-grid';
 import type { AddressLookup } from '../../../game/infrastructure/regions';
-import { socketRise } from '../../../factory/floor-cable';
+import { socketRise } from '../../fiber';
 import { serviceDeckRise } from '../../../factory/deck-grid';
-import { roofMount } from '../../../factory/open-roof';
+import { deckMount } from '../../../factory/open-roof';
 import { conveyorPhase, gridCastings, kitFrame } from '../grid-floor';
 import { claimStaging, coupled, departureStaging, followStaging, gridDrives, gridMotion, intakeInlet, liftDepth, mergeTrays, packRack, packTrays, trainMotion, type Drive, type GridMotion } from '../grid-motion';
 import { atOffset, placedAt, WorkshopCamera } from '$lib/render/workshop-camera';
@@ -47,7 +47,7 @@ it('moves the empty PostgreSQL fork between the receiver and the shelf within th
 	}
 });
 
-it('joins only usable roof outlets and caps the unused return on a shared Call lift', () => {
+it('joins only usable deck outlets and caps the unused return on a shared Call lift', () => {
 	const grid: Grid = [
 		{ kind: 'read', direction: 3, found: 0, miss: 0 }, null, null,
 		{ kind: 'in', direction: 3 }, { kind: 'turn', direction: 1 }, null,
@@ -325,7 +325,7 @@ it('clears the Reply well by departure whether delivery is known or still runnin
 	expect(gridDrives(recorded, 22, stride, grid).drives).toEqual([]);
 });
 
-it('holds booked roof work at one inlet contact and releases it from that same seam', () => {
+it('holds booked deck work at one inlet contact and releases it from that same seam', () => {
 	const stride = { x: 24, y: 14 };
 	const grid: Grid = [{ kind: 'turn', direction: 0 }, { kind: 'query', direction: 0 }, { kind: 'in', direction: 3 }];
 	const ticket = (id: number, arrive: number, start: number): Trace => ({ id, key: String(id), initial: 'cone', at: 0,
@@ -461,14 +461,14 @@ it('projects recorded train cars through their own contacts and couples only nei
 			unanswered: { source: 'writer', depart: 2, arrive: 5, train: {
 				id: -1, port: 2, direction: 1, at: 7, total: 2,
 				cars: [
-					{ row: 0, packet: -2, value: '21', cargo: 'plan', depart: 7, arrived: 10, roofAt: 10, raisedAt: 12, beltEnd: 16 },
-					{ row: 1, packet: -3, value: '17', cargo: 'engine', depart: 9, arrived: 12, roofAt: 12, raisedAt: 14, beltEnd: 18 },
+					{ row: 0, packet: -2, value: '21', cargo: 'plan', depart: 7, arrived: 10, deckAt: 10, raisedAt: 12, beltEnd: 16 },
+					{ row: 1, packet: -3, value: '17', cargo: 'engine', depart: 9, arrived: 12, deckAt: 12, raisedAt: 14, beltEnd: 18 },
 				],
 			} },
 		}],
 		replyTrain: { id: -4, port: 6, direction: 0, at: 24, total: 2, cars: [
-			{ row: 0, packet: -5, value: '21', cargo: 'plan', roofAt: 20, depart: 24 },
-			{ row: 1, packet: -6, value: '17', cargo: 'engine', roofAt: 22, depart: 26 },
+			{ row: 0, packet: -5, value: '21', cargo: 'plan', deckAt: 20, depart: 24 },
+			{ row: 1, packet: -6, value: '17', cargo: 'engine', deckAt: 22, depart: 26 },
 		] },
 	};
 	function cars(now: number) {

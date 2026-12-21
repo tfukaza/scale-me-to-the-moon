@@ -19,6 +19,3 @@ export function goalTarget(goal: Goal) {
 	const bound = goal.atLeast ?? goal.atMost ?? 0;
 	return (goal.once ? 'reach ' : goal.atLeast !== undefined ? '≥ ' : '≤ ') + formatMeter(goal.meter, bound);
 }
-
-/** A goal in a sentence: "Uptime ≥ 95%". */
-export const goalText = (goal: Goal) => meterInfo[goal.meter].label + ' ' + goalTarget(goal);

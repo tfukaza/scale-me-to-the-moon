@@ -6,9 +6,8 @@ import type { CableRecord, CableSeat, PlaneRecord } from '../../game/placeables/
 import type { LightSample } from '../../factory/cable-pulse';
 import { intakeOf, moduleSeat, portOf, seatCell } from '../../game/placeables/ports';
 import type { Point } from '../../game/polyline';
-import { fiber } from '../fiber';
+import { fiber, fiberColors } from '../fiber';
 import { ethernetArt } from '../../factory/ethernet-jack';
-import { fiberColors } from '../fiber-material';
 import { liveCamera, type SpriteSheets } from './live-paint';
 
 type Box = { readonly u: number; readonly v: number; readonly hu: number; readonly hv: number };

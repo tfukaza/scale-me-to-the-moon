@@ -1,7 +1,12 @@
-import { aliases } from './machine-families.json';
+import { aliases, steps } from './machine-families.json';
 import { machineArt, machines, type Kind } from './topology';
-import { isStackArt, stackArt, stackRise, stackTiers, type StackArt } from './stack-art';
+import { stackArt, stackNames, type StackArt } from '../technologies';
 import { serviceArt, type ServiceArt } from './service-art';
+
+const isStackArt = (art: string): art is StackArt => Object.hasOwn(stackNames, art);
+/** A product sheet with a tier pitch in the families file has four tiers; any other has one. */
+const tierPitch: Partial<Record<StackArt, number>> = steps;
+const stackTiers = (art: StackArt) => (tierPitch[art] ? 4 : 1);
 
 // A generic service uses the same physical machine as its named counterpart.
 // Keep the installed art id for labels, saved boards and interaction.
@@ -18,23 +23,13 @@ export const kindArt: Partial<Record<string, StackArt>> = {
 	olap: 'clickhouse',
 };
 
+/** The sheets of one art family, a tier each: the animated strip the floor draws a building of that tier with. */
 function register(art: string, count: number) {
 	const name = counterparts[art] ?? art;
-	const pitch = isStackArt(name) ? stackRise(name) : 0;
 	const dir = isStackArt(name) ? '/machines/stack/' : '/machines/';
 	return Array.from({ length: count }, (_, index) => {
-		const suffix = index ? '-' + (index + 1) : '';
-		const model = name + suffix;
-		const motionUrl = dir + 'motion/' + model + '.png';
-		const readUrl =
-			name === 'postgresql' || name === 'sqlite' ? dir + 'motion/' + name + '-read' + suffix + '.png' : motionUrl;
-		const platform = name === 'nodejs';
-		const lift = name === 'celery' ? name : undefined;
-		const vault = name === 'postgresql' || name === 'postgresql-replica'
-			? { replica: name === 'postgresql-replica', tier: index + 1 } : undefined;
-		// The vault's elephant reaches 128 px above the floor. Upgrades
-		// occupy side sockets and leave the roof and cable mounts fixed.
-		return { art, model, lift, vault, platform, tier: index + 1, url: dir + model + '.png', motionUrl, readUrl, rise: vault ? 42 : platform ? 0 : index * pitch };
+		const model = name + (index ? '-' + (index + 1) : '');
+		return { art, model, motionUrl: dir + 'motion/' + model + '.png' };
 	});
 }
 

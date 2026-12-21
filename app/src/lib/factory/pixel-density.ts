@@ -72,10 +72,3 @@ export function alignedSpan(span: number, unit: number, direction: 1 | -1 = 1) {
 	}
 	return best;
 }
-
-/** Keep the normal padding when it fits. Otherwise align inside the viewport. */
-export function fittedSpan(width: number, unit: number) {
-	const limit = Math.max(1, Math.floor(width / unit));
-	const padded = alignedSpan(Math.max(1, limit - 1), unit);
-	return padded <= limit ? padded : alignedSpan(limit, unit, -1);
-}

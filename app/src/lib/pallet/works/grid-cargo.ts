@@ -31,36 +31,14 @@ function coneFrame(value: string) {
 	return (two && value.endsWith(':2') ? 18 : 8) + tank;
 }
 
-export function rowLight(cargo: string) {
-	if (cargo.startsWith('plan:')) return '#70ceff';
-	if (cargo === 'engine') return '#ffd45a';
-	if (cargo === 'nozzle') return '#ffac7a';
-	if (cargo === 'cone') return '#ff7966';
-	if (cargo === 'tank') return signal[0];
-	if (!cargo.startsWith('row:')) return;
-	const frame = coneFrame(cargo);
-	return signal[frame >= 18 ? frame - 18 : frame - 8];
-}
-
 const carrier = [14, 5, 4, 15, 16, 17] as const;
 const feedPage = labels.indexOf('feed page');
 const headlineEdition = labels.indexOf('headline edition');
-const pipeLights = ['#d0a6ff', '#a6ffda', '#ffac76'];
 const pipeIndices = new Map<string, number>(pipeColors.map((color, index) => [color, index]));
 
 export function pipeFrame(value?: string) {
 	const index = value === undefined ? undefined : pipeIndices.get(value);
 	return index === undefined ? undefined : index + 1;
-}
-
-export function pipeLight(value?: string) {
-	const index = value === undefined ? undefined : pipeIndices.get(value);
-	return index === undefined ? undefined : pipeLights[index];
-}
-/** An upstream refusal still carries the supplied kit insert, even
- * though it never received a program trace on the host. */
-export function dispatchFrame(part: number | undefined, loaded: boolean) {
-	return !loaded ? 0 : part === undefined ? 7 : carrier[part] ?? 7;
 }
 
 const partCount = 6;

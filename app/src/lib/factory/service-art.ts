@@ -1,4 +1,4 @@
-import type { StackArt } from './stack-art';
+import type { StackArt } from '../technologies';
 
 export const serviceArt = [
 	'cache-bank',

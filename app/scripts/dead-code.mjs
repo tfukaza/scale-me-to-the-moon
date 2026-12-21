@@ -25,7 +25,9 @@ const pending = [
 	'src/lib/campaign/migration-profile.ts',
 	'src/lib/factory/cluster.ts',
 	'src/lib/factory/floor-state.ts',
+	'src/lib/factory/monitor.ts',
 	'src/lib/factory/scaling.ts',
+	'src/lib/factory/scorecard.ts',
 	'src/lib/game/engine/service.ts',
 	'src/lib/game/engine/wakes.ts',
 	'src/lib/game/model-run.ts',
@@ -134,6 +136,22 @@ for (let grew = true; grew; ) {
 	}
 }
 
+/** Data files (sprite atlases, tables) that no running source file imports. */
+function orphanData() {
+	const data = [];
+	(function list(dir) {
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			const path = join(dir, entry.name);
+			if (entry.isDirectory()) { if (!entry.name.startsWith('.') && entry.name !== 'node_modules') list(path); }
+			else if (entry.name.endsWith('.json')) data.push(path);
+		}
+	})(join(source, 'lib'));
+	const read = new Set();
+	for (const file of files)
+		for (const match of readFileSync(file, 'utf8').matchAll(/['"](\.{1,2}\/[^'"]+\.json)['"]/g)) read.add(join(dirname(file), match[1]));
+	return data.filter((file) => !read.has(file)).sort();
+}
+
 const waiting = new Set(pending);
 const stale = pending.filter((file) => !known.has(file) || live.has(file) || mechanisms.has(file));
 const dead = files.filter((file) => !isTest(file) && !live.has(file) && !mechanisms.has(file) && !waiting.has(file)).sort();
@@ -153,6 +171,11 @@ if (stale.length) {
 if (dead.length) {
 	console.error(`\n${dead.length} source file${dead.length === 1 ? '' : 's'} never run${dead.length === 1 ? 's' : ''}:\n${dead.map((file) => `  ${relative(source, file)}`).join('\n')}`);
 	console.error('\nDelete them, or move the types a live file needs to a live owner.');
+	process.exit(1);
+}
+const orphans = orphanData();
+if (orphans.length) {
+	console.error(`\n${orphans.length} data file${orphans.length === 1 ? '' : 's'} no source file imports:\n${orphans.map((file) => `  ${relative(source, file)}`).join('\n')}`);
 	process.exit(1);
 }
 if (!report) console.log(`No dead source: ${live.size} files run by a page, ${mechanisms.size} kept by the engine test, ${pending.length} mechanisms pending.`);

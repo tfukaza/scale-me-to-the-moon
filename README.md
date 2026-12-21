@@ -2,49 +2,13 @@
 
 Development version **v0.3**. [Release history](CHANGELOG.md)
 
-A real-time strategy game where you build, scale, and defend backend infrastructure. Think Factorio, but instead of conveyor belts and assembly machines, you're wiring up the backend systems that power the internet.
+A factory game about backend systems. You run a rocket parts service on a lunar launch platform: place servers, databases, caches and queues, cable them together, and program each server by laying modules on its deck. Requests arrive as light in the fibers and trays on the belts, and everything you see is what the simulation did.
 
-[Simulation architecture and scenario inventory](docs/game/simulation-engine.md)
+## Play
 
-Database gameplay specification · Try the pipe tutorial preview · Try Disassemble · Try the Join experiment
+Choose a level from the campaign. A level is a running service: it starts when it opens and never ends. Build while it runs. You win by keeping every promise (uptime, reply time, fresh answers, profit) for an unbroken stretch, through the bursts and outages on its timeline.
 
-Client agents and satisfaction · Inspect the launch rush · Follow a job · Compare newsletters
-
-## Play Scale Me to the Moon
-
-Choose **Play Tutorial** to practice on the rocket workshop floor. Follow the highlighted control, try a run and trace an empty reply back to its source. Pick any of 20 lessons, including Local or dedicated. Practice saves separately from the campaign.
-
-**Sky prints · Staff** follows Rae’s fin drawing from the fiber entrance to PostgreSQL. Wire a server, add a print service, track down stale fins, survive a power cut and fit a launch rush into the rental budget. Watch the seven-goal playthrough or read the design and measured results.
-
-Choose **Play campaign** for 20 long-running scenarios and 95 goals. Start with Rae’s kit service. Save a nozzle, collect it from another host and keep the same service working as launch traffic arrives. **Next goal** brings your installation forward. **Scenarios** lets you revisit each design. The browser saves progress on this device.
-
-Try Assembly shift to divide ten host slots among workers or Launch control to keep a blueprint service available through power cuts and surges. Recovery line follows one missing rescue kit from an empty pickup back to a refused save. Earlier practice boards retain their separate saves. See the workshop controls.
-
-Try Eclipse relay, a desktop stress lab with two live cuts and a separate save. How the 64-building challenge works · Cargo register · Fiber bundles
-
-### Earlier scenarios
-
-Open **Standalone scenarios** → **New Grad** → **Your first web server** to learn the original newspaper controls. New Grad covers the fundamentals, Junior explores design tradeoffs, and Senior takes you through a full video site. Staff includes capacity planning and three AI system design interviews. Start with Build an AI agent platform, then try Enterprise knowledge assistant and LLM inference platform.
-
-- **Tutorial** scenarios teach a concept through guided steps. In **Catalog launch**, follow a page request, measure launch traffic, and scale the database.
-- **Campaign** scenarios ask you to apply what you know. In **The viral blog**, try a guided experiment or start independently. Keep an editor’s corrections visible while serving a crowd, then decide which articles to keep in Redis.
-
-Each scenario has one or more **goals**. Select **Measure** to test your design against the current goal’s **targets**. Each measurement is an attempt. Check the result, adjust your design, and measure again. A practice attempt does not count toward completion.
-
-Choose **Next goal** after passing a goal. Most scenarios carry your design forward. **On call** gives each goal its own board. **Continue scenario** resumes unfinished work. **Restart scenario** opens a completed scenario at goal 1 with the starter board and fresh steps. Previous completion and recent scores are retained locally.
-
-Junior curriculum and design decisions · Campaign curriculum and authoring
-
-The standalone boards, including Everything Floor and the Incident lab, are temporarily hidden by `standaloneLevelsEnabled` in `app/src/lib/release.ts`. Earlier scenario links that resolve to individual goals still open those goals.
-
-The previous packet simulator is preserved in the Classic source archive.
-
-## Tech stack
-
-- **SvelteKit** — web framework
-- **PixiJS v8** — WebGL canvas for nodes, edges, and traffic dots
-- **Svelte 5** — all UI overlays (HUD, side panels, rule editor, tooltips)
-- **TypeScript** — throughout
+The campaign has four ranks: New Grad, Junior, Senior and Staff. See [the curriculum](docs/game/curriculum.md).
 
 ## Getting started
 
@@ -56,30 +20,23 @@ npm run dev
 
 Open http://localhost:5173
 
-## Play with a browser agent
-
-The newspaper tutorial exposes native WebMCP play tools on the active tab. The title screen exposes discovery and navigation tools. Agent actions update the visible game and use its normal saves.
-
-1. In Chrome 158 or newer, enable `chrome://flags/#enable-webmcp-testing` and relaunch Chrome.
-2. Open the local game in a WebMCP-capable browser agent. To try the tools yourself, open **DevTools → Application → WebMCP**.
-3. Call `moon_get_state` for the current objective. From the main menu, use `moon_open_mode` with `tutorial` to open the newspaper lesson or `factory` to open the Scenarios desk. [Chrome DevTools WebMCP guide](https://developer.chrome.com/docs/devtools/application/webmcp)
-
-`moon_inspect` reads topology, traces, scorecards, and mode-specific details. `moon_build` applies up to 12 ordered edits. `moon_configure` changes settings, `moon_play` runs actions such as factory measurements (`measure`) and incident drills, and `moon_advance` pauses and advances 1–60 simulated seconds. A rejected build edit reports its zero-based index and the edits already applied.
-
-On a fresh newspaper board, this `moon_build` input places the app server at the suggested spot and wires it to the fiber handoff.
-
-```json
-{
-  "edits": [
-    { "action": "place", "kind": "app", "as": "app" },
-    { "action": "wire", "from": "clients", "to": "$app" }
-  ]
-}
+```
+npm run check   # compile budget, dead source, types
+npm test        # engine and rendering contracts
+npm run build
 ```
 
-## Project structure
+## How it is built
 
-- `app/src/lib/game` contains the common simulation clock, events and reply delivery.
-- `app/src/lib/factory`, `campaign` and `redundancy` contain the equipment, workloads and scenarios.
-- `app/src/routes` contains the title screen, tutorial, playable sessions and guide.
-- `archive/classic` stores the retired simulator source.
+SvelteKit, Svelte 5 and TypeScript. The floor is a 2D canvas; menus, windows and tooltips are Svelte.
+
+| Folder | Holds |
+| --- | --- |
+| `app/src/lib/game` | The simulation: clock, stations, resources, placeables, the live service and its meters |
+| `app/src/lib/floor` | Drawing: camera, buildings, cables, the module deck and its trays |
+| `app/src/lib/ui` | The window kit, the campaign floor's panels and the menu |
+| `app/src/lib/campaign` | Levels as data |
+| `app/src/routes` | The main menu and `/campaign` |
+| `tools/art`, `tools/audio` | Sources and bake scripts for sprites and sound |
+
+Every level runs on one engine, plays from one record and is drawn by one painter. [The simulation engine](docs/game/simulation-engine.md) describes the parts and how to add to them. [AGENTS.md](AGENTS.md) holds the conventions.

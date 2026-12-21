@@ -403,7 +403,7 @@ describe('Applications on the shared engine', () => {
 });
 
 describe('Placeable floor', () => {
-	it('places by footprint, cables by protocol, mounts modules on a roof and replays its record', () => {
+	it('places by footprint, cables by protocol, mounts modules on a server platform and replays its record', () => {
 		const floor = new Floor();
 		const app = floor.place('nodejs', { u: 0, v: 0, z: 0 }, { id: 'app' });
 		expect(floor.place('postgresql', { u: 6, v: 0, z: 0 }, { id: 'db' })).toBeDefined();
@@ -424,12 +424,12 @@ describe('Placeable floor', () => {
 
 		// A module sits on its host's deck and moves with it.
 		const intake = floor.mount('app', 'in', { col: 0, row: 0 }, 'right', 'intake');
-		const roof = buildings.nodejs.deck;
-		if (!roof) throw new Error("A server platform carries a module deck");
-		// The corner cell's center is half a cell in from the roof's corner.
+		const grid = buildings.nodejs.deck;
+		if (!grid) throw new Error("A server platform carries a module deck");
+		// The corner cell's center is half a cell in from the platform's corner.
 		const half = app.footprint().tiles / 2;
-		const corner = { u: -half + half / roof.cols, v: -half + half / roof.rows };
-		expect(intake?.worldPosition()).toEqual({ ...corner, z: roof.rise });
+		const corner = { u: -half + half / grid.cols, v: -half + half / grid.rows };
+		expect(intake?.worldPosition()).toEqual({ ...corner, z: grid.rise });
 		expect(floor.mount('app', 'turn', { col: 0, row: 0 })).toBeUndefined();
 		expect(floor.mount('db', 'turn', { col: 0, row: 0 })).toBeUndefined();
 		expect(floor.move('app', { u: -10, v: 2, z: 0 })).toBe(true);
@@ -439,9 +439,9 @@ describe('Placeable floor', () => {
 		// platform; collisions use its own size, and a gap keeps an aisle.
 		const wide = floor.place('nodejs', { u: 20, v: 0, z: 0 }, { id: 'wide', size: { tiles: 8, depth: 4 } });
 		expect(wide?.footprint()).toEqual({ tiles: 8, depth: 4 });
-		// A resized roof can carry one cell per tile.
+		// A resized platform can carry one cell per tile.
 		const deck = new Platform('deck', 'nodejs', { u: 0, v: 0, z: 0 }, undefined, { tiles: 3, depth: 2 }, { cols: 3, rows: 2 });
-		expect(deck.cellPosition({ col: 2, row: 1 })).toEqual({ u: 1, v: 0.5, z: roof.rise });
+		expect(deck.cellPosition({ col: 2, row: 1 })).toEqual({ u: 1, v: 0.5, z: grid.rise });
 		expect(floor.occupied({ u: 26, v: 0, z: 0 }, { tiles: 3 })).toBeUndefined();
 		expect(floor.occupied({ u: 26, v: 0, z: 0 }, { tiles: 3 }, undefined, 1)?.id).toBe('wide');
 

@@ -1,18 +1,18 @@
 # Curriculum and progression
 
-See the system design coverage audit for gaps and proposed additions.
+**The playable progression is the campaign** ([course](../../app/src/lib/campaign/course.ts), [how a level runs](simulation-engine.md#live-service)): Learn the Basics (New Grad tutorial), The Order Desk (New Grad: rolling restart, launch rush, paying the bills), The Parts Store (Junior: survivor capacity, the viral product, the wide catalog, scale on a budget), The Video School (Senior: first design, uploads back up, a video goes viral, counting views, zone drill) and The Launch Season (Staff: day and night, the announcement, scale out and up). Every level runs live and is won by holding its promises for an unbroken stretch.
 
-**The playable progression is the live campaign** ([course](../../app/src/lib/campaign/live/course.ts), [chapters](simulation-engine.md#scenario-inventory)): The Order Desk (New Grad: serve, survive a restart, ride a rush, pay the bills), The Parts Store (Junior: survivor capacity, caching a hot product, replicas for a wide catalog, scaling on a budget), The Video School (Senior: the video-site interview from first design to a zone drill) and The Launch Season (Staff: autoscaling, warm headroom, scale out and up). Every level runs live and is won by holding its promises for an unbroken stretch. The rest of this page describes the earlier roof-program campaign; treat it as source material for future live levels.
+**Everything below describes the earlier campaign, none of which is playable.** Its floors, files and menus are deleted. Treat it as source material for future levels: the operations it names are either in the engine now or listed under [Not yet on the floor](simulation-engine.md#not-yet-on-the-floor).
 
 The earlier progression used the rocket Campaign map and course registry. Each scenario owns one installation across four to six goals. Check the previous build against every new requirement. Keep the customer’s order visible from the initial request to the final consequence.
 
-The first Campaign opens Rae’s Node.js roof. Follow a save and two pickups before introducing the second counter. Keep the installed program for the shared-storage, disk-capacity and connection-limit follow-ups. The Tutorial still teaches guided construction independently.
+The first Campaign opens Rae’s server platform. Follow a save and two pickups before introducing the second counter. Keep the installed program for the shared-storage, disk-capacity and connection-limit follow-ups. The Tutorial still teaches guided construction independently.
 
 In The blueprint depot, use one table for five shifts. A short list can be wrong, a correct list can arrive late, and an index can hold up the next save. Let players see which happened by following a returned row.
 
 The first 36 goals teach the belt program. In the later installations put the decision at the equipment that owns it. Slide a hash boundary between disks. Fit Pod stamps against host slots. Patch a route to a queue, watch the worker take the ticket, and compare a signed reply across both legs of a WAN cable. A camera change should keep the same instant on the clock. The conversion record links the playtests.
 
-The earlier desk inventory below uses [chapters.ts](../../app/src/lib/campaign/chapters.ts) plus Your first web server. Treat its boards as source material. A hidden scenario cannot be a prerequisite.
+The earlier desk inventory below uses the old chapter list plus Your first web server. Treat its boards as source material. A hidden scenario cannot be a prerequisite.
 
 ## How much freedom to give
 
@@ -113,7 +113,7 @@ Regional clusters follow the earlier wired scenarios within each tier. Each goal
 | Senior | The second region | Build two independent entrances, survive a regional loss, then link private services. Inspect regional replies and paid crossings |
 | Staff | The hybrid migration | Extend an owned archive with cloud workers during a shortage and a spot interruption. Compare replies, export completions and total bill |
 
-[Calendar scenarios](../../app/src/lib/campaign/seasons.ts) have a separate progression from Junior through Staff where players choose capacity policies over time. In the four Junior and Senior Campaigns, players also build a service path. Measure scores the same hourly run for availability, timely publication, longest shortage and total spend in each forecast. The two Senior services also experience recurring encoder pauses.
+Calendar scenarios have a separate progression from Junior through Staff where players choose capacity policies over time. In the four Junior and Senior Campaigns, players also build a service path. Measure scores the same hourly run for availability, timely publication, longest shortage and total spend in each forecast. The two Senior services also experience recurring encoder pauses.
 
 ### Calendar scenarios
 

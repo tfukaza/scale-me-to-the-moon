@@ -496,15 +496,15 @@ export function trainMotion(trace: Trace, now: number, stride: Point, grid: Grid
 		const next = neighbor(port, direction, width, grid.length);
 		const approach = neighbor(port, opposite[direction], width, grid.length);
 		for (const car of train.cars) {
-			const { roofAt, raisedAt, beltEnd } = car;
+			const { deckAt, raisedAt, beltEnd } = car;
 			const end = reply ? car.depart : beltEnd;
-			if (roofAt === undefined || end === undefined || now < roofAt || now >= end) continue;
+			if (deckAt === undefined || end === undefined || now < deckAt || now >= end) continue;
 			const load: GridMotion = {
 				index: port, x: 0, y: 0, lift: 0, value: car.cargo ?? car.value,
 				stream: { id: train.id, row: car.row }, from: port,
 			};
 			if (reply) {
-				const progress = (now - roofAt) / (end - roofAt);
+				const progress = (now - deckAt) / (end - deckAt);
 				load.from = approach >= 0 ? approach : port;
 				load.to = port;
 				load.progress = progress;
@@ -514,11 +514,11 @@ export function trainMotion(trace: Trace, now: number, stride: Point, grid: Grid
 				const pose = liftPose(load.lift);
 				if (pose >= 0) drives.push({ index: port, part: 'tool', pose });
 			} else if (raisedAt !== undefined && now < raisedAt) {
-				load.lift = -liftDepth * (1 - motionProgress(now, roofAt, raisedAt));
+				load.lift = -liftDepth * (1 - motionProgress(now, deckAt, raisedAt));
 				const pose = liftPose(load.lift);
 				if (pose >= 0) drives.push({ index: port, part: 'return', pose });
 			} else {
-				const start = raisedAt ?? roofAt;
+				const start = raisedAt ?? deckAt;
 				const progress = (now - start) / (end - start);
 				load.progress = progress;
 				if (next >= 0 && grid[next]) {
@@ -629,10 +629,10 @@ export function gridMotion(trace: Trace, now: number, stride: Point, grid?: Grid
 	const block = grid?.[index];
 	const kind = block?.kind;
 	const filing = !next && !trace.stop && filingVisit(step);
-	if (call?.train?.cars.some(car => car.roofAt !== undefined && car.beltEnd !== undefined && now >= car.roofAt && now < car.beltEnd))
+	if (call?.train?.cars.some(car => car.deckAt !== undefined && car.beltEnd !== undefined && now >= car.deckAt && now < car.beltEnd))
 		return;
 	const reply = trace.replyTrain?.cars[0];
-	if (kind === 'reply' && reply && now >= (reply.roofAt ?? reply.depart)) return;
+	if (kind === 'reply' && reply && now >= (reply.deckAt ?? reply.depart)) return;
 	const returning = call !== undefined && now >= returnLiftStart(call);
 	// Live work has a reserved Send stroke before the dispatch event
 	// supplies the cable leg. The carriage can descend during that stroke.

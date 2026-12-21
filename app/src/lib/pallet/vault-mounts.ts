@@ -9,9 +9,6 @@ import atlas from './vault.json';
 function offset([x, y]: readonly number[], seat = 0): Point {
 	return { x, y: y - groundOffset + seat };
 }
-
-// Roof ventilators sit 105.75 foundry units above the raised pedestal.
-export const vaultRoofHeight = 86;
 export const shelfSeats = atlas.pockets.map(pocket => offset(pocket, boxSeat));
 const copyPort = offset(atlas.copy);
 const receiver = offset(atlas.positions[0].table);
@@ -41,5 +38,3 @@ export function vaultMounts(pivot: Point) {
 export function registerVault(camera: WorkshopCamera, base: WorldPoint) {
 	return vaultMounts(camera.anchor(base));
 }
-
-export type VaultMounts = ReturnType<typeof vaultMounts>;

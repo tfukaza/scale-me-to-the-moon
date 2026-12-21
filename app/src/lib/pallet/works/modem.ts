@@ -11,7 +11,6 @@ export const modemArt = '/machines/pallet-modem.png';
 // Size the board around the full boom. The painted arm, hit target,
 // hanging fiber and both moving signals share the same baked bearing.
 const rightStrand = Math.max(...rig.drops.map(frame => frame[4] + frame[2]));
-export const modemClearance = { x: rig.reach + 1, y: rig.clearance + 2 } as const;
 export const modemViews = [rig, ...rig.views];
 
 export function turntable(camera: WorkshopCamera, base: WorldPoint) {

@@ -110,14 +110,14 @@ export function gridLayout(width: number, height: number, yard?: { w: number; h:
 	const stride = { x: size * 2 * halfTile.x, y: size * 2 * halfTile.y };
 	// A standalone bench also has two connected machines outside its
 	// edges. Keep their full 136×132 frames and eight pixels of clearance
-	// when a compact roof occupies less space than the two service bays.
+	// when a compact deck occupies less space than the two service bays.
 	const longest = Math.max(width, height);
 	const w = yard?.w ?? Math.max(stride.x * (width + height) + 16, stride.x * (longest + 3) + 2 * (68 + 8));
 	const h = yard?.h ?? Math.max(stride.y * (width + height) + 92, stride.y * (longest + 5) + 2 * (100 + 8 - 43));
 	const camera = new WorkshopCamera({ w, h });
 	const origin = yard ? camera.onPlane(yard.center, 0) : { u: 0, v: 0 };
-	// The roof is a Node.js platform with one cell per tile; each seat is a cell.
-	const deck = new Platform('roof', 'nodejs', { ...origin, z: yard ? 0 : -28 }, undefined,
+	// The deck is a server platform with one cell per tile; each seat is a cell.
+	const deck = new Platform('deck', 'nodejs', { ...origin, z: yard ? 0 : -28 }, undefined,
 		{ tiles: width * size, depth: height * size }, { cols: width, rows: height });
 	const seats = Array.from({ length: width * height }, (_, id) => ({
 		id, footprint: { width: size, depth: size },

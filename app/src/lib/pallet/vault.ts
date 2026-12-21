@@ -7,18 +7,12 @@ import { groundOffset } from '$lib/render/workshop-camera';
 import { gridLoad, pipeFrame } from './works/grid-cargo';
 
 export const vaultArt = '/machines/pallet-vault.png';
-// Full travel of the hoist and the bolted replica coupling, in native pixels.
-export const vaultCell = { width: 160, height: 160, x: 80, y: 132 } as const;
 type Pen = CanvasRenderingContext2D;
 const datum = -groundOffset;
 const steps = 36;
 const home = anchors.positions[0].record;
 export function settledQueueShutter(waiting: number) {
 	return 3 * Math.min(waiting, 3);
-}
-
-export function drawQueueRegister(ctx: Pen, art: CanvasImageSource, x: number, y: number, step: number) {
-	stamp(ctx, art, x, y, anchors.register[step]);
 }
 
 function depth(version?: number) {
@@ -40,7 +34,7 @@ function clipReceiver(ctx: Pen, x: number, y: number) {
 function recordCargo(ctx: Pen, x: number, y: number, item: Item, art?: HTMLImageElement) {
 	const frame = pipeFrame(item.cargo);
 	if (art && frame !== undefined) gridLoad(ctx, art, frame, x, y);
-	else box(ctx, x, y, item.key, item.version, false, item.kitPart);
+	else box(ctx, x, y, item.key, item.version);
 }
 
 function receiveCargo(
@@ -99,16 +93,6 @@ export function strokeProgress(job: Tray | undefined, now: number, still: boolea
 export function driveFrame(contact: boolean, writing: boolean, progress: number, still: boolean) {
 	const reach = contact ? (still ? 6 : Math.round(12 * Math.min(progress, 1 - progress))) : 0;
 	return anchors.drive[reach > 0 && !writing ? reach + 6 : reach];
-}
-
-/** The table reader uses the standard casing with the fork parked.
- * The hydraulic head still follows disk service independently of output. */
-export function readerHousing(ctx: Pen, art: HTMLImageElement, x: number, y: number,
-	working: boolean, writing: boolean, progress: number, still: boolean, alarm: boolean) {
-	stamp(ctx, art, x, y, anchors.postgres);
-	stamp(ctx, art, x, y, anchors.positions[0].lift);
-	stamp(ctx, art, x, y, driveFrame(working, writing, progress, still));
-	moduleFrame(ctx, art, x, y, alarm ? 12 : 11);
 }
 
 /** A missed lookup has no contact. A write may bring a new row.
@@ -170,40 +154,6 @@ function housing(
 		// A follower's coupling stays bolted to the housing between copies.
 		stamp(ctx, art, x, y, coupling(copying, progress, still, phase, purge));
 	}
-}
-
-// The same castings and hoist serve a desk, a drawing archive and a pallet
-// workshop. A load is registered at its contact centre, behind the guard.
-// Standby writes in the single-table view are applications of a copy.
-export function paintPostgres(
-	ctx: Pen, art: CanvasImageSource, x: number, y: number, replica: boolean, active: boolean,
-	writing: boolean, progress: number, still: boolean, alarm = false,
-	cargo?: (x: number, y: number, moving: boolean) => void,
-	backlog: number | null = 0,
-) {
-	const pose = forkPose(active ? 0 : -1, writing, progress, still, true);
-	housing(ctx, art, x, y, pose, true, replica, active, writing, progress, still, active && replica && writing);
-	if (cargo) {
-		const [u, v] = anchors.pockets[0];
-		// The incoming record slides into the back of an occupied shelf.
-		// The committed face stays visible until the write completes.
-		if (!writing) cargo(x + u, y + datum + v, false);
-		if (active) {
-			// The archive uses the same steel lip as the record store. The
-			// load must clear it before the light can leave the cabinet.
-			const load = forkFrame(0, forkTransfer(writing, progress, true), still).record;
-			const fraction = still ? 1 : Math.min(1, 8 * (writing ? progress : 1 - progress));
-			const drop = Math.round(depth(1) * (1 - fraction * fraction * (3 - 2 * fraction)));
-			const raised = clipFork(ctx, x, y, load);
-			if (drop) clipReceiver(ctx, x, y);
-			cargo(x + load[0], y + datum + load[1] + drop, true);
-			if (drop) ctx.restore();
-			if (raised) ctx.restore();
-		}
-		if (writing) cargo(x + u, y + datum + v, false);
-	}
-	moduleFrame(ctx, art, x, y, alarm ? 12 : 11);
-	if (backlog !== null) drawQueueRegister(ctx, art, x, y, backlog);
 }
 
 // Project the carton, fork and carriage together. A read plays the same motion in reverse.
@@ -286,7 +236,6 @@ export function vault(
 				order.version,
 				!contact && writing,
 				writing,
-				order.kitPart,
 			);
 			if (contact) forkCargo(ctx, x, y, record, writing ? order : records[slot], cargoArt);
 			mount(job, x + table[0], y + datum + table[1] + traySeat);

@@ -6,7 +6,7 @@ import type { Value } from './rows';
 /** Clockwise from the right. A call faces forward, with its inlet behind. */
 export type Direction = 0 | 1 | 2 | 3;
 export type Block = {
-	/** The roof module this cell holds; its service time comes from the catalog. */
+	/** The module this cell holds; its service time comes from the catalog. */
 	kind: ModuleType;
 	direction: Direction;
 	source?: string;
@@ -75,7 +75,7 @@ export interface TrainCar {
 	readonly depart: number;
 	wireDropped?: true;
 	arrived?: number;
-	roofAt?: number;
+	deckAt?: number;
 	raisedAt?: number;
 	beltEnd?: number;
 }

@@ -227,28 +227,6 @@ export function cablePieces(points: readonly Point[], emit: (sx: number, sy: num
 	layout(points, (sx, sy, w, h, x, y) => emit(sx, sy, w, h, x, y), undefined, profile === 'fabric' ? 'fabric-' : '');
 }
 
-// Split sleeves in travel order. Install turns and offsets in one piece.
-export function cableSections(points: readonly Point[], profile: 'fiber' | 'fabric' = 'fiber') {
-	const sections: { sx: number; sy: number; w: number; h: number; x: number; y: number }[] = [];
-	layout(points, (sx, sy, w, h, x, y, sign, vertical) => {
-		if (!sign) {
-			sections.push({ sx, sy, w, h, x, y });
-			return;
-		}
-		const length = vertical ? h : w;
-		const count = Math.max(2, Math.ceil(length / 12));
-		for (let i = 0; i < count; i++) {
-			const j = sign > 0 ? i : count - i - 1;
-			const from = Math.round(length * j / count);
-			const size = Math.round(length * (j + 1) / count) - from;
-			if (!size) continue;
-			if (vertical) sections.push({ sx, sy: sy + from, w, h: size, x, y: y + from });
-			else sections.push({ sx: sx + from, sy, w: size, h, x: x + from, y });
-		}
-	}, undefined, profile === 'fabric' ? 'fabric-' : '');
-	return sections;
-}
-
 // Native spans of the two glass ferrules and the keeper lamp. They come
 // from the lit and unlit passes of the same jack, with the same pivot.
 export function lightContact(c: CanvasRenderingContext2D, facing: JackFacing, p: Point, color: string, alpha: number) {

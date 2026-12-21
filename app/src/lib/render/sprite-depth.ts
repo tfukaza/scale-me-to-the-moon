@@ -2,7 +2,7 @@ import type { Point } from '../game/polyline';
 import type { WorldPoint } from './workshop-camera';
 
 /** Width and depth are centered on the two deck axes, height rises from the
- * contact plane in native pixels. An upright with no known roof can extend
+ * contact plane in native pixels. An upright with no known top can extend
  * above any neighbor. Set height to zero for a flat piece. */
 export interface Footprint {
 	readonly width: number;

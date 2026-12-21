@@ -1,4 +1,3 @@
-import { kitBox } from './kit-cargo';
 // Orthographic foundry sprites. Rebuild with tools/art/lunar/bake-pallet.mjs.
 // Screen coordinates use native art pixels. All cargo mounts are bottom centre.
 import { cargoFinishes, finishIndex, prepareColors } from './cargo-colors';
@@ -23,7 +22,6 @@ export function aperture(c: Pen, x: number, y: number, radius: number) {
 // Native contact plane to the sprite's bottom centre on a machine bed.
 export const boxSeat = 7;
 export const traySeat = 8;
-export const cargoArt = '/machines/pallet-yard.png';
 let sheet: CanvasImageSource;
 
 export function prepareCargo(image: HTMLImageElement) {
@@ -47,8 +45,7 @@ export function cartonFrame(version = 1, key = 0) {
 	return cartons[cargoColumn(key, true, version) - 3];
 }
 
-export function box(c: Pen, x: number, y: number, key: number, version: number, encoded = false, kitPart?: number) {
-	if (kitPart !== undefined) return kitBox(c, x, y, kitPart, key, version);
+export function box(c: Pen, x: number, y: number, key: number, version: number, encoded = false) {
 	const [sx, sy, w, h, dx, dy] = cartonFrame(version, key);
 	c.drawImage(sheet, sx, sy, w, h, x + dx, y + dy, w, h);
 	if (encoded) c.drawImage(sheet, 176, 332, w, h, x + dx, y + dy, w, h);
@@ -62,17 +59,10 @@ export function tray(
 	version: number,
 	loaded: boolean,
 	write: boolean,
-	kitPart?: number,
 ) {
 	const index = finishIndex(key) + (write ? 3 : 0);
 	c.drawImage(sheet, index * 44, 260, 44, 36, x - 22, y - 34, 44, 36);
-	if (loaded) box(c, x, y - boxSeat, key, version, false, kitPart);
-}
-
-/** Incoming request slip on a shallow carrier. Its record still lives in storage. */
-export function packet(c: Pen, x: number, y: number, key: number, write: boolean) {
-	const index = finishIndex(key) + (write ? 3 : 0);
-	c.drawImage(sheet, index * 44, 296, 44, 36, x - 22, y - 29, 44, 36);
+	if (loaded) box(c, x, y - boxSeat, key, version);
 }
 
 // Atlas rectangles retain their native offset from the shared foundation.
@@ -81,9 +71,4 @@ export function stamp(c: Pen, art: CanvasImageSource, x: number, y: number, fram
 	// A lift lowers the load behind a stationary lip. Keep the original pixel pitch.
 	const visible = h - sink;
 	if (visible > 0) c.drawImage(art, sx, sy, w, visible, x + u, y - 16 + v + sink, w, visible);
-}
-
-export function fitting(c: Pen, x: number, y: number, small: boolean, editor: boolean) {
-	const index = (small ? 2 : 0) + Number(editor);
-	c.drawImage(sheet, index * 44, 332, 44, 36, x - 22, y - (small ? 29 : 34), 44, 36);
 }

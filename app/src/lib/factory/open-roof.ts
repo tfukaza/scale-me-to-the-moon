@@ -6,11 +6,11 @@ import { gridCargo } from '../pallet/works/grid-cargo';
 import { halfTile } from '$lib/render/workshop-camera';
 import type { Machine } from './topology';
 const supportArt = '/machines/pallet-support.png';
-import { roofTierShadow, tierRise, tierSupport } from '../pallet/works/tier-shadow';
+import { deckTierShadow, tierRise, tierSupport } from '../pallet/works/tier-shadow';
 
-type RoofProgram = NonNullable<Machine['program']>;
+type DeckProgram = NonNullable<Machine['program']>;
 
-export interface OpenRoof extends RoofProgram {
+export interface OpenDeck extends DeckProgram {
 	readonly host: string;
 	/** Measured ticket ID. The selected fitting is a separate grid index. */
 	readonly focus?: number;
@@ -18,15 +18,26 @@ export interface OpenRoof extends RoofProgram {
 	readonly choose: (index: number) => void;
 }
 
+const deckFrames = new Map<string, { layout: ReturnType<typeof gridLayout>; center: { x: number; y: number } }>();
+/** The one layout of a deck of this size: its cells come from `Platform.cellPosition` through the workshop camera,
+ * centred in a frame with room for the modules that stand on the edge cells. */
+function deckFrame(cols: number, rows: number) {
+	const key = cols + 'x' + rows;
+	let frame = deckFrames.get(key);
+	if (!frame) {
+		const w = (cols + rows) * 2 * halfTile.x + 64, h = (cols + rows) * 2 * halfTile.y + 80;
+		const center = { x: w / 2, y: h / 2 };
+		deckFrames.set(key, frame = { layout: gridLayout(cols, rows, { w, h, center }), center });
+	}
+	return frame;
+}
+
 /** Keep the workshop camera's origin on the installed machine's feet.
  * Both the depth pass and the map buttons use these same projected cells. */
-export function roofMount(grid: Grid, width: number) {
+export function deckMount(grid: Grid, width: number) {
 	const owners = tileOwners(grid, width);
 	if (!owners || !grid.length) return;
-	const rows = grid.length / width;
-	const w = (width + rows) * 2 * halfTile.x + 64;
-	const h = (width + rows) * 2 * halfTile.y + 80;
-	const center = { x: w / 2, y: h / 2 };
+	const { center, layout } = deckFrame(width, grid.length / width);
 	const labels = owners.map((owner, i) => {
 		const block = grid[owner];
 		if (!block) return 'Vacant';
@@ -38,36 +49,29 @@ export function roofMount(grid: Grid, width: number) {
 		const port = i === owner ? 'Send' : sharedLift(block) ? i === hit ? 'Shared return' : 'Idle lift' : i === hit ? 'Hit return' : 'Miss return';
 		return port + ' · ' + (block.source ?? 'Call');
 	});
-	return { owners, labels, center, layout: gridLayout(width, rows, { w, h, center }) };
+	return { owners, labels, center, layout };
 }
 
 /** Where a stopped tray burst on screen, for the floor to paint the burst and its callout over everything. */
 export interface TraySpill { readonly id: number; readonly x: number; readonly y: number }
 
-const deckLayouts = new Map<string, { layout: ReturnType<typeof gridLayout>; center: { x: number; y: number } }>();
 /** A deck cell's centre relative to the platform's anchor, in the same layout the deck painter draws. */
 export function deckCellOffset(cols: number, rows: number, index: number) {
-	const key = cols + 'x' + rows;
-	let mount = deckLayouts.get(key);
-	if (!mount) {
-		const w = (cols + rows) * 2 * halfTile.x + 64, h = (cols + rows) * 2 * halfTile.y + 80;
-		const center = { x: w / 2, y: h / 2 };
-		deckLayouts.set(key, mount = { layout: gridLayout(cols, rows, { w, h, center }), center });
-	}
-	const cell = mount.layout.centers[index];
-	return cell && { x: cell.x - mount.center.x, y: cell.y - mount.center.y };
+	const { center, layout } = deckFrame(cols, rows);
+	const cell = layout.centers[index];
+	return cell && { x: cell.x - center.x, y: cell.y - center.y };
 }
 
-export type MountedRoof = { program: OpenRoof; mount: NonNullable<ReturnType<typeof roofMount>> };
+export type MountedDeck = { program: OpenDeck; mount: NonNullable<ReturnType<typeof deckMount>> };
 
-export const roofAssets = [moduleArt, gridCargo, supportArt, intakeShutterArt, packHatchArt] as const;
-const roofPitch = Math.round(tierRise / 3);
-export const roofRise = (storeys = 1) => (storeys - 1) * roofPitch;
-type RoofArt = Parameters<typeof gridPainter>[1];
+export const deckAssets = [moduleArt, gridCargo, supportArt, intakeShutterArt, packHatchArt] as const;
+const storeyPitch = Math.round(tierRise / 3);
+export const storeyRise = (storeys = 1) => (storeys - 1) * storeyPitch;
+type DeckArt = Parameters<typeof gridPainter>[1];
 
 /** Cache one native raster per installed program. Hosts sharing a grid can
  * reuse the same idle pass. A live pass samples only the current host. */
-function fittedRoof(art: RoofArt, grid: Grid, mount: MountedRoof['mount']) {
+function fittedDeck(art: DeckArt, grid: Grid, mount: MountedDeck['mount']) {
 	const { layout, center } = mount;
 	const raster = document.createElement('canvas');
 	raster.width = layout.w;
@@ -111,8 +115,8 @@ function fittedRoof(art: RoofArt, grid: Grid, mount: MountedRoof['mount']) {
 			canvas.width = layout.w;
 			canvas.height = layout.h;
 			shadowLayer = { canvas, pen: canvas.getContext('2d')!,
-				mask: roofTierShadow(layout.w, layout.h, { x: center.x, y: center.y - serviceDeckRise },
-					layout.width, grid.length / layout.width, roofPitch) };
+				mask: deckTierShadow(layout.w, layout.h, { x: center.x, y: center.y - serviceDeckRise },
+					layout.width, grid.length / layout.width, storeyPitch) };
 		}
 		const { canvas, pen, mask } = shadowLayer;
 		if (shadowVersion !== rasterVersion) {
@@ -131,11 +135,11 @@ function fittedRoof(art: RoofArt, grid: Grid, mount: MountedRoof['mount']) {
 
 /** The workshop painter clears its own raster. Composite in the machine's
  * normal depth slot, leaving cables and the other buildings on the floor. */
-export function roofRenderer(image: (url: string) => HTMLImageElement | undefined) {
-	let art: RoofArt | undefined;
-	const fittings = new WeakMap<Grid, ReturnType<typeof fittedRoof>>();
+export function deckRenderer(image: (url: string) => HTMLImageElement | undefined) {
+	let art: DeckArt | undefined;
+	const fittings = new WeakMap<Grid, ReturnType<typeof fittedDeck>>();
 	return (ctx: CanvasRenderingContext2D, x: number, y: number, now: number, still: boolean,
-		program: RoofProgram, open?: MountedRoof, belt = conveyorPhase(now, still), offline = false, spills?: TraySpill[]) => {
+		program: DeckProgram, open?: MountedDeck, belt = conveyorPhase(now, still), offline = false, spills?: TraySpill[]) => {
 		if (!art) {
 			const atlas = image(moduleArt), cargo = image(gridCargo), shutters = image(intakeShutterArt), hatch = image(packHatchArt);
 			if (!atlas || !cargo || !shutters || !hatch) return false;
@@ -144,9 +148,9 @@ export function roofRenderer(image: (url: string) => HTMLImageElement | undefine
 		const { grid, width, storeys = 1 } = program;
 		let fitted = fittings.get(grid);
 		if (!fitted || fitted.layout.width !== width) {
-			const mount = open?.mount ?? roofMount(grid, width);
+			const mount = open?.mount ?? deckMount(grid, width);
 			if (!mount) return false;
-			fitted = fittedRoof(art, grid, mount);
+			fitted = fittedDeck(art, grid, mount);
 			fittings.set(grid, fitted);
 		}
 		const support = storeys > 1 ? image(supportArt) : undefined;
@@ -154,7 +158,7 @@ export function roofRenderer(image: (url: string) => HTMLImageElement | undefine
 		for (let i = 0; i < storeys; i++) {
 			const top = i === storeys - 1;
 			const floor = program.floorStates?.[i];
-			const at = y - roofRise(i + 1);
+			const at = y - storeyRise(i + 1);
 			const shed = !top && support;
 			if (shed) tierSupport(ctx, shed, x, at - serviceDeckRise, offline, false, fitted.span);
 			const occupied = fitted.draw(ctx, x, at, now, still, floor?.traces ?? program.traces, top ? open?.program.selected : undefined,
@@ -166,7 +170,7 @@ export function roofRenderer(image: (url: string) => HTMLImageElement | undefine
 		if (spills) {
 			// A stopped tray bursts where it ended: past the edge it rode off, against the module it jammed on, or in place.
 			const { layout, center } = fitted;
-			const top = y - roofRise(storeys);
+			const top = y - storeyRise(storeys);
 			for (const trace of program.traces ?? []) {
 				const last = trace.steps.at(-1);
 				if (!trace.stop || !last || now < trace.end) continue;

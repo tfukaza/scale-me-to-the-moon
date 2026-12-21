@@ -4,7 +4,6 @@ export type Side = 0 | 1;
 
 export interface Item {
 	code?: string;
-	kitPart?: number;
 	cargo?: string;
 	key: number;
 	version: number;

@@ -12,7 +12,7 @@ import type { Board } from '../../factory/topology';
 import { machineSprite, machineSprites, sheetFoot } from '../../factory/machine-sprites';
 import type { ServiceArt } from '../../factory/service-art';
 import { engineKindOf, moduleProgram } from '../../game/live/floor-board';
-import { deckCellOffset, roofAssets, roofRenderer, type TraySpill } from '../../factory/open-roof';
+import { deckCellOffset, deckAssets, deckRenderer, type TraySpill } from '../../factory/open-roof';
 import { lossHoldMs, lossLabels, paintPacketBurst } from '../works/packet-burst';
 import type { Block } from '../../game/resources/module-grid';
 import { vault, vaultArt } from '../vault';
@@ -140,7 +140,7 @@ function plate(c: CanvasRenderingContext2D, at: PlaneRecord, tiles: number, dept
 
 // Server platforms draw as their module deck, PostgreSQL as the vault and the launch dock as the crane. These three
 // never fall back to a machine sheet: until their art has loaded they draw nothing but their plate.
-const deckPainters = new WeakMap<SpriteSheets, ReturnType<typeof roofRenderer>>();
+const deckPainters = new WeakMap<SpriteSheets, ReturnType<typeof deckRenderer>>();
 const programs = new Map<string, { key: string; program: { grid: readonly (Block | null)[]; width: number; traces: [] } }>();
 const nothing = () => {};
 
@@ -161,9 +161,9 @@ function body(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string, a
 	const def = buildingDef(type);
 	const p = liveCamera.anchor({ u: at.u, v: at.v, z: 0 });
 	if (def.deck && platform) {
-		for (const url of roofAssets) sheets.get(url);
+		for (const url of deckAssets) sheets.get(url);
 		let draw = deckPainters.get(sheets);
-		if (!draw) deckPainters.set(sheets, draw = roofRenderer(url => sheets.get(url)));
+		if (!draw) deckPainters.set(sheets, draw = deckRenderer(url => sheets.get(url)));
 		const program = programOf(platform.id, platform.cols, platform.rows, platform.entity);
 		// Trays move on the service's clock; the belts keep turning on the screen's.
 		if (walks?.traces.length)
