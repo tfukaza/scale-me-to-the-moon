@@ -417,9 +417,8 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 				}
 				continue;
 			}
-			// A solo replay can freeze on a broken contact. During a rush
-			// its error stays on the ticket after the slot changes hands.
-			if (now < trace.at || (traces.length > 1 && now > trace.end && !trace.parkedAtPack && !trace.parkedAtMerge)) continue;
+			// A tray is gone once its trace ends: delivered, or burst where it stopped. Only one parked at a Pack or a Merge waits on.
+			if (now < trace.at || (now > trace.end && !trace.parkedAtPack && !trace.parkedAtMerge)) continue;
 			const waiting = waitingEthernet(grid, trace, now);
 			if (waiting !== undefined && intakeWaiting[waiting] < 3 && !buffered.has(trace.id)) {
 				intakeWaiting[waiting]++;
