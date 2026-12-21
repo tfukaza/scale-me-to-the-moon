@@ -57,7 +57,7 @@ export const engineKinds = {
 		price: 8,
 		capacity: 88,
 		desc: 'Runs the prebuilt read and update operations. Connect storage to serve records.',
-		feeds: ['counter', 'primary', 'cache', 'pooler', 'object', 'broker', 'stream'],
+		feeds: ['counter', 'primary', 'cache', 'pooler', 'datarouter', 'object', 'broker', 'stream'],
 	},
 	primary: {
 		name: 'Primary database',
@@ -65,7 +65,7 @@ export const engineKinds = {
 		price: 12,
 		capacity: 60,
 		desc: 'Commits edits and serves the latest version of each record. Set read-only, it takes only rows a trigger copies to it.',
-		feeds: ['trigger'],
+		feeds: [],
 	},
 	cache: {
 		name: 'Cache',
@@ -80,7 +80,15 @@ export const engineKinds = {
 		group: 'Data',
 		price: 2,
 		capacity: 2000,
-		desc: 'Hears every row a database cabled to it saves, and sends each one on as an UPSERT to the databases it is cabled to, after a snapshot of the rows already there.',
+		desc: 'Hears what happens at the buildings cabled to it: row changes, power lost or back, queues rising, cache keys dropped. It copies changed rows to the databases it is cabled to, or sends the request it is set to.',
+		feeds: ['primary', 'app', 'balance', 'datarouter'],
+	},
+	datarouter: {
+		name: 'Data router',
+		group: 'Data',
+		price: 3,
+		capacity: 2000,
+		desc: 'Sends each query to a database its rules name for the statement: SELECT, INSERT or UPSERT. A statement with no rule goes to every database it is cabled to in turn.',
 		feeds: ['primary'],
 	},
 	cron: {
@@ -88,8 +96,8 @@ export const engineKinds = {
 		group: 'Compute',
 		price: 1,
 		capacity: 2000,
-		desc: 'Sends a request of its own on a fixed period: an endpoint to a server platform, or a statement to a database.',
-		feeds: ['app', 'primary'],
+		desc: 'Sends a request of its own on a fixed period: an endpoint to a server platform or load balancer, or a statement to a database or data router.',
+		feeds: ['app', 'primary', 'balance', 'datarouter'],
 	},
 	edge: {
 		name: 'CDN',

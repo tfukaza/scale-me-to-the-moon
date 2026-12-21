@@ -9,7 +9,7 @@ import { BrokerStation } from './broker';
 import { EncoderStation } from './encoder';
 import { EdgeStation } from './edge';
 import { OlapStation, StreamStation } from './stream';
-import { PoolerStation } from './pooler';
+import { DataRouterStation, PoolerStation } from './pooler';
 import { TriggerStation } from './trigger';
 import { CronStation } from './cron';
 
@@ -35,6 +35,7 @@ const stations: Record<Kind, Station> = {
 	stream: new StreamStation(),
 	olap: new OlapStation(),
 	trigger: new TriggerStation(),
+	datarouter: new DataRouterStation(),
 	cron: new CronStation(),
 };
 

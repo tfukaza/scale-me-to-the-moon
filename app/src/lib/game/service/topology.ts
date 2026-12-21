@@ -87,7 +87,14 @@ export interface Machine {
 	/** A trigger sends a snapshot of a source's rows to each database before its first change. */
 	snapshot?: boolean;
 	/** What a cron sends, and every how many seconds. */
-	cron?: { every: number; endpoint?: string; statement?: import('../resources/statement').Statement };
+	cron?: Job & { every: number };
+	/**
+	 * What a trigger reacts to and what it sends. Without `on` (or on `change` with no job) it copies each changed
+	 * row to the databases it is cabled to. `above` is the number of waiting requests that makes a source busy.
+	 */
+	/** For a load balancer, the platforms each endpoint goes to; for a data router, the databases each statement verb goes to. */
+	routes?: import('../resources/routes').Routes;
+	trigger?: Job & { on?: 'change' | import('./request-path').EventName; above: number };
 	/** Columns a database keeps an index on. A read by an indexed column seeks; every index costs each write. */
 	indexes?: readonly string[];
 	/** A primary that holds one shard of its table: among the shards a caller reaches, each key has one owner. */
@@ -103,6 +110,8 @@ export interface RimPort {
 	offset: number;
 }
 export type CableRims = Partial<Record<string, RimPort>>;
+/** A request a cron or a trigger sends: an endpoint to a server platform, or a statement to a database. */
+export interface Job { endpoint?: string; statement?: import('../resources/statement').Statement }
 export type Connection = [from: string, to: string, installation?: string, replyPolicy?: 'block', rims?: CableRims];
 export const machineArt = (kind: Kind) =>
 	kind === 'counter' || kind === 'encoder' ? 'app' : kind === 'report' || kind === 'object' ? 'primary'

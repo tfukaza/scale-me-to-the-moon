@@ -8,6 +8,7 @@ import { saving, type Trace } from '../service/workload';
 import { landFlight, type Capacity, type Kernel } from '../engine/kernel';
 import type { Message, ReplyContext, Station } from '../engine/station';
 import { serveInTurn } from './processor';
+import { raiseEvent } from './trigger';
 import { routeStore, selfFetching, send, stores, towards } from './routing';
 
 /**
@@ -152,6 +153,13 @@ export class CacheStation implements Station {
 		const policy = cache.cachePolicy ?? defaultCachePolicy;
 		const items = k.cache(cache.id);
 		const key = dataset + '/' + recordKey;
-		fill(items, key, { record, dataset, expires: at + policy.ttl * 1000 }, at, policy.entries);
+		fill(items, key, { record, dataset, expires: at + policy.ttl * 1000 }, at, policy.entries, this.dropped(cache, at, k));
+	}
+
+	/** Reports each copy the cache discards to the triggers listening to it, or nothing when none is. */
+	private dropped(cache: Machine, at: number, k: Kernel) {
+		if (!k.graph.listeners(cache.id).length) return undefined;
+		return (key: string, why: 'expired' | 'evicted') =>
+			raiseEvent(k, cache, { source: cache.id, name: why, key: Number(key.slice(key.lastIndexOf('/') + 1)), depth: 0 }, at);
 	}
 }

@@ -42,8 +42,10 @@ export interface MachineState extends ServiceState {
 	forwarded: number;
 	/** For a trigger, the cable each target was last sent a snapshot over, by target id. */
 	synced?: Record<string, string>;
-	/** For a cron, how many times it has sent its request. */
+	/** For a cron, how many times it has sent its request; for a trigger, how many requests its events have sent. */
 	runs?: number;
+	/** For a trigger, what it last saw of each building it listens to: 1 when up, plus 2 when busy. */
+	seen?: Record<string, number>;
 }
 
 /**
@@ -83,6 +85,8 @@ export interface Floor extends RequestEquipment {
 	lostAt(id: string, from: number, until: number): number | undefined;
 	/** What machine `id` remembers between events: plain data saved with the run. */
 	memory(id: string): MachineState;
+	/** Requests waiting at machine `id` for its processor right now. */
+	queued(id: string): number;
 }
 
 /** A floor that serves a publication: its records, caches and write buffers. */

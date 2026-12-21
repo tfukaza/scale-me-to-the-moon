@@ -96,9 +96,13 @@ export interface PartConfig {
 	readonly match?: string;
 	readonly statement?: import('../resources/statement').Statement;
 	readonly endpoint?: string;
+	/** For a trigger, the event it reacts to; a row change when unset. */
+	readonly on?: 'change' | import('../service/request-path').EventName;
+	/** For a load balancer or a data router, the buildings each endpoint or statement verb goes to. */
+	readonly routes?: import('../resources/routes').Routes;
 }
 /** Whether a config sets anything. */
-export const configured = (c: PartConfig) => c.match !== undefined || !!c.statement || c.endpoint !== undefined;
+export const configured = (c: PartConfig) => c.match !== undefined || !!c.statement || c.endpoint !== undefined || c.on !== undefined || (!!c.routes && Object.keys(c.routes).length > 0);
 export interface ModuleRecord {
 	readonly id: string;
 	readonly type: string;

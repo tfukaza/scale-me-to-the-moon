@@ -74,10 +74,14 @@ export function machineOf(building: Building, scaleWarmMs = defaultScaleWarmMs, 
 		if (building.setting('readOnly')) machine.readOnly = true;
 	}
 	// A trigger snapshots unless its `snapshot` setting is 0; a cron sends what it is set to every `every` seconds.
-	if (kind === 'trigger' && building.setting('snapshot', 1)) machine.snapshot = true;
-	if (kind === 'cron') machine.cron = { every: Math.max(1, building.setting('every', 1)),
-		...(building.config?.endpoint !== undefined ? { endpoint: building.config.endpoint } : {}),
+	const job = { ...(building.config?.endpoint !== undefined ? { endpoint: building.config.endpoint } : {}),
 		...(building.config?.statement ? { statement: building.config.statement } : {}) };
+	if (kind === 'trigger') {
+		if (building.setting('snapshot', 1)) machine.snapshot = true;
+		machine.trigger = { ...job, above: Math.max(1, building.setting('above', 10)), ...(building.config?.on ? { on: building.config.on } : {}) };
+	}
+	if ((kind === 'balance' || kind === 'router' || kind === 'datarouter') && building.config?.routes) machine.routes = building.config.routes;
+	if (kind === 'cron') machine.cron = { every: Math.max(1, building.setting('every', 1)), ...job };
 	const cacheMode = building.def.shop?.cacheMode;
 	// A cache set to read through fetches its own misses from the database it is cabled to.
 	if (cacheMode && !(kind === 'cache' && building.setting('readThrough'))) machine.cacheMode = cacheMode;
@@ -95,6 +99,8 @@ export function machineOf(building: Building, scaleWarmMs = defaultScaleWarmMs, 
 /** The direction the engine sends requests over a cable between two machines, or undefined when neither feeds the other. */
 export function requestDirection(a: Pick<Machine, 'id' | 'kind'>, b: Pick<Machine, 'id' | 'kind'>): [string, string] | undefined {
 	if (compatible(a.kind, b.kind)) return [a.id, b.id];
+	// A cable into a trigger reports events from the building it comes from.
+	if (b.kind === 'trigger') return [a.id, b.id];
 	if (compatible(b.kind, a.kind)) return [b.id, a.id];
 }
 

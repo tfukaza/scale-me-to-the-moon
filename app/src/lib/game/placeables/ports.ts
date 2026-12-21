@@ -49,8 +49,12 @@ export function portOf(cable: Pick<Cable, 'from' | 'to' | 'seats'>, end: Buildin
 	return calls.find(m => m.cell.col === col && m.cell.row === row);
 }
 
-/** True when both ends of a cable can carry requests: an end on a platform needs its module. */
+/** A cable into a trigger is an event cable: it reports what happens at the building it comes from. */
+export const eventCable = (cable: Pick<Cable, 'to'>) => cable.to.def.shop?.kind === 'trigger';
+
+/** True when both ends of a cable can carry requests: an end on a platform needs its module. An event cable plugs into a platform's frame. */
 export function cableLive(cable: Pick<Cable, 'from' | 'to' | 'seats'>) {
+	if (eventCable(cable)) return true;
 	for (const end of [cable.from, cable.to]) if (end instanceof Platform && !portOf(cable, end)) return false;
 	return true;
 }

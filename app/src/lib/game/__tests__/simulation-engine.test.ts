@@ -1,3 +1,5 @@
+import { fill } from '../resources/cache';
+import type { Routes } from '../resources/routes';
 import { describe, expect, it } from 'vitest';
 import { AIWorkload } from '../../campaign/ai-workload';
 import { lineAt, lineTotals, nextReady, runLine, type LineHost } from '../infrastructure/service-line';
@@ -1438,5 +1440,104 @@ describe('live service', () => {
 		expect(slow.configure(undefined, 'cron', {})).toBeUndefined();
 		slow.advanceTo(8500);
 		expect(saved(slow)).toEqual([1, 2, 3]);
+	});
+
+	it('hears events over event cables: a health check notices power lost and back, and a cache reports the keys it drops', () => {
+		const { board: _board, ...rest } = setup([{ meter: 'uptime', atLeast: 95 }]);
+		const floor = (on: 'down' | 'up'): LiveFloorSetup => ({
+			...rest, classes: [],
+			timeline: { events: [{ at: 1500, event: { kind: 'outage', target: 'app', forMs: 1000 } }] },
+			tables: [{ name: 'alerts', key: 'id', rows: 32, columns: [] }],
+			start: {
+				buildings: [
+					{ id: 'app', type: 'nodejs', at: { u: 0, v: 0 } },
+					{ id: 'watch', type: 'trigger', at: { u: 6, v: 0 }, config: { on, statement: { verb: 'insert', table: 'alerts' } } },
+					{ id: 'db', type: 'postgresql', at: { u: 12, v: 0 } },
+				],
+				// An event cable plugs into the platform's frame: it needs no In or Call.
+				cables: [{ id: 'events', type: 'cable', from: 'app', to: 'watch' }, { id: 'alerts', type: 'cable', from: 'watch', to: 'db' }],
+			},
+		});
+		const saved = (live: LiveFloor) => Object.keys(live.world.checkpoint().factory.storage.databases.db?.records ?? {}).map(Number);
+		const down = LiveFloor.open(floor('down'));
+		down.advanceTo(1900);
+		expect(saved(down)).toEqual([]);
+		down.advanceTo(5000);
+		// One alert when the platform went dark, none when it came back.
+		expect(saved(down)).toEqual([1]);
+		const back = LiveFloor.open(floor('up'));
+		back.advanceTo(2900);
+		expect(saved(back)).toEqual([]);
+		back.advanceTo(5000);
+		expect(saved(back)).toEqual([1]);
+		// The event cable carries no requests: the platform sends nothing to the trigger.
+		expect(down.world.board.links.find(([from, to]) => from === 'app' && to === 'watch')).toBeDefined();
+
+		// What the trigger last saw is saved with the run, so a restore in the middle of the outage still fires once.
+		const notes = floor('down');
+		const half = LiveFloor.replay(notes, [], 1800);
+		const resumed = LiveFloor.restore(notes, JSON.parse(JSON.stringify(half.checkpoint())));
+		resumed.advanceTo(5000);
+		expect(saved(resumed)).toEqual([1]);
+
+		// A cache reports a copy it discards because it went stale, and the oldest one it drops to make room.
+		const items = new Map<string, { expires: number }>(), dropped: string[] = [];
+		const report = (key: string, why: string) => dropped.push(why + ' ' + key);
+		fill(items, 'parts/1', { expires: 100 }, 0, 2, report);
+		fill(items, 'parts/2', { expires: 900 }, 0, 2, report);
+		fill(items, 'parts/3', { expires: 900 }, 200, 2, report);
+		fill(items, 'parts/4', { expires: 900 }, 300, 2, report);
+		expect(dropped).toEqual(['expired parts/1', 'evicted parts/2']);
+	});
+
+	it('routes by rules: a data router by statement verb, a load balancer by endpoint, and every target in turn without a rule', () => {
+		const { board: _board, ...rest } = setup([{ meter: 'uptime', atLeast: 95 }]);
+		const data = (routes?: Routes): LiveFloorSetup => ({
+			...rest, timeline: { events: [] }, classes: [],
+			tables: [{ name: 'ticks', key: 'id', rows: 32, columns: [] }],
+			start: {
+				buildings: [
+					{ id: 'cron', type: 'cron', at: { u: 0, v: 0 }, config: { statement: { verb: 'insert', table: 'ticks' } } },
+					{ id: 'router', type: 'pgpool', at: { u: 6, v: 0 }, ...(routes ? { config: { routes } } : {}) },
+					{ id: 'db', type: 'postgresql', at: { u: 12, v: -4 } },
+					{ id: 'copy', type: 'postgresql', at: { u: 12, v: 4 }, settings: { readOnly: 1 } },
+				],
+				cables: [{ id: 'c1', type: 'cable', from: 'cron', to: 'router' }, { id: 'c2', type: 'cable', from: 'router', to: 'db' },
+					{ id: 'c3', type: 'cable', from: 'router', to: 'copy' }],
+			},
+		});
+		const saved = (live: LiveFloor, id: string) => Object.keys(live.world.checkpoint().factory.storage.databases[id]?.records ?? {}).length;
+		// Without a rule the router sends each INSERT to the next database: the read-only copy refuses its share.
+		const spread = LiveFloor.open(data());
+		spread.advanceTo(5500);
+		expect(saved(spread, 'db')).toBe(3);
+		expect(saved(spread, 'copy')).toBe(0);
+		const ruled = LiveFloor.open(data({ insert: ['db'], select: ['copy'] }));
+		ruled.advanceTo(5500);
+		expect(saved(ruled, 'db')).toBe(6);
+		// A rule naming only a building it is not cabled to leaves the verb nowhere to go.
+		const lost = LiveFloor.open(data({ insert: ['elsewhere'] }));
+		lost.advanceTo(5500);
+		expect(saved(lost, 'db')).toBe(0);
+
+		const web = (routes?: Routes): LiveFloorSetup => ({
+			...rest, timeline: { events: [] }, classes: [],
+			start: {
+				buildings: [
+					{ id: 'cron', type: 'cron', at: { u: 0, v: 0 }, config: { endpoint: 'POST /reports' } },
+					{ id: 'lb', type: 'nginx', at: { u: 6, v: 0 }, ...(routes ? { config: { routes } } : {}) },
+					{ id: 'app1', type: 'nodejs', at: { u: 12, v: -6 }, modules: [{ id: 'in1', type: 'in', cell: { col: 0, row: 3 }, direction: 'up' }] },
+					{ id: 'app2', type: 'nodejs', at: { u: 12, v: 6 }, modules: [{ id: 'in2', type: 'in', cell: { col: 0, row: 3 }, direction: 'up' }] },
+				],
+				cables: [{ id: 'w1', type: 'cable', from: 'cron', to: 'lb' }, { id: 'w2', type: 'cable', from: 'lb', to: 'app1' }, { id: 'w3', type: 'cable', from: 'lb', to: 'app2' }],
+			},
+		});
+		const reached = (live: LiveFloor) => [...new Set(live.world.traffic.legs.filter(l => l.from === 'lb').map(l => l.to))].sort();
+		const turns = LiveFloor.open(web());
+		turns.advanceTo(4500);
+		expect(reached(turns)).toEqual(['app1', 'app2']);
+		const pinned = LiveFloor.open(web({ 'POST /reports': ['app2'] }));
+		pinned.advanceTo(4500);
+		expect(reached(pinned)).toEqual(['app2']);
 	});
 });

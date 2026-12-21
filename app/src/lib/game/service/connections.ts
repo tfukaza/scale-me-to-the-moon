@@ -18,6 +18,8 @@ export class Connections {
 	private failures = new Map<string, { next: Machine; reason: string; rejected: boolean }>();
 	private invalid = new Map<string, string[]>();
 	private forwarding = new Map<string, Machine[]>();
+	/** Triggers each machine reports to over event cables, kept apart from the machines it sends requests to. */
+	private listening = new Map<string, Machine[]>();
 	constructor(
 		board: Board,
 		/** Machines every route leaves out, such as a site without power once health checks have noticed. */
@@ -43,6 +45,12 @@ export class Connections {
 			if (!source || !dest) continue;
 			this.cables.set(from + '>' + to, id);
 			if (replyPolicy === 'block') this.blockedReplies.add(from + '>' + to);
+			if (dest.kind === 'trigger' && !compatible(source.kind, dest.kind)) {
+				const list = this.listening.get(from) ?? [];
+				list.push(dest);
+				this.listening.set(from, list);
+				continue;
+			}
 			if (!compatible(source.kind, dest.kind)) {
 				const messages = this.invalid.get(from) ?? [];
 				const reason = cableMismatch(source, dest) + (reaches(to, from) ? ' This cable closes a routing loop.' : '');
@@ -106,6 +114,10 @@ export class Connections {
 	}
 	from(id: string) {
 		return this.adjacency.get(id) ?? [];
+	}
+	/** The triggers machine `id` reports its events to. */
+	listeners(id: string) {
+		return this.listening.get(id) ?? [];
 	}
 	next(id: string) {
 		return this.forwarding.get(id) ?? [];

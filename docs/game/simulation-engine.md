@@ -73,13 +73,14 @@ A setting is a number on a building, changed with `LiveFloor.set`. [`floor-board
 | `readOnly` | Database | It answers reads and refuses saves; only a trigger's versioned UPSERTs and snapshots change its rows. |
 | `snapshot` | Trigger | 1 (the default): before sending changes to a newly cabled database, send it every row the source holds. |
 | `every` | Cron | Seconds between runs. |
+| `above` | Trigger | Waiting requests at a building it listens to that count as busy (10 when unset). |
 | `writes` | Cache | What it does when its caller saves: 0 nothing, 1 drop the key, 2 write through, 3 write behind. |
 | `ttl` | Cache | Seconds a copy stays fresh. |
 | `readThrough`, `coalesce` | Cache | It fetches its own misses; it makes one fetch per key. |
 
 ### Part settings
 
-A `config` (`PartConfig` in [`defs.ts`](../../app/src/lib/game/placeables/defs.ts)) is set with the `configure` command on a fitted module or a building. `statement` is what a Call or a Cron asks a database; `match` is the endpoint a Filter turns aside; `endpoint` is the request a Cron sends a server platform.
+A `config` (`PartConfig` in [`defs.ts`](../../app/src/lib/game/placeables/defs.ts)) is set with the `configure` command on a fitted module or a building. `statement` is what a Call or a Cron asks a database; `match` is the endpoint a Filter turns aside; `endpoint` is the request a Cron or Trigger sends a server platform or load balancer. `on` is the event a Trigger reacts to. `routes` ([`resources/routes.ts`](../../app/src/lib/game/resources/routes.ts)) on a load balancer maps an endpoint, and on a data router a statement verb, to the buildings it goes to; a key with no rule goes to every target in turn.
 
 ## Rows, statements and customers
 
@@ -93,11 +94,15 @@ A level declares its `tables` ([`resources/statement.ts`](../../app/src/lib/game
 
 ## Sources and events
 
-Three things send packets: the public fiber (customers), Cron and Trigger. A packet the backend makes for itself is an internal trace with a `source` and a `depth`.
+Three things send packets: the public fiber (customers), Cron and Trigger. A packet the backend makes for itself is an internal trace with a `source` and a `depth`. A Cron's or Trigger's job (`sendJob`) goes to each building it is cabled to: its `endpoint` to a server platform or load balancer, its `statement` to a database or data router.
 
-- **Cron** ([`stations/cron.ts`](../../app/src/lib/game/stations/cron.ts)) runs every `every` seconds, on whole seconds: it sends its `endpoint` to each server platform it is cabled to, or its `statement` to each database.
-- **Trigger** ([`stations/trigger.ts`](../../app/src/lib/game/stations/trigger.ts)) is fed by an event cable from a database. Every row a database saves or lands raises a `change` message over each event cable (`raiseChange`, sent only when a trigger is cabled). The trigger sends an `apply` of that row to each database it is cabled to; with `snapshot` set, a newly cabled database first receives every row the source holds. Which targets are synced is saved in the trigger's memory (`MachineState.synced`).
-- **Chain cap.** A change caused by a trigger's apply raises its own change one level deeper; past `triggerChainCap` (8) the packet fails with that reason, so a ring of triggers stops.
+- **Cron** ([`stations/cron.ts`](../../app/src/lib/game/stations/cron.ts)) runs every `every` seconds, on whole seconds.
+- **Event cables.** Any cable into a Trigger is an event cable, from any building, and plugs into a server platform's frame without an In or a Call. `Connections.listeners` keeps these apart from request routes, so nothing sends requests down them.
+- **Events.** A database raises `change` for every row it saves or lands (`raiseChange`); a cache raises `expired` or `evicted` for each copy it discards (`raiseEvent`). Both are sent only when a trigger listens. Each second a Trigger also checks every building cabled into it: `down` and `up` when it loses or regains power, `busy` and `calm` when the requests waiting at it reach or fall below `above`. What it last saw is saved in its memory (`MachineState.seen`); the first look only notes it.
+- **Trigger** ([`stations/trigger.ts`](../../app/src/lib/game/stations/trigger.ts)) set to an event (`on`) sends its job each time it happens, about the event's row or else its own run count. Unset, it copies each changed row to the databases it is cabled to as an `apply`; with `snapshot` set, a newly cabled database first receives every row the source holds (`MachineState.synced`).
+- **Chain cap.** A request a trigger sends because of an event is one level deeper than what caused it; past `triggerChainCap` (8) it fails with that reason, so a ring of triggers stops.
+
+**Routing rules.** A load balancer with `routes` sends a request whose endpoint a rule names to that rule's machines in turn, and answers 503 when none of them is ready. A data router (Pgpool-II, [`DataRouterStation`](../../app/src/lib/game/stations/pooler.ts), `viaRouter` in [`stations/routing.ts`](../../app/src/lib/game/stations/routing.ts)) picks the database for each query by its statement verb, so a save the rules send to a read-only copy is refused there. Without a rule, both send to every target in turn.
 
 A read-only copy is an ordinary PostgreSQL with `readOnly` fed by a trigger. Its lag, stale reads and lost changes come from real packets on real cables.
 
@@ -159,7 +164,7 @@ A class is one kind of request. Its `op` picks the path; the other fields are wh
 | Row locks | [`resources/locks.ts`](../../app/src/lib/game/resources/locks.ts) |
 | Records, versions, row values, read copies, stale reads | [`service/records.ts`](../../app/src/lib/game/service/records.ts) |
 | Statements on real rows; customers who judge replies | [`resources/statement.ts`](../../app/src/lib/game/resources/statement.ts), [`service/users.ts`](../../app/src/lib/game/service/users.ts) |
-| Triggers, row-change events, snapshots, chain cap; Cron | [`stations/trigger.ts`](../../app/src/lib/game/stations/trigger.ts), [`stations/cron.ts`](../../app/src/lib/game/stations/cron.ts) |
+| Triggers, events (row changes, power, queue alarms, cache drops), snapshots, chain cap; Cron; route rules and the data router | [`stations/trigger.ts`](../../app/src/lib/game/stations/trigger.ts), [`stations/cron.ts`](../../app/src/lib/game/stations/cron.ts) |
 | Shards: one owner per key by rendezvous hash | `ownerOf` in [`service/records.ts`](../../app/src/lib/game/service/records.ts) |
 | Caches: cache-aside, read-through, write around, invalidate, through and behind, expiry, eviction, one fetch per key | [`stations/cache.ts`](../../app/src/lib/game/stations/cache.ts) |
 | Edge cache | [`stations/edge.ts`](../../app/src/lib/game/stations/edge.ts) |

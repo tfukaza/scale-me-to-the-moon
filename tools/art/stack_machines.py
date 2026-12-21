@@ -23,7 +23,7 @@ FAMILIES = [
     ("pgbouncer", 0, 1), ("otel", 0, 1), ("dynamodb", 0, 1),
     ("frr", 13, 4), ("cloudflare", 0, 1), ("nftables", 0, 1),
     ("mysql", 14, 4), ("celery", 0, 1), ("envoy", 0, 1), ("blender", 0, 1),
-    ("trigger", 0, 1), ("cron", 0, 1),
+    ("trigger", 0, 1), ("cron", 0, 1), ("pgpool", 0, 1),
 ]
 
 
@@ -242,6 +242,18 @@ def lid(art, top):
         lit = m.mode == "active" and pull >= 3
         m.cyl(13,0,top+16,3,2,(m.lamp(0) if lit else RED[2],)*3)
         m.face(-14,12,top+2,6,2,m.lamp(1))
+    elif art == "pgpool":
+        # A data router: one query inlet and a diverter flap that swings each query to one of two outlet pipes.
+        m.cyl(0,10,top,5,12,m.TRIM)
+        for side in (-1, 1):
+            pipe = [(0,2,top+12),(side*14,-6,top+12),(side*14,-12,top+12)]
+            m.line(pipe, m.INK, 7)
+            m.line(pipe, BLUE[0], 4)
+            m.cyl(side*14,-12,top+6,5,7,BLUE)
+        swing = [-1,-1,0,1,1,0][phase] if m.mode == "active" else -1
+        m.line([(0,2,top+14),(swing*9,-4,top+18)], m.INK, 4)
+        m.line([(0,2,top+14),(swing*9,-4,top+18)], CREAM, 2)
+        m.cyl(0,2,top+13,3,3,(m.lamp(0),)*3)
     elif art == "cron":
         # A cream clock dial on a brass case: its hand sweeps round, and the bell lamp rings when it comes up on the hour.
         m.box(-12,-6,24,12,top,4,GOLD)
@@ -278,7 +290,7 @@ def pose(art, tier, pitch):
             m.cyl(0,0,z+4,23,10,pal)
             m.face(-2,22,z+7,6,2,m.lamp(i))
         else:
-            pal = {"nodejs":JADE, "nginx":m.STEEL, "kafka":GOLD, "cassandra":SEA, "trigger":RED, "cron":GOLD}.get(art, m.STEEL)
+            pal = {"nodejs":JADE, "nginx":m.STEEL, "kafka":GOLD, "cassandra":SEA, "trigger":RED, "cron":GOLD, "pgpool":BLUE}.get(art, m.STEEL)
             m.box(-21,-17,42,34,z,12,pal)
             m.face(-17,17,z+3,31,6,m.STEEL[2])
             for j in range(5):

@@ -48,6 +48,19 @@ export interface RowChange {
 	depth: number;
 	rows?: Record<number, StoredRecord>;
 }
+/**
+ * What a building reports to the triggers that listen to it, besides its row changes. `down` and `up`: it lost or
+ * regained power. `busy` and `calm`: requests waiting at it rose to a trigger's threshold, or fell below it again.
+ * `expired` and `evicted`: a cache discarded its copy of `key` because it went stale, or to make room.
+ */
+export type EventName = 'down' | 'up' | 'busy' | 'calm' | 'expired' | 'evicted';
+/** One event on its way to a trigger. `depth` counts the triggered requests that led to it. */
+export interface FloorEvent {
+	source: string;
+	name: EventName;
+	key?: number;
+	depth: number;
+}
 export type WebEvent =
 	| { kind: 'arrival' | 'processed'; trace: Trace; hop: Hop }
 	/** The machine holding the request lost power: the request ends there, with the reason already on it. */
@@ -57,6 +70,7 @@ export type WebEvent =
 	| ({ kind: 'fill' | 'fillAck' | 'evict'; fill: CacheFill; cable: Cable; deadline?: number } & BackgroundLoss)
 	| ({ kind: 'flush'; write: BufferedWrite; cache: string; cable: Cable } & BackgroundLoss)
 	| ({ kind: 'change'; change: RowChange; cable: Cable } & BackgroundLoss)
+	| ({ kind: 'event'; event: FloorEvent; cable: Cable } & BackgroundLoss)
 	/** Work a machine started for itself, such as a transcode on a worker slot, is due at `node`. */
 	| { kind: 'due'; node: string };
 

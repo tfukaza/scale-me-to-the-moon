@@ -36,8 +36,11 @@ export const buildings = {
 		shop: { kind: 'client', price: 0, tier: 'New Grad' } }),
 	cron: building({ name: 'Cron', category: 'Compute', roles: ['cron'], footprint: small, art: 'cron', badge: 'cron',
 		inputs: [], outputs: ['http', 'query'], shop: { kind: 'cron', price: 1, tier: 'Junior' } }),
+	pgpool: building({ name: 'Pgpool-II', category: 'Storage', roles: ['app'], footprint: small, art: 'pgpool', badge: 'pgpool',
+		inputs: ['query'], outputs: ['query'], shop: { kind: 'datarouter', price: 3, tier: 'Junior' } }),
 	trigger: building({ name: 'Trigger', category: 'Data', roles: ['app'], footprint: small, art: 'trigger', badge: 'trigger',
-		inputs: ['event'], outputs: ['query'], shop: { kind: 'trigger', price: 2, tier: 'Junior' } }),
+		// Any building may report to a trigger, so every kind of cable plugs into it as an event cable.
+		inputs: ['event', 'http', 'query', 'job', 'record', 'result'], outputs: ['http', 'query'], shop: { kind: 'trigger', price: 2, tier: 'Junior' } }),
 
 	// Application hosts
 	nodejs: building({ name: 'Server platform', category: 'Compute', roles: ['app', 'worker'], footprint: { tiles: 4 }, art: 'nodejs',

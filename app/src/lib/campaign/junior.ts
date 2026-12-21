@@ -65,7 +65,7 @@ const restarts = (forMs: number, meanGapMs: number, n = 4) => ({
 });
 
 const web: BuildingType[] = ['nodejs', 'nginx', 'postgresql'];
-const data: BuildingType[] = [...web, 'redis', 'pgbouncer', 'trigger'];
+const data: BuildingType[] = [...web, 'redis', 'pgbouncer', 'pgpool', 'trigger'];
 
 export const junior: LiveChapter = {
 	id: 'parts-store', rank: 'Junior', title: 'The Parts Store',

@@ -1,6 +1,7 @@
 import type { InstalledHop } from '../service/connections';
 import { isPooler, readsThrough, type Machine } from '../service/topology';
 import { saving, type Trace } from '../service/workload';
+import { routed } from '../resources/routes';
 import type { Kernel } from '../engine/kernel';
 import type { Message } from '../engine/station';
 
@@ -11,11 +12,12 @@ export function targets(k: Kernel, n: Machine) { return k.graph.from(n.id); }
  * Data stores a machine can query: its direct outputs, with each connection pooler replaced by the
  * stores behind it. Allocates only when a pooler is connected.
  */
+const passesOn = (n: Machine) => isPooler(n) || n.kind === 'datarouter';
 export function stores(k: Kernel, n: Machine, direct = targets(k, n)): readonly Machine[] {
-	if (!direct.some(isPooler)) return direct;
+	if (!direct.some(passesOn)) return direct;
 	const reachable: Machine[] = [];
 	for (const target of direct) {
-		if (!isPooler(target)) reachable.push(target);
+		if (!passesOn(target)) reachable.push(target);
 		else for (const store of targets(k, target)) if (!reachable.includes(store)) reachable.push(store);
 	}
 	return reachable;
@@ -48,6 +50,8 @@ export function send(k: Kernel, cable: InstalledHop, at: number, message: (cable
  */
 export function routeStore(k: Kernel, t: Trace, source: Machine, at: number, cache?: string, aside?: InstalledHop,
 	direct = targets(k, source), chooser = source) {
+	const router = direct.find(n => n.kind === 'datarouter');
+	if (router) return viaRouter(k, t, source, router, at, cache, aside);
 	const reachable = stores(k, source, direct);
 	const saves = saving(t);
 	// A read asked of the store by a request that came to save is still a read.
@@ -67,4 +71,19 @@ export function routeStore(k: Kernel, t: Trace, source: Machine, at: number, cac
 	const pooler = direct.includes(db) ? undefined : direct.find(target => isPooler(target) && targets(k, target).includes(db));
 	if (pooler) k.path.hop(t, source, pooler, at, { store: db.id, cache, aside, reason });
 	else k.path.hop(t, source, db, at, { via: source.id, cache, aside, reason });
+}
+
+/** The statement verb a data router's rules key a query by: its statement's, or a plain save or read. */
+const verbOf = (t: Trace) => t.statement?.verb ?? (saving(t) ? 'insert' : 'select');
+
+/**
+ * Sends a query from `source` through data router `router`, which picks the database by its rules for the query's
+ * verb, in turn, and carries the query there. A verb no rule names goes to every database the router reaches in turn.
+ */
+export function viaRouter(k: Kernel, t: Trace, source: Machine, router: Machine, at: number, cache?: string, aside?: InstalledHop) {
+	const verb = verbOf(t);
+	const db = routed(targets(k, router), router.routes, verb, k.cursor(router.id));
+	if (!db) return k.path.reject(t, at, router.label + ' has no database for ' + verb.toUpperCase() + '.');
+	t.shard = db.shard || undefined;
+	k.path.hop(t, source, router, at, { store: db.id, cache, aside, reason: 'Route ' + verb.toUpperCase() + ' to ' + db.label });
 }

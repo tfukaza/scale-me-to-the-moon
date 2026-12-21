@@ -17,7 +17,7 @@
 	import type { LiveSnapshot } from '$lib/game/live/world';
 	import { engineKindOf, moduleProgram } from '$lib/game/live/floor-board';
 	import { tileOwners } from '$lib/game/resources/module-grid';
-	import { portOf } from '$lib/game/placeables/ports';
+	import { eventCable, portOf } from '$lib/game/placeables/ports';
 	import { buildingDef, portsMatch, type BuildingType } from '$lib/game/placeables/catalog';
 	import { playCue, playPull } from '$lib/audio/cues';
 	import type { CableRecord, PartConfig, PlaneRecord } from '$lib/game/placeables/defs';
@@ -660,6 +660,13 @@
 		return { at: { u: platform.at.u - tiles / 2 + (module.cell.col + 0.5) * tiles / cols, v: platform.at.v - depth / 2 + (module.cell.row + 0.5) * depth / rows },
 			z: platform.def.deck?.rise ?? 0, ok: true };
 	});
+	/** The buildings the inspected one sends requests to: the far ends of its cables, event cables aside. */
+	const cabledTo = $derived.by(() => {
+		void version;
+		const id = inspected?.building.id;
+		if (!id) return [];
+		return live.floor.cables().filter(c => c.from.id === id && !eventCable(c)).map(c => ({ id: c.to.id, name: c.to.def.name + ' · ' + c.to.id }));
+	});
 	const endpoints = $derived(current.level.workload.flatMap(c => c.endpoint ? [c.endpoint] : []));
 	function configure(host: string | undefined, id: string, before: PartConfig | undefined, config: PartConfig) {
 		act([{ kind: 'configure', id, host, config }], [{ kind: 'configure', id, host, config: before ?? {} }]);
@@ -708,7 +715,7 @@
 						onconfigure={config => configure(configured.host, configured.id, configured.config, config)} />
 				{/if}
 			{/if}
-			<BuildingSettings kind={inspected.kind} building={inspected.building} tables={current.level.tables ?? []} {endpoints}
+			<BuildingSettings kind={inspected.kind} building={inspected.building} tables={current.level.tables ?? []} {endpoints} targets={cabledTo}
 				onset={(key, value) => setSetting(inspected.building.id, key, value)}
 				onconfigure={config => configure(undefined, inspected.building.id, inspected.building.config, config)} />
 			<p class="facts">

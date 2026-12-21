@@ -4,8 +4,7 @@ import type { Trace } from '../service/workload';
 import type { Capacity, Kernel } from '../engine/kernel';
 import type { Station } from '../engine/station';
 import { serveInTurn } from './processor';
-import { targets } from './routing';
-import { internalTrace } from './trigger';
+import { sendJob } from './trigger';
 
 /**
  * A cron. Every `every` seconds it sends one request of its own to each machine it is cabled to: a server platform
@@ -25,14 +24,6 @@ export class CronStation implements Station {
 		const rule = cron.cron;
 		if (!rule || Math.round(at / 1000) % rule.every !== 0 || !k.online(cron.id, at)) return;
 		const memory = k.memory(cron.id), run = memory.runs = (memory.runs ?? 0) + 1;
-		for (const target of targets(k, cron)) {
-			const statement = target.kind === 'primary' ? rule.statement : undefined;
-			if (target.kind === 'primary' ? !statement : rule.endpoint === undefined) continue;
-			const t = internalTrace(k, cron, at, {
-				kind: statement && statement.verb !== 'select' ? 'edit' : 'read', key: run, op: 'page',
-				...(statement ? { statement } : { endpoint: rule.endpoint }),
-			});
-			k.path.hop(t, cron, target, at, { via: cron.id, reason: statement ? 'Scheduled statement' : 'Scheduled ' + rule.endpoint });
-		}
+		sendJob(k, cron, rule, run, at, 0, 'Scheduled');
 	}
 }

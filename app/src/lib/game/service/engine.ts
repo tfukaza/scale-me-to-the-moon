@@ -562,6 +562,7 @@ export class Factory {
 			trayId: () => this.engine.allocateId(),
 			lostAt: (id, from, until) => this.faults.lostAt(id, from, until),
 			memory: id => this.state(id),
+			queued: id => { const n = this.graph.machine(id); return n ? this.queue(n) : 0; },
 			locks: this.locks,
 			flights: this.flights,
 			finish: (trace, at, ok) => {
