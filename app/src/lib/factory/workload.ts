@@ -28,7 +28,7 @@ export function rate(second: number, offer: Offer, peak: boolean, surgeOffset = 
  * What one class of request asks of the floor. A level that serves several kinds of request at once (a watch page,
  * a video segment, an upload) lists them as profile data; the stations decide by `op` where each one goes.
  */
-export type RequestOp = 'page' | 'segment' | 'upload' | 'view' | 'store' | 'count' | 'render';
+export type RequestOp = 'page' | 'segment' | 'upload' | 'view' | 'store' | 'count' | 'render' | 'post';
 export interface RequestClass {
 	readonly id: string;
 	readonly label: string;
@@ -64,6 +64,11 @@ export interface RequestClass {
 	readonly dueBy?: number;
 	/** The queue lane the job belongs to. A queue set to one lane takes only that lane's jobs; an unset queue takes all. */
 	readonly lane?: string;
+	/**
+	 * For a `post`: how many readers' feeds get a copy of it. With a job queue cabled, the app queues one job a copy
+	 * and answers at once; without, the request writes every copy itself before it answers.
+	 */
+	readonly fanOut?: number;
 	/** The request saves its record instead of reading it: an edit, an order, a post. It goes to the database that writes. */
 	readonly write?: boolean;
 	/** For a write: how long its transaction holds the record's row lock, in ms. Writes of one key wait their turn for it. */
@@ -143,6 +148,8 @@ export interface Trace {
 	lockMs?: number;
 	column?: string;
 	tableRows?: number;
+	/** Feeds a post is copied to. See `RequestClass.fanOut`. */
+	fanOut?: number;
 	/** The cache fetch this request leads, which others wait on. See `Flight`. */
 	flight?: string;
 	/** The store that answered holds one shard of its table. */

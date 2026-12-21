@@ -26,6 +26,8 @@ interface SavedSlot { node: string; index: number; queue: string; job: number; s
 
 /** Transcoding slots per capacity level of a worker machine: FFmpeg runs one job per core. */
 export const slotsPerLevel = 2;
+/** Simulated ms one slot takes to write one feed copy of a post, unless its class says. */
+export const copyMs = 4;
 /** Simulated ms one slot takes to transcode one megabyte of upload. */
 const transcodeMsPerMB = 6;
 /** A queue's rules unless its machine says otherwise: how many jobs may wait, and how often one is handed out. */
@@ -56,8 +58,10 @@ export class MediaJobs {
 		if (!queue) this.queues.set(id, queue = new BrokerQueue<MediaJob>({ capacity: queueCapacity, policy: fifo, ack: 'commit', deliveries: queueDeliveries }));
 		return queue;
 	}
-	/** Jobs set aside for good so far. */
+	/** Jobs set aside for good so far, and finished work that never reached its store. */
 	get deadLetters() { return this.dead; }
+	/** A worker finished a job and what it made did not reach the store. */
+	lose() { this.dead++; }
 	/** The share of worker `id`'s slots with a job under way at `at`. */
 	load(id: string, at: number) {
 		let slots = 0, busy = 0;

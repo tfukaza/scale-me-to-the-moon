@@ -82,11 +82,11 @@ export const buildings = {
 
 	// Workers
 	celery: building({ name: 'Celery', category: 'Compute', roles: ['worker'], footprint: small, art: 'celery', badge: 'celery',
-		inputs: ['job', 'event'], outputs: ['record', 'query', 'result'], shop: { kind: 'app', price: 5, tier: 'New Grad' } }),
+		inputs: ['job', 'event'], outputs: ['record', 'query', 'result'], shop: { kind: 'encoder', price: 5, tier: 'New Grad' } }),
 	ffmpeg: building({ name: 'FFmpeg', category: 'Compute', roles: ['worker'], footprint: small, art: 'ffmpeg', badge: 'ffmpeg',
 		inputs: ['job'], outputs: ['result'], shop: { kind: 'encoder', price: 8, tier: 'New Grad' } }),
 	blender: building({ name: 'Blender', category: 'Compute', roles: ['worker'], footprint: small, art: 'printer', badge: 'blender',
-		inputs: ['job'], outputs: ['result'], shop: { kind: 'app', price: 6, tier: 'Junior' } }),
+		inputs: ['job'], outputs: ['result'], shop: { kind: 'encoder', price: 6, tier: 'Junior' } }),
 
 	// Storage
 	store: building({ name: 'Store', category: 'Storage', roles: ['store'], footprint: small, art: 'store' }),

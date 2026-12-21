@@ -39,12 +39,27 @@ function objectStore(k: Kernel, app: Machine) {
 function routeMedia(k: Kernel, t: Trace, app: Machine, at: number) {
 	if (t.op === 'view') return routeView(k, t, app, at);
 	if (t.op === 'render') return routeRender(k, t, app, at);
+	if (t.op === 'post') return routePost(k, t, app, at);
 	const queue = t.op === 'upload' ? jobQueue(k, app) : undefined;
 	if (queue) return k.path.hop(t, app, queue, at, { role: 'web', reason: 'Queue transcode of video ' + t.key });
 	const store = objectStore(k, app);
 	if (!store) return k.path.reject(t, at, app.label + ' has no object storage connected for video files.');
 	const reason = t.op === 'upload' ? 'Store transcoded video ' + t.key : 'Fetch segment of video ' + t.key;
 	k.path.hop(t, app, store, at, { role: 'store', via: app.id, reason });
+}
+
+/**
+ * Sends a post on. With a job queue cabled, its copies become jobs there and the post is answered once they are
+ * queued. Without one the request writes every reader's copy to the database itself, and answers after the last.
+ */
+function routePost(k: Kernel, t: Trace, app: Machine, at: number) {
+	const copies = t.fanOut ?? 1;
+	const queue = jobQueue(k, app, t.lane);
+	if (queue) return k.path.hop(t, app, queue, at, { role: 'web', reason: 'Queue ' + copies + ' feed copies of post ' + t.key });
+	const db = targets(k, app).find(n => n.kind === 'primary');
+	if (!db) return k.path.reject(t, at, app.label + ' has no database or job queue cabled to keep posts.');
+	t.work = copies;
+	k.path.hop(t, app, db, at, { role: 'store', via: app.id, reason: 'Write post ' + t.key + ' to ' + copies + ' feeds' });
 }
 
 /** Sends a render job to the queue cabled to the app that takes its lane. A job no queue takes is refused. */
@@ -67,4 +82,4 @@ function routeView(k: Kernel, t: Trace, app: Machine, at: number) {
 }
 
 const media = { work: appWork, route: routeMedia };
-export const mediaOperations = { segment: media, upload: media, view: media, render: media, store: media, count: media };
+export const mediaOperations = { segment: media, upload: media, view: media, render: media, store: media, count: media, post: media };

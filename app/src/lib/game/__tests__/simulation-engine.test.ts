@@ -1047,6 +1047,44 @@ describe('live service', () => {
 		expect(calm.world.meters.value('uptime')).toBeGreaterThan(95);
 		resumes(stampede(1), 1234.5, 4000, calm);
 	});
+	it('copies a post to its readers in the request, or through a queue to workers that write the copies afterwards', () => {
+		const wire = (pairs: string[][]) => pairs.map(([from, to], i) => ({ id: 'c' + i, type: 'cable' as const, from, to }));
+		const { board: _board, ...rest } = setup();
+		const posts = (fanOut: number, queued: boolean, workers = 1, db = 4): LiveFloorSetup => ({ ...rest, timeline: { events: [] },
+			classes: [{ id: 'post', label: 'Posts', op: 'post', perSecond: 10, fanOut, workMs: 20, sizeMB: 0.1, hot: 0, keys: 50, promiseMs: 300 }],
+			start: {
+				buildings: [
+					{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+					{ id: 'app', type: 'nodejs', at: { u: 6, v: 0 }, settings: { level: 4 }, modules: servingLayout('app', 4, 4) },
+					{ id: 'db', type: 'postgresql', at: { u: 24, v: 0 }, settings: { level: db } },
+					...(queued ? [{ id: 'queue', type: 'rabbitmq', at: { u: 12, v: 6 }, settings: { capacity: 5000 } },
+						{ id: 'worker', type: 'celery', at: { u: 18, v: 6 }, settings: { level: workers } }] : []),
+				],
+				cables: wire(queued ? [['modem', 'app'], ['app', 'queue'], ['queue', 'worker'], ['worker', 'db']] : [['modem', 'app'], ['app', 'db']]),
+			} });
+		const stores = (live: LiveFloor) => live.world.traffic.stays.filter(stay => stay.node === 'db').length;
+		const inline = LiveFloor.open(posts(20, false)), queued = LiveFloor.open(posts(20, true, 4));
+		inline.advanceTo(4000); queued.advanceTo(4000);
+		const weak = LiveFloor.open(posts(20, true, 4, 1)), behind = LiveFloor.open(posts(20, true, 1));
+		weak.advanceTo(4000); behind.advanceTo(4000);
+		// Written in the request, twenty copies make every post slow. Queued, the post is answered at once and the
+		// workers write each copy afterwards: about twenty database writes for every post.
+		expect(inline.world.meters.value('satisfaction')).toBeLessThan(50);
+		expect(queued.world.meters.value('satisfaction')).toBeGreaterThan(95);
+		expect(stores(queued)).toBeGreaterThan(stores(inline) * 8);
+		expect(queued.world.meters.value('lag')).toBeLessThan(200);
+		expect(queued.world.meters.value('deadLetters')).toBe(0);
+		// A database too small for the copies loses some, though every post was answered.
+		expect(weak.world.meters.value('satisfaction')).toBeGreaterThan(95);
+		expect(weak.world.meters.value('deadLetters')).toBeGreaterThan(0);
+		// Too few workers and the feeds fall behind.
+		expect(behind.world.meters.value('satisfaction')).toBeGreaterThan(95);
+		expect(behind.world.meters.value('lag')).toBeGreaterThan(queued.world.meters.value('lag')! + 500);
+		const again = LiveFloor.restore(posts(20, true, 1), JSON.parse(JSON.stringify(LiveFloor.replay(posts(20, true, 1), [], 2222.5).checkpoint())));
+		again.advanceTo(4000);
+		expect(outcome(again.world)).toEqual(outcome(behind.world));
+	});
+
 	it('lets modules express a cache-aside read: each Call asks only the machine it is cabled to and leaves by found or miss', () => {
 		const at = (type: string, col: number, row: number, direction: 'up' | 'right' | 'down' | 'left') =>
 			({ id: 'app/' + col + ',' + row, type, cell: { col, row }, direction });

@@ -116,12 +116,12 @@ export const engineKinds = {
 		feeds: ['encoder'],
 	},
 	encoder: {
-		name: 'Transcoding workers',
+		name: 'Job workers',
 		group: 'Compute',
 		price: 8,
 		capacity: 60,
-		desc: 'Takes jobs from a queue, one per slot, and stores what it made in object storage.',
-		feeds: ['object'],
+		desc: 'Takes jobs from a queue, one per slot, and keeps what it made in the store it is cabled to.',
+		feeds: ['object', 'primary', 'cache'],
 	},
 	object: {
 		name: 'Object storage',

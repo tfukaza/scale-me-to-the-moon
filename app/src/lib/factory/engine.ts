@@ -656,6 +656,8 @@ export class Factory {
 		if (t.root !== undefined && !this.settle(t, at, ok)) return;
 		// A fetch that ended without passing back through its cache still lets its waiters look again.
 		if (t.flight && this.flights.get(t.flight)?.leader === t.id) landFlight({ flights: this.flights, schedule: (due, event) => this.engine.schedule(due, event), traffic: this.traffic }, t.flight, at);
+		// A feed copy its worker could not write is lost work, counted with the jobs the queues gave up on.
+		if (t.op === 'store' && !ok && t.kind === 'edit') this.jobs.lose();
 		// A batch of views that never reached its store carries them no further.
 		if (t.op === 'count' && !ok) this.views.counted(t);
 		t.finishedAt = at;
@@ -880,6 +882,7 @@ export class Factory {
 			if (requestClass.rows) t.rows = requestClass.rows;
 			if (requestClass.sources) t.sources = requestClass.sources;
 			if (requestClass.lockMs) t.lockMs = requestClass.lockMs;
+			if (requestClass.op === 'post') { t.fanOut = requestClass.fanOut ?? 1; t.workMs = requestClass.workMs; t.lane = requestClass.lane; }
 			if (requestClass.column) { t.column = requestClass.column; t.tableRows = requestClass.keys; }
 			if (requestClass.op === 'render') {
 				t.lane = requestClass.lane;
@@ -1028,7 +1031,7 @@ export class Factory {
 			const draw = this.engine.stream('class:' + c.id);
 			const start = (at: number) => {
 				const key = draw() < c.hot ? 0 : 1 + Math.floor(draw() * c.keys);
-				this.engine.schedule(at, { kind: 'start', op: c.write ? 'edit' : 'read', key, cls: ci });
+				this.engine.schedule(at, { kind: 'start', op: c.write || c.op === 'post' ? 'edit' : 'read', key, cls: ci });
 			};
 			for (let i = 0; i < count; i++) start(1000 * sec + Math.floor(1000 * (i + (ci + 1) / (classes.length + 1)) / count));
 			// A rush that covers part of the second arrives inside the part it covers.
