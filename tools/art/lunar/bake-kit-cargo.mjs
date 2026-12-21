@@ -54,41 +54,16 @@ if (verify) {
 function checkFixtures() {
 	const machine = id => PNG.sync.read(readFileSync('../../../app/static/machines/pallet-' + id + '.png'));
 	const load = id => JSON.parse(readFileSync('../../../app/src/lib/floor/buildings/' + id + '.json'));
-	const vault = machine('vault'), mount = load('vault');
-	const { receiver, positions, pockets, attachments, lintel, magazine } = mount;
 	const solid = (img, x, y) => img.data[4 * (y * img.width + x) + 3] === 255;
 	const silhouettes = frames.map(([sx, sy, w, h, u, v], i) => {
-		const body = [], seal = [];
+		const body = [];
 		const revised = i % 2;
 		for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
 			if (!solid(sheet, sx + x, sy + y)) continue;
 			const dx = x + u, dy = y + v + 7;
 			const lift = 7 - Math.round(Math.abs(dx + 0.5) * 7 / 12) - dy;
 			assert(lift <= (revised ? 27 : 24), 'Module lift exposes submerged insert');
-			const stroke = receiver.edge[dx + 22] - positions[0].record[1] - dy + 1;
-			assert(stroke > 0 && stroke <= (revised ? receiver.revised : receiver.box), 'Outside receiver stroke');
 			body.push([dx, dy]);
-			if (revised && !solid(sheet, sx + x, y)) seal.push([dx, dy]);
-		}
-		let seen = 0;
-		for (const { center: [cx, cy], runs } of magazine.pockets) {
-			const visible = body.filter(([x, y]) => {
-				for (let j = 0; j < runs.length; j += 3)
-					if (cy + y === runs[j + 1] && cx + x >= runs[j] && cx + x < runs[j] + runs[j + 2]) return true;
-			});
-			assert(visible.length > seen, 'Drawer hides the handoff');
-			seen = visible.length;
-		}
-		assert.equal(seen, body.length, 'Drawer clips extended cargo');
-		if (revised) for (const [cx, cy] of pockets) {
-			for (const [sx, sy, w, h, ox, oy] of attachments.slice(11, 13)) {
-				const visible = seal.filter(([x, y]) => {
-					if (cy + y < lintel.edge[cx + x - lintel.x]) return false;
-					const a = cx + x - ox, b = cy + y - oy;
-					return a < 0 || b < 0 || a >= w || b >= h || !solid(vault, sx + a, sy + b);
-				});
-				assert(visible.length >= 8, 'Shelf hides the revision tab');
-			}
 		}
 		return body.map(([x, y]) => x + 104 * y);
 	});

@@ -11,7 +11,7 @@ export class WebTransport {
 	constructor(private readonly graph: Connections, private readonly links: RequestLinks,
 		private readonly traffic?: Traffic, private readonly loss?: LinkLosses) {}
 
-	transfer(wire: InstalledHop, at: number, deadline: number, reply = false, packet?: Packet) {
+	transfer(wire: InstalledHop, at: number, deadline: number, reply = false, packet?: Packet, cargo?: string) {
 		const minimum = reply ? 2 : 4;
 		if (at + minimum > deadline || !this.graph.installed(wire)) return null;
 		const slot = this.links.reserve(wire.from, wire.to, at, deadline, reply);
@@ -19,19 +19,22 @@ export class WebTransport {
 		const arrives = Math.max(slot.end, at + minimum);
 		const dropped = this.loss?.drops(reply ? wire.to : wire.from, reply ? wire.from : wire.to) ?? false;
 		const carried = packet ?? this.traffic?.background();
-		if (carried) this.traffic?.leg(carried, wire.from, wire.to, at, arrives, reply);
+		if (carried) this.traffic?.leg(carried, wire.from, wire.to, at, arrives, reply, cargo);
 		return { due: arrives, dropped, packet: carried?.id };
 	}
 
 	forward(trace: Trace, from: Machine, to: Machine, at: number, deadline: number) {
 		const wire = this.graph.hop(from.id, to.id);
-		const end = this.transfer(wire, at, deadline, false, trace);
+		const part = trace.statement?.verb !== 'select' && (trace.statement ? trace.statement.verb !== 'delete' : trace.kind === 'edit')
+			? (trace.body ?? trace.result)?.part : undefined;
+		const end = this.transfer(wire, at, deadline, false, trace, typeof part === 'string' ? part : undefined);
 		if (end !== null) (trace.path ??= []).push(wire);
 		return end;
 	}
 
 	sendReply(trace: Trace, wire: InstalledHop, at: number, deadline: number) {
-		const end = this.transfer(wire, at, deadline, true, trace);
+		const part = !trace.failure && trace.result?.part;
+		const end = this.transfer(wire, at, deadline, true, trace, typeof part === 'string' ? part : undefined);
 		if (end === null) this.observeReply(trace, wire, at, false);
 		return end;
 	}

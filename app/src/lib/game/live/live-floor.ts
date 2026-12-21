@@ -6,6 +6,8 @@ import { Platform, type Cable } from '../placeables/entities';
 import { cableLive } from '../placeables/ports';
 import type { CableType, ModuleType } from '../placeables/catalog';
 import { configured, type CablePorts, type FloorRecord, type Footprint, type PartConfig, type ModuleRecord, type PlaneRecord, type Role } from '../placeables/defs';
+import { allowedColumns } from '../resources/statement';
+import { fieldNames, tableOf } from '../resources/store-model';
 import type { Population, TableDef } from '../resources/statement';
 import { boardOf, machineOf, plugPorts, requestDirection } from './floor-board';
 import { LiveWorld, type LiveSave, type LiveSetup } from './world';
@@ -44,7 +46,15 @@ export type FloorCommand =
 
 export interface FloorJournalEntry { readonly at: number; readonly command: FloorCommand }
 
+/**
+ * The shape of what a running service saves. Raise it whenever a station or resource changes the shape of the state
+ * it keeps between events: a save of another shape is refused, and its level starts over, instead of resuming into
+ * state the engine can no longer read. 2: a platform keeps one deck's trays for each deck of its stack.
+ */
+export const saveFormat = 2;
+
 export interface LiveFloorSave {
+	readonly format: number;
 	readonly floor: FloorRecord;
 	readonly journal: FloorJournalEntry[];
 	readonly world: LiveSave;
@@ -105,6 +115,7 @@ export class LiveFloor {
 				if (floor.get(c.id)) return 'That id is taken';
 				const building = floor.place(c.type, plane(c.at), { id: c.id, role: c.role, size: c.size });
 				if (!building) return 'That spot is taken';
+				if (building.def.storeModel) building.settings.set('emptyStore', 1);
 				const machine = machineOf(building, this.setup.scaleWarmMs, this.setup.tables);
 				const reason = machine && world.edit({ kind: 'install', machine });
 				if (reason) floor.remove(c.id);
@@ -146,7 +157,30 @@ export class LiveFloor {
 				const config = configured(c.config) ? c.config : undefined;
 				if (host instanceof Platform) {
 					if (!host.reconfigure(c.id, config)) return 'The Router has no free cells to grow into there';
-				} else part.config = config;
+				} else {
+					const machine = world.board.nodes.find(n => n.id === c.id);
+					const table = machine && tableOf(machine, world.board);
+					const next = config?.store, before = part.config?.store;
+					if (next && (!table || machine?.kind !== 'primary')) return 'This machine has no editable table.';
+					const extra = next?.columns ?? [];
+					const catalog = new Set(allowedColumns.map(column => column.name));
+					if (table && (new Set(extra).size !== extra.length || extra.some(name => !catalog.has(name) || fieldNames(table).includes(name))))
+						return 'Choose a column that is available for this table.';
+					for (const field of before?.columns ?? []) {
+						if (extra.includes(field)) continue;
+						if (world.engine.hasStoredField(c.id, field) || floor.get(c.id)?.settings.get('index:' + field)) return 'That column is in use.';
+					}
+					const flexible = machine?.storeModel && machine.storeModel !== 'cassandra';
+					const fields = table ? new Set([...fieldNames(table), ...extra, ...(flexible ? catalog : [])]) : undefined;
+					const key = (value?: string) => value === undefined || fields?.has(value);
+					if (next && (![next.partition, next.sort, next.bucket, next.secondary, ...next.required ?? []].every(key)
+						|| Object.keys(next.mapping ?? {}).some(field => !key(field)))) return 'Choose fields from this store.';
+					const changesKey = before?.partition !== next?.partition || before?.sort !== next?.sort
+						|| before?.bucket !== next?.bucket || !!before?.descending !== !!next?.descending;
+					if (table && changesKey && (machine?.storeModel === 'cassandra' || machine?.storeModel === 'dynamodb')
+						&& world.engine.storePopulated(c.id)) return 'Create an empty store to change the primary key.';
+					part.config = config;
+				}
 				return this.sync(c.host ?? c.id);
 			}
 			case 'set': {
@@ -229,11 +263,12 @@ export class LiveFloor {
 	}
 
 	checkpoint(): LiveFloorSave {
-		return { floor: this.floor.toRecord(), journal: structuredClone(this.journal), world: this.world.checkpoint() };
+		return { format: saveFormat, floor: this.floor.toRecord(), journal: structuredClone(this.journal), world: this.world.checkpoint() };
 	}
 
-	/** Continues a saved attempt of `setup`. */
+	/** Continues a saved attempt of `setup`. Throws for a save of another format: it cannot be resumed. */
 	static restore(setup: LiveFloorSetup, save: LiveFloorSave) {
+		if (save.format !== saveFormat) throw new RangeError('This attempt was saved in format ' + save.format + '; the service resumes format ' + saveFormat + '.');
 		const floor = Floor.fromRecord(save.floor);
 		const live = new LiveFloor(setup, floor, LiveWorld.restore(LiveFloor.worldSetup(setup, Floor.fromRecord(setup.start)), save.world));
 		for (const entry of save.journal) live.journal.push(entry);

@@ -41,6 +41,14 @@ export function pipeFrame(value?: string) {
 	return index === undefined ? undefined : index + 1;
 }
 
+const storedParts = new Map(labels.flatMap((name, index) =>
+	['engine', 'nose cone', 'fuel tank'].includes(name) ? [[name, index] as const] : []));
+storedParts.set('fin', 5);
+const partColors = new Map([
+	['nose cone', '#56ffe6'], ['fuel tank', '#b1dcff'], ['engine', '#ffb264'],
+	['fin', '#edf6a2'], ['hatch', '#efacc5'], ['antenna', '#daa4ff'],
+]);
+export const partLight = (part?: string) => part === undefined ? undefined : partColors.get(part);
 const partCount = 6;
 /** A kit's family stamp stays on the ticket. Expose the interchangeable
  * part only if the actual supplied value contains exactly one beside it.
@@ -56,6 +64,8 @@ function kitInsert(contents?: number, stamp?: number) {
 export function kitFrame(value?: string, receipt = false, broker = false, stamp?: string) {
 	if (receipt || value === 'receipt') return 6;
 	if (value === undefined) return 0;
+	const part = storedParts.get(value);
+	if (part !== undefined) return part;
 	const pipe = pipeFrame(value);
 	if (pipe !== undefined) return pipe;
 	if (value === 'feed page') return feedPage;

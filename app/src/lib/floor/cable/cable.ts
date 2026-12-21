@@ -204,7 +204,7 @@ export function callerOf(platform: Platform, traces: readonly Trace[], leg: { id
 	const cols = platform.grid.cols;
 	let caller: string | undefined, latest = -Infinity;
 	for (const trace of traces) {
-		if (trace.id !== leg.id) continue;
+		if ((trace.packet ?? trace.id) !== leg.id) continue;
 		for (const step of trace.steps) {
 			if (step.arrive > leg.t0 || step.arrive <= latest) continue;
 			const query = platform.modules.find(m => m.type === 'query' && !m.cell.storey && m.cell.row * cols + m.cell.col === step.index);

@@ -74,16 +74,19 @@ export class Stations<F extends Floor = Host, C extends Service = Capacity> {
 				state.free = Math.min(end, lostAt);
 			}
 			const begins = Math.min(start, lostAt);
-			k.traffic?.stay(trace, node.id, at, begins, lostAt);
+			k.traffic?.stay(trace, node.id, at, begins, lostAt, {
+				store: granted.store, plannedEnd: end, waitsAt: granted.waitsAt,
+			});
 			trace.steps.push({ name: node.label, node: node.id, kind: node.kind, wait: Math.round(Math.max(0, begins - at)), operation: hop.reason });
 			trace.failure = node.label + ' was offline during signal loss.';
 			trace.outcome = 'down';
 			k.schedule(lostAt, { kind: 'failed', trace });
 			return;
 		}
-		k.traffic?.stay(trace, node.id, at, start, end, granted.waitsAt ? { waitsAt: granted.waitsAt } : undefined);
+		k.traffic?.stay(trace, node.id, at, start, end, { waitsAt: granted.waitsAt, store: granted.store });
 		trace.steps.push({ name: node.label, node: node.id, kind: node.kind, wait: Math.round(start - at), operation: hop.reason });
-		k.schedule(end, { kind: 'processed', trace, hop });
+		k.schedule(granted.readyAt ?? end, { kind: 'processed', trace,
+			hop: granted.readyAt === undefined ? hop : { ...hop, replyAt: end } });
 	}
 
 	/** The clock reached a whole second: every machine with timed work does it, in installation order. */
@@ -93,6 +96,11 @@ export class Stations<F extends Floor = Host, C extends Service = Capacity> {
 
 	powerLost(node: Machine, at: number) {
 		this.stationOf(node).powerLost?.(node, at, this.kernel);
+	}
+
+	/** The floor was edited: every machine still on it drops what it can no longer hold, in installation order. */
+	edited(at: number) {
+		for (const node of this.kernel.board.nodes) this.stationOf(node).edited?.(node, at, this.kernel);
 	}
 
 	/** A request ended while the machine its walk is on kept a place for it. */

@@ -55,6 +55,14 @@ export function staleWalk(walk: ModuleWalk, node: Machine) {
 }
 /** Why a tray stopped on a platform whose layout changed under it. */
 export const movedUnderTray = 'The modules under this tray were changed while it crossed the platform.';
+/** True when the walk is on a deck of this platform's stack that has been taken away since it started. */
+export function strandedWalk(walk: ModuleWalk, node: Machine) {
+	return walk.node === node.id && (walk.view.storey ?? 0) >= (programOf(node).storeys ?? 1);
+}
+/** Why a tray stopped on a platform that lost the deck it was crossing. */
+export const deckRemoved = 'The deck this tray was crossing was taken off the platform.';
+/** The deck a tray made from the tray of `view` stays on: the same one. */
+const onStorey = (view: GridTrace): Pick<GridTrace, 'storey'> => view.storey ? { storey: view.storey } : {};
 
 /** Why a walk stopped, for the request's failure. An empty tray at the Reply names what went wrong first. */
 export function walkFailure(end: ModuleWalk['end'], t: Trace) {
@@ -92,7 +100,7 @@ export function walkAt(trace: Trace, node: Machine, at: number, pick: OutletPick
 	const { cells, outs, end } = walkModules(grid, width, [], loaded ? 'loaded' : undefined, { ethernet }, pick);
 	const walk: ModuleWalk = { node: node.id, visited: [...cells], cells, outs, pos: -1, end: sendable(end, loaded, false, grid), loaded, answered: false,
 		...(revision ? { revision } : {}),
-		view: { id: trace.id, key: String(trace.key), at, steps: [], end: Infinity, ...(loaded ? { initial: 'row' } : {}) } };
+		view: { id: trace.id, key: String(trace.key), at, steps: [], end: Infinity, ...(loaded ? { initial: 'row', ...(typeof trace.body?.part === 'string' ? { initialCargo: trace.body.part } : {}) } : {}) } };
 	trace.walk = walk;
 	trace.setback = undefined;
 	return walk;
@@ -152,7 +160,8 @@ export function afterCall(walk: ModuleWalk, node: Machine, found: boolean, pick:
  * that went down comes back up with the first row. Each further row has a tray of its own, with an id from `id`, that
  * starts on the lift; the last carries the request on, and the others cross only the cells up to the Pack that files them.
  */
-export function answerTrays(walk: ModuleWalk, node: Machine, answer: Answer, at: number, id: () => number) {
+export function answerTrays(walk: ModuleWalk, node: Machine, answer: Answer, at: number, id: () => number,
+	values?: readonly import('../resources/rows').Row[]) {
 	const { grid, width } = programOf(node);
 	const sent = walk.view.steps.at(-1)!, block = grid[sent.index]!;
 	const port = returnTile(sent.index, block.direction, answer.side, width);
@@ -164,12 +173,13 @@ export function answerTrays(walk: ModuleWalk, node: Machine, answer: Answer, at:
 		if (row) {
 			// A later row has no outbound trip of its own: its tray starts on the return lift.
 			step = { index: sent.index, returnOnly: true, arrive: at, start: at, moved: at, worked: at, end: Infinity };
-			view = { id: id(), key, at, steps: [step], end: Infinity };
+			view = { id: id(), key, at, steps: [step], end: Infinity, ...onStorey(walk.view) };
 		}
+		const part = values?.[row]?.part;
 		step.port = port;
 		step.out = opposite[block.direction];
 		step.call = { id: asked, source: 'storage', depart, arrive: depart, start: depart, end: at, returned: at, liftAt: Infinity, resume: Infinity,
-			found: answer.found, ...(answer.found ? { value: 'row' } : {}), ...(rows > 1 ? { row } : {}) };
+			found: answer.found, ...(answer.found ? { value: 'row', ...(typeof part === 'string' ? { cargo: part } : {}) } : {}), ...(rows > 1 ? { row } : {}) };
 		if (row + 1 === rows) {
 			walk.view = view;
 			if (rows > 1) walk.rows = { row, total: rows };
@@ -254,7 +264,7 @@ export function splitWalk(walk: ModuleWalk, node: Machine, at: number, id: () =>
 	if (!('split' in walk.end)) return;
 	const { grid, width } = programOf(node);
 	const index = walk.end.split, came = walk.view, here = came.steps.at(-1)!;
-	const leaving = (): GridTrace => ({ id: id(), key: came.key, at: here.start, steps: [{ ...here, end: Infinity }], end: Infinity });
+	const leaving = (): GridTrace => ({ id: id(), key: came.key, at: here.start, steps: [{ ...here, end: Infinity }], end: Infinity, ...onStorey(came) });
 	here.end = at;
 	came.end = at;
 	walk.view = leaving();
@@ -280,7 +290,7 @@ export function mergeWalk(walk: ModuleWalk, node: Machine, at: number, pick: Out
 		closeView(rear, at);
 		closeView(lead, at);
 		// The two records end here, in their seats, and the one tray's begins at the centre with what they carried.
-		joined = { id, key: lead.key, at, end: Infinity, ...load,
+		joined = { id, key: lead.key, at, end: Infinity, ...load, ...onStorey(lead),
 			steps: [{ index: cell, arrive: at, start: at, moved: at, worked: at, end: Infinity, merge: { received: 2, total: 2 } }] };
 		walk.view = joined;
 		walk.loaded ||= waiting.loaded;

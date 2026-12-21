@@ -1,5 +1,6 @@
+import { postgresVault } from './postgres-vault.js';
 import { assemble } from './assembly.js';
-import { nodeRack, nodeLoop, postgres, sqlite } from './guestbook.js';
+import { nodeRack, nodeLoop, sqlite } from './guestbook.js';
 import {
 	foundation,
 	fiber,
@@ -257,7 +258,7 @@ export function render(name, tier, phase, study = false, stepIndex) {
 		nodeRack(tools, tier);
 		if (study) nodeLoop(tools, phase, tier);
 	} else if (name === 'postgresql' || name === 'postgresRead')
-		postgres(tools, phase, tier, name === 'postgresRead');
+		postgresVault(tools, name === 'postgresRead');
 	else if (name === 'sqlite' || name === 'sqliteRead') {
 		if (study) {
 			nodeRack(tools, tier);

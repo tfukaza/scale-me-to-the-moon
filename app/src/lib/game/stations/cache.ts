@@ -22,10 +22,12 @@ export class CacheStation implements Station {
 
 	serve(t: Trace, cache: Machine, at: number, _hop: Hop, k: Kernel) {
 		const s = t.statement;
+		if (s?.access && s.access !== 'get') return k.path.reject(t, at, 'This cache reads by key.');
 		const verb = s?.verb ?? (t.walk?.loaded || t.kind === 'edit' ? 'insert' : 'select');
 		const key = (s?.table ?? '') + '/' + t.key;
 		const items = k.cache(cache.id);
 		const step = t.steps.at(-1)!;
+		delete t.results;
 		if (verb === 'delete') {
 			items.delete(key);
 			step.operation = 'Cache delete · key ' + t.key;

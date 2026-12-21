@@ -36,7 +36,7 @@ Inside `game/`:
 | --- | --- | --- |
 | Clock | [`world.ts`](../../app/src/lib/game/world.ts), [`engine/engine.ts`](../../app/src/lib/game/engine/engine.ts) | The event queue, ids, seeded draws and checkpoints. Events at one time run in a fixed order, so a run replays exactly. |
 | Service | [`service/engine.ts`](../../app/src/lib/game/service/engine.ts) | `Factory`: the running service. It starts each class's requests, hands every arrival to its machine's station and records what moved. |
-| Stations | [`engine/station.ts`](../../app/src/lib/game/engine/station.ts), [`stations/`](../../app/src/lib/game/stations) | What each kind of machine does with a request: `admit` reserves its service or refuses, `serve` acts when the work is done, `returned` handles a reply on its way back, `receive` takes fills and flushed writes, `wake` runs timed work, `powerLost` drops what was in memory. |
+| Stations | [`engine/station.ts`](../../app/src/lib/game/engine/station.ts), [`stations/`](../../app/src/lib/game/stations) | What each kind of machine does with a request: `admit` reserves its service or refuses, `serve` acts when the work is done, `returned` handles a reply on its way back, `receive` takes fills and flushed writes, `wake` runs timed work, `powerLost` drops what was in memory, `edited` drops what a machine changed in place can no longer hold. |
 | Resources | [`resources/`](../../app/src/lib/game/resources), [`service/`](../../app/src/lib/game/service) | Shared state the stations reserve: processors, connection pools, job queues, worker slots, row locks, caches, rows and statements, and the customers who judge replies. Each is plain data saved with the run. |
 | Placeables | [`placeables/`](../../app/src/lib/game/placeables) | Buildings, modules and cables: the catalog of types and the `Floor` that checks every change. |
 | Live service | [`live/`](../../app/src/lib/game/live) | The level as a running service: the floor bridge, the world, the timeline, the meters and the streak. |
@@ -63,7 +63,8 @@ A setting is a number on a building, changed with `LiveFloor.set`. [`floor-board
 
 | Setting | On | Meaning |
 | --- | --- | --- |
-| `level` | Any | Its tier: capacity and rent scale with it. |
+| `level` | Any | Its tier: capacity and rent scale with it. On a server platform it is the CPU speed. |
+| `storeys` | Server platform | How many decks of its modules it stacks, 1 to 4. Each runs its own trays; a deck after the first costs half the platform's rent. |
 | `autoscale` | Any | The highest tier the scaler may raise it to. |
 | `spot` | Any | Rented as spot capacity: cheaper, and a `reclaim` event takes it away. |
 | `weight` | Public fiber | Its share of new DNS answers. 0 drains it. |
@@ -201,6 +202,7 @@ A server platform is an app server that runs its modules. A platform may have se
 - **Each module has its own times**, in the catalog's `modules` at CPU speed 1: `moveMs` to travel onto it from the module before (4 for every module a belt feeds, so a belt tile takes 4 ms, the same as a cable hop) and `workMs` for what it does there (Ethernet, Reply, Router, Pack, Splitter and Merge 4; Query 6; a belt 0). A Query's answer rises on its return lift in `returnLiftMs`. A longer path takes longer.
 - **A module holds one tray.** A tray asks for the next module when its work is done. If that module is taken it waits on the one it stands on, in a line kept in the order the trays asked, so a slow module backs trays up behind it, a module each, as far as the Ethernet. A lift that raised a tray stays taken until the tray has rolled clear of it.
 - **CPU speed is the platform's tier.** It divides every travel and work time on the platform, so a tier-2 platform carries twice the trays. It never changes a cable's latency: a link between buildings takes its fixed time whatever its length.
+- **Throughput is the platform's stack.** A platform with `storeys` above 1 runs that many decks of the same modules, each holding its own trays (`PlatformDeck.storeys`). A request arriving at the platform goes to the deck with the fewest trays on it or in line, in turn among equals, and every tray made of it (a returned answer, a row, a Splitter's second tray) stays on that deck; the tray's record names the deck in `storey`. No time changes: two decks carry twice the trays at the same latency. The load reading is the mean of the decks'. A deck put on takes requests at once. A deck taken off drops the trays on it at that moment, running or paused: each stops where it stood and its request fails (the station's `edited` hook, which `Factory.rewire` calls on every live edit; a layout changed under its trays drops them the same way). A request whose Query is still out fails when its answer comes back.
 - **The Query is the slowest module**, 10 ms a tray, so a platform passes about 100 requests a second a tier through one Query. Its Send is free again once the tray has sunk and the statement has left on the cable: a slow store does not back up the deck, and the answer waits below for the return lift.
 - **An Ethernet keeps a buffer** of requests that have arrived. One that has not started 2 s after it was sent is turned away with "queue is full".
 - **A Merge seats one request at a time**: it is kept for the second tray of the request whose first it holds.
@@ -254,6 +256,8 @@ The render test samples a recorded run on every frame and checks the belt speed,
 ## Saving and replay
 
 `LiveFloor.checkpoint()` holds the floor, the journal of commands and the world's checkpoint: the clock, ids, random state, the event queue and every resource's state. Restoring it and playing on gives the same result as never having stopped, and `LiveFloor.replay` rebuilds an attempt from its journal alone. State a station needs between events must therefore be plain data reachable from `Factory.checkpoint()`.
+
+A checkpoint carries `saveFormat`. The campaign page stores each level's checkpoint in the browser and resumes from it, so raise `saveFormat` whenever the shape of saved state changes. `restore` refuses a checkpoint of another format, and the page then starts that level over.
 
 Campaign saves ([`save.ts`](../../app/src/lib/ui/floor/save.ts)) keep the completed level keys and each level's running attempt.
 

@@ -162,23 +162,25 @@ export async function cutawaySheets(page, dim, fixedStock, checkHead) {
 		['../../../app/static/machines/pallet-cutaway-stock.png', stock],
 		['../../../app/static/machines/pallet-fittings.png', await fittingSheet(page, dim)],
 		['../../../app/static/machines/pallet-coupling.png', await couplingSheet(page, dim)],
-		['../../../app/static/machines/pallet-support.png', await supportSheet(page, dim)],
+		['../../../app/static/machines/pallet-support.png', await supportSheet(page)],
 	];
 	return { sheets, motion };
 }
 
-export async function supportSheet(page, dim) {
-	const sheet = new PNG({ width: 512, height: 1024 });
-	for (const compact of [false, true]) for (const front of [false, true]) {
-		const y = (Number(compact) * 2 + Number(front)) * 256;
+export async function supportSheet(page) {
+	const catalog = readFileSync('../../../app/src/lib/game/placeables/catalog.ts', 'utf8');
+	const rise = Number(/platformDeck = \{[^}]*\bstorey: ([\d.]+)/.exec(catalog)?.[1]);
+	assert.ok(rise > 0, 'Missing server platform storey height');
+	const sheet = new PNG({ width: 320, height: 160 });
+	for (const row of [0, 1]) for (let facing = 0; facing < 4; facing++) {
 		const frame = await stableFrame(
 			page,
 			(args) => import('/pallet-support.js').then((m) => m.supportFrame(...args)),
-			[front, compact],
-			'Node support ' + (compact ? 'compact ' : '') + (front ? 'front' : 'rear'),
+			[row, facing, rise],
+			(row ? 'Jack riser ' : 'Corner truss ') + facing,
 		);
-		PNG.bitblt(frame, sheet, 0, 0, 256, 256, 0, y);
-		dim(0, y, 256, 256, 256, y, sheet);
+		const x = facing * 80, y = row * 80;
+		PNG.bitblt(frame, sheet, 0, 0, 80, 80, x, y);
 	}
 	return sheet;
 }

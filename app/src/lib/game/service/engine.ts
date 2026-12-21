@@ -20,6 +20,8 @@ import { Users, newUsers } from './users';
 import { drawRow } from '../resources/statement';
 import type { Row } from '../resources/rows';
 import { ConnectionPool, coresPerLevel, defaultMaxConnections, defaultPooler, efficientConnectionsPerLevel, type ConnectionReading } from './connection-pool';
+import { asyncAccess, compareValues, primaryFields, tableOf } from '../resources/store-model';
+import { databaseRow, dataPageSize, rowKeys, type DataEntry, type GraphView } from './store-reading';
 const maxQueueWaitMs = 2000;
 
 type Scheduled = WebEvent
@@ -108,7 +110,7 @@ export class Factory {
 			scheduled: clock.events,
 			pools: [...this.pools].map(([key, pool]) => [key, pool.save()] as const),
 			telemetry: { traces: this.traces, flow: [...this.flow], replyFlow: [...this.replyFlow],
-				counting: this.traffic.counting() },
+				counting: this.traffic.counting(), storeStays: this.traffic.saveStoreStays(clock.now) },
 			forks: [...this.forks],
 			jobs: this.jobs.save(),
 			views: this.views.save(),
@@ -142,6 +144,7 @@ export class Factory {
 		this.countConnections();
 		this.traces = data.telemetry.traces.slice(0, 40);
 		this.traffic.restoreMeters(data.telemetry.flow, data.telemetry.replyFlow, data.telemetry.counting);
+		this.traffic.restoreStoreStays(data.telemetry.storeStays, data.now);
 		this.forks = new Map(data.forks);
 		this.jobs.restore(data.jobs);
 		this.views.restore(data.views);
@@ -187,6 +190,64 @@ export class Factory {
 	private dropMemory(at: number) {
 		for (const n of this.board.nodes) if (this.offline(n.id)) this.web.powerLost(n, at);
 	}
+	/** Reads the selected store without issuing a request or touching its eviction order. */
+	dataPage(id: string, page: number, searchable = false, graphView: GraphView = 'all') {
+		const db = this.board.nodes.find(n => n.id === id);
+		const table = db && tableOf(db, this.board);
+		const rows: DataEntry[] = [];
+		let total = 0;
+		const add = (read: () => DataEntry) => {
+			const n = total++;
+			if (n >= page * dataPageSize && rows.length < dataPageSize) rows.push(read());
+		};
+		const now = this.engine.now;
+		if (db?.kind === 'cache') {
+			const cache = this.states.get(id)?.cache;
+			if (cache) for (const key of [...cache.keys()].sort()) {
+				const entry = cache.get(key)!;
+				if (entry.expires > now) add(() => ({ key, version: entry.record.version, values: entry.record.values, expiresIn: entry.expires - now }));
+			}
+		}
+		if (db?.kind === 'primary') {
+			const ordered = table && db.storeModel === 'cassandra' ? [...rowKeys(db, table, this.records)].map(key =>
+				({ key, row: databaseRow(db, table, key, this.board, this.records)?.values })) : undefined;
+			const config = db.storeConfig;
+			const partition = table ? [config?.partition ?? table.key, config?.bucket].filter((field): field is string => !!field) : [];
+			const sort = config?.sort;
+			ordered?.sort((a, b) => {
+				for (const field of partition) {
+					const order = compareValues(a.row?.[field], b.row?.[field]);
+					if (order) return order;
+				}
+				return sort ? compareValues(a.row?.[sort], b.row?.[sort]) * (config?.descending ? -1 : 1) : a.key - b.key;
+			});
+			for (const key of ordered?.map(entry => entry.key) ?? rowKeys(db, table, this.records)) {
+				const at = searchable && asyncAccess(db) ? now : undefined;
+				const stored = this.records.peek(id, key, at);
+				if (stored?.deleted || (!stored && (!table || db.emptyStore || key < 0 || key >= table.rows))) continue;
+				const graph = graphView !== 'all' && db.storeModel === 'neo4j' && table
+					? databaseRow(db, table, key, this.board, this.records, at) : undefined;
+				if (graph && (graph.values.from !== undefined && graph.values.to !== undefined) !== (graphView === 'relationships')) continue;
+				add(() => {
+					const row = graph || (table && databaseRow(db, table, key, this.board, this.records, at));
+					const visible = !searchable && asyncAccess(db) ? this.records.peek(id, key, now) : undefined;
+					const seeded = !!table && !db.emptyStore && key >= 0 && key < table.rows;
+					const values = row ? row.values : stored?.values;
+					const named = db.storeModel === 'dynamodb' && table && values
+						? primaryFields(db, table).map(field => values[field]).join(' / ') : String(key);
+					return { key: named, address: key, version: stored?.version ?? 1, values,
+						partition: db.storeModel === 'cassandra' && values ? partition.map(field => values[field]).join(' / ') : undefined,
+						visibleVersion: !searchable && asyncAccess(db) && !visible?.deleted ? visible?.version ?? (seeded ? 1 : undefined) : undefined };
+				});
+			}
+		}
+		return { rows, total, now, table, model: db?.storeModel };
+	}
+	storePopulated(id: string) {
+		const node = this.board.nodes.find(n => n.id === id), table = node && tableOf(node, this.board);
+		return !!(table?.rows && !node?.emptyStore) || !!this.records.keys(id).length;
+	}
+	hasStoredField(id: string, field: string) { return this.records.hasValue(id, field); }
 	private graph!: Connections;
 	/** A database's open connections, pool sizes and the pools' recent pressure, for inspectors and the floor. */
 	connectionReading(id: string): ConnectionReading | undefined {
@@ -402,6 +463,9 @@ export class Factory {
 			if (requestClass.table) t.table = requestClass.table;
 			if (user !== undefined) t.user = user;
 			if (body) t.body = body;
+			if (requestClass.queryValues) t.queryValues = requestClass.queryValues;
+			if (requestClass.expectedKeys) t.expectedKeys = requestClass.expectedKeys;
+			if (requestClass.expectedSeedValues) t.expectedSeedValues = true;
 			t.op = requestClass.op;
 			t.sizeMB = requestClass.sizeMB;
 			if (requestClass.rows) t.rows = requestClass.rows;
@@ -456,6 +520,7 @@ export class Factory {
 	rewire() {
 		if (!this.engine.opened) return;
 		this.route();
+		this.web.edited(this.engine.now);
 		this.connect(this.time, true);
 	}
 	/** Reads the installed board into the routes in force. */
@@ -502,7 +567,7 @@ export class Factory {
 				// A customer saves into their own rows in turn and reads one of their own back.
 				const hot = draw() < c.hot, user = hot ? 0 : Math.floor(draw() * users.population.count);
 				const key = hot && table && !table.owner ? 0 : users.keyFor(user, op === 'edit', table, draw());
-				const body = op === 'edit' && table ? drawRow(table, key, users.population, draw) : undefined;
+				const body = op === 'edit' && table ? drawRow(table, key, users.population, draw, c.writeFields) : undefined;
 				this.engine.schedule(at, { kind: 'start', op, key, cls: ci, user, ...(body ? { body } : {}) });
 			};
 			for (let i = 0; i < count; i++) start(1000 * sec + Math.floor(1000 * (i + (ci + 1) / (classes.length + 1)) / count));

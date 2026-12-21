@@ -1,6 +1,6 @@
 import { PublicIngress } from '../service/public-ingress';
 import { Factory } from '../service/engine';
-import { copyBoard, hourly, link, machines, place, spotPrice, uninstall, type Board, type Kind, type Machine, tileSize } from '../service/topology';
+import { copyBoard, hourly, link, machines, place, rentOf, uninstall, type Board, type Kind, type Machine, tileSize } from '../service/topology';
 import { requestDirection } from './floor-board';
 import type { RequestClass } from '../service/workload';
 import type { SiteOutage } from '../engine/faults';
@@ -147,7 +147,7 @@ export class LiveWorld {
 	get traffic() { return this.factory.traffic; }
 	get won() { return this.streak.wonAt !== null; }
 	/** The engine, for floor readings such as queues and cache fill. Read only. */
-	get engine(): Pick<Factory, 'queue' | 'condition' | 'cacheReading' | 'connectionReading' | 'flow' | 'replyFlow' | 'traces' | 'utilization'> { return this.factory; }
+	get engine(): Pick<Factory, 'queue' | 'condition' | 'cacheReading' | 'connectionReading' | 'flow' | 'replyFlow' | 'dataPage' | 'hasStoredField' | 'storePopulated' | 'traces' | 'utilization'> { return this.factory; }
 
 	/** Runs the service until `until` ms. Returns how far it got: always `until`, since a live service has no end. */
 	advanceTo(until: number) {
@@ -168,7 +168,7 @@ export class LiveWorld {
 		let extra = 0;
 		for (const n of this.board.nodes)
 			if (n.autoscale && n.level > n.autoscale.min)
-				extra += (onDemandPremium - 1) * machines[n.kind].price * (n.level - n.autoscale.min) * (n.spot ? spotPrice : 1);
+				extra += (onDemandPremium - 1) * rentOf(n, n.level - n.autoscale.min);
 		return hourly(this.board) + extra;
 	}
 

@@ -45,8 +45,8 @@ export const staff: LiveChapter = {
 	levels: [
 		{
 			id: 'day-and-night', title: 'Day and night',
-			brief: 'Lookups climb from 45 a second at night to about 180 by day. The fleet was sized for the day: three platforms that sit idle and charge rent all night, when the store loses money. An autoscaled platform adds tiers as it gets busy and gives them back when it is quiet. Tiers it adds are rented on demand at one and a half times the price. Keep 95% on time and never lose money.',
-			hints: ['Select a server platform and raise its autoscale maximum. Its tier is the least it keeps; the maximum is the most it may rent.',
+			brief: 'Lookups climb from 45 a second at night to about 180 by day. The fleet was sized for the day: three platforms that sit idle and charge rent all night, when the store loses money. An autoscaled platform adds performance levels as it gets busy and gives them back when it is quiet. Levels it adds are rented on demand at one and a half times the price. Keep 95% on time and never lose money.',
+			hints: ['Select a server platform and raise its autoscale maximum. Its performance setting is the least it keeps; the maximum is the most it may rent.',
 				'Remove the platforms you no longer need.'],
 			start: fleet(3, 2),
 			palette,
@@ -60,8 +60,8 @@ export const staff: LiveChapter = {
 		},
 		{
 			id: 'the-announcement', title: 'The announcement',
-			brief: 'Every few seconds Nova announces a launch, and lookups jump fourfold at once. A new tier takes 0.6 s to warm up, so a platform that waits for the rush to scale answers late until it is ready. Keep enough capacity warm to meet the jump, and still never lose money.',
-			hints: ['Raise the tier the platform always keeps: warm capacity answers at once.', 'Or keep a second platform warm and let the autoscaler handle what is left.'],
+			brief: 'Every few seconds Nova announces a launch, and lookups jump fourfold at once. A new performance level takes 0.6 s to warm up, so a platform that waits for the rush to scale answers late until it is ready. Keep enough capacity warm to meet the jump, and still never lose money.',
+			hints: ['Raise the performance level the platform always keeps: warm capacity answers at once.', 'Or keep a second platform warm and let the autoscaler handle what is left.'],
 			start: { ...fleet(1, 2), buildings: fleet(1, 2).buildings.map(b => b.id === 'nodejs' ? { ...b, settings: { level: 1, autoscale: 4 } } : b) },
 			palette,
 			autoscale: true,
@@ -76,7 +76,7 @@ export const staff: LiveChapter = {
 		{
 			id: 'scale-out-and-up', title: 'Scale out and up',
 			brief: 'Day and night again, and now restarts: a kernel patch restarts the first platform every afternoon, and any platform can restart at random for 0.4 s. One autoscaled platform is cheap until it restarts and takes every lookup with it. Spread warm capacity over more than one platform, let them scale, and keep the store paying for itself.',
-			hints: ['Two platforms behind NGINX survive a restart; each can autoscale.', 'Spare warm capacity costs rent all night; on-demand tiers cost more but only by day.'],
+			hints: ['Two platforms behind NGINX survive a restart; each can autoscale.', 'Spare warm capacity costs rent all night; on-demand performance levels cost more but only by day.'],
 			start: { ...fleet(1, 2), buildings: fleet(1, 2).buildings.map(b => b.id === 'nodejs' ? { ...b, settings: { level: 2, autoscale: 4 } } : b) },
 			palette,
 			autoscale: true,

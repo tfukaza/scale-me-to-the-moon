@@ -61,6 +61,14 @@ export interface RequestClass {
 	readonly endpoint?: string;
 	/** The table the request is about, on a floor that declares its tables. A save carries a row of it. */
 	readonly table?: string;
+	/** Fields the customer sends independently of the destination schema. */
+	readonly writeFields?: readonly string[];
+	/** Filter inputs for a prepared lookup or list, independent of the tray's write payload. */
+	readonly queryValues?: Row;
+	/** Keys the customer expects from a list request, in order. */
+	readonly expectedKeys?: readonly number[];
+	/** Whether the list promise includes the seeded values as well as the keys. */
+	readonly expectedSeedValues?: boolean;
 }
 /** How many requests of class `c` arrive in simulated second `sec`. Fractional rates accumulate across seconds. */
 export function classArrivals(c: Pick<RequestClass, 'from' | 'until' | 'perSecond' | 'rushes'>, sec: number) {
@@ -156,6 +164,12 @@ export interface Trace {
 	list?: boolean;
 	/** Rows the answer the request carries holds. */
 	got?: number;
+	/** Ordered payload of a native multi-record result. */
+	results?: readonly Row[];
+	recordDeleted?: true;
+	queryValues?: Row;
+	expectedKeys?: readonly number[];
+	expectedSeedValues?: boolean;
 	/** Stores whose records the customer's page combines, when more than one. See `RequestClass.sources`. */
 	sources?: number;
 	/** The datasets that have answered this request. */

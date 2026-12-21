@@ -67,6 +67,10 @@ export class Platform extends Building {
 		const own = size && this.footprint();
 		this.grid = grid ?? (own ? { cols: Math.round(own.tiles), rows: Math.round(own.depth) } : { cols: deck.cols, rows: deck.rows });
 	}
+	/** How many decks of its modules the platform stacks, from its `storeys` setting. Each deck runs its own trays. */
+	get storeys() {
+		return Math.min(this.def.deck!.storeys, Math.max(1, Math.round(this.setting('storeys', 1))));
+	}
 	/** The center of a module cell on the deck. Cells divide the footprint
 	 * evenly, centered on the platform; each storey stacks one step higher. */
 	cellPosition(cell: Module['cell']): WorldPoint {

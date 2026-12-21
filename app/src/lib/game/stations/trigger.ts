@@ -6,6 +6,8 @@ import type { Trace } from '../service/workload';
 import type { Capacity, Kernel } from '../engine/kernel';
 import type { Message, Station } from '../engine/station';
 import type { Row } from '../resources/rows';
+import { tableOf } from '../resources/store-model';
+import { databaseRow } from '../service/store-reading';
 import { serveInTurn } from './processor';
 import { send, targets, viaRouter } from './routing';
 
@@ -143,6 +145,12 @@ export class TriggerStation implements Station {
 		const db = k.graph.machine(source);
 		if (!db) return;
 		const rows = k.records.snapshot(db.id);
+		const table = tableOf(db, k.board);
+		if (target.emptyStore && !db.emptyStore && table) for (let key = 0; key < table.rows; key++) {
+			if (rows[key]) continue;
+			const record = databaseRow(db, table, key, k.board, k.records);
+			if (record) rows[key] = record;
+		}
 		this.apply(trigger, target, { source, table: db.table, key: 0, record: { version: 0 }, depth: 0, rows }, at, k);
 	}
 
@@ -155,7 +163,7 @@ export class TriggerStation implements Station {
 		const verb = change.record.deleted && target.kind === 'cache' ? 'delete' : 'apply';
 		const t = internalTrace(k, trigger, at, {
 			kind: 'edit', key: change.key, version: change.record.version, depth: change.depth + 1, op: 'page',
-			statement: { verb, table: change.table ?? '' }, work: Math.max(1, rows),
+			statement: { verb, table: change.table ?? '' }, recordDeleted: change.record.deleted, work: Math.max(1, rows),
 			...(change.record.values ? { body: change.record.values } : {}), ...(change.rows ? { snapshot: change.rows } : {}),
 		});
 		if (!change.table) delete t.statement;

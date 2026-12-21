@@ -22,7 +22,7 @@ const small = { tiles: 2 } as const;
 const wide = { tiles: 2.5 } as const;
 const vault = { tiles: 3 } as const;
 /** The server platform's module deck. Its rise is the height the deck art draws at. */
-export const platformDeck = { cols: 4, rows: 4, rise: 12, storey: 14 } as const;
+export const platformDeck = { cols: 4, rows: 4, rise: 12, storey: 29, storeys: 4 } as const;
 
 type Entry = Omit<BuildingDef, 'inputs' | 'outputs'> & Partial<Pick<BuildingDef, 'inputs' | 'outputs'>>;
 function building(entry: Entry): BuildingDef {
@@ -101,15 +101,15 @@ export const buildings = {
 		inputs: ['query'], outputs: [], shop: { kind: 'primary', price: 0, tier: 'New Grad' } }),
 	s3: building({ name: 'Amazon S3', category: 'Storage', roles: ['store'], footprint: small, art: 'bucket', badge: 's3',
 		inputs: ['result', 'record'], outputs: [], shop: { kind: 'object', price: 3, tier: 'New Grad' } }),
-	elasticsearch: building({ name: 'Elasticsearch', category: 'Data', roles: ['store'], footprint: wide, art: 'search',
+	elasticsearch: building({ storeModel: 'elasticsearch', name: 'Elasticsearch', category: 'Data', roles: ['store'], footprint: wide, art: 'search',
 		badge: 'elasticsearch', inputs: ['event', 'record', 'query'], outputs: [], shop: { kind: 'primary', price: 6, tier: 'New Grad' } }),
-	mongodb: building({ name: 'MongoDB', category: 'Storage', roles: ['store'], footprint: small, art: 'mongodb', badge: 'mongodb',
+	mongodb: building({ storeModel: 'mongodb', name: 'MongoDB', category: 'Storage', roles: ['store'], footprint: small, art: 'mongodb', badge: 'mongodb',
 		inputs: ['query', 'record'], outputs: [], shop: { kind: 'primary', price: 12, tier: 'New Grad' } }),
-	cassandra: building({ name: 'Apache Cassandra', category: 'Storage', roles: ['store'], footprint: small, art: 'cassandra',
+	cassandra: building({ storeModel: 'cassandra', name: 'Apache Cassandra', category: 'Storage', roles: ['store'], footprint: small, art: 'cassandra',
 		badge: 'cassandra', inputs: ['record', 'query'], outputs: ['event'], shop: { kind: 'primary', price: 10, tier: 'Junior' } }),
-	dynamodb: building({ name: 'DynamoDB', category: 'Storage', roles: ['store'], footprint: small, art: 'dynamodb', badge: 'dynamodb',
+	dynamodb: building({ storeModel: 'dynamodb', name: 'DynamoDB', category: 'Storage', roles: ['store'], footprint: small, art: 'dynamodb', badge: 'dynamodb',
 		inputs: ['query', 'record'], outputs: [], shop: { kind: 'primary', price: 10, tier: 'New Grad' } }),
-	neo4j: building({ name: 'Neo4j', category: 'Storage', roles: ['store'], footprint: small, art: 'neo4j', badge: 'neo4j',
+	neo4j: building({ storeModel: 'neo4j', name: 'Neo4j', category: 'Storage', roles: ['store'], footprint: small, art: 'neo4j', badge: 'neo4j',
 		inputs: ['query', 'record'], outputs: [], shop: { kind: 'primary', price: 10, tier: 'Junior' } }),
 	clickhouse: building({ name: 'ClickHouse', category: 'Data', roles: ['store'], footprint: small, art: 'clickhouse',
 		badge: 'clickhouse', inputs: ['record', 'event', 'query'], outputs: [], shop: { kind: 'olap', price: 8, tier: 'Senior' } }),

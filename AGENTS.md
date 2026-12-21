@@ -11,7 +11,8 @@
 - Use the same PostgreSQL vault for every table: `floor/buildings/vault.ts` and its registered 3×3 base. A replica adds the replication coupling. Compare the primary and the replica against each other as well as across viewports.
 - Identify each entity by its job and physical type. Reuse its model, sheet, frame lookup, pivot, footprint, ports, depth and motion on every floor. Never choose a skin or behavior by level, goal, display name, rank, camera, screen size or DPR. Reuse registered parts for icons and inspectors. Let measured state, installed equipment and actual part variants explain visual changes.
 - **One server platform.** Every app server is the same module grid, dragged to size in whole tiles. Call it a server platform or a deck, never a roof. Keep the modules at their registered size on every footprint. The engine routes a request across the modules with `walkModules` (`game/resources/module-grid.ts`) and the deck painter (`floor/deck/`) moves a tray along the recorded walk. Show only work the simulation ran. Keep processor count, concurrency, copies and platform size independent.
-- **A platform is a factory, a cable is a link.** On a platform each module holds one tray and takes its own travel and work time (`moveMs` and `workMs` in the catalog's `modules`), so a longer belt takes longer and a slow module backs trays up behind it. CPU speed, the platform's tier, divides every time on the platform and nothing off it. Between buildings a link has one latency whatever its length.
+- **Performance and throughput are two settings.** Performance is the platform's tier (`level`): its CPU speed. Throughput is its `storeys` setting: it stacks up to four decks of the same modules (`platformDeck.storeys`), each running its own trays. The platform shares requests between its decks by itself: a request goes to the deck with the fewest trays, in turn among equals, and its trays stay on that deck (`game/stations/trays.ts`). The player fits and finds modules on the top deck, and every deck has the same layout (`onTopDeck` in `floor/deck/platform-modules.ts` maps the pointer). A deck after the first costs half the platform's rent (`rentOf` in `game/service/topology.ts`). Never give a deck its own modules, speed or cables.
+- **A platform is a factory, a cable is a link.** On a platform each module holds one tray and takes its own travel and work time (`moveMs` and `workMs` in the catalog's `modules`), so a longer belt takes longer and a slow module backs trays up behind it. CPU speed, the platform's tier, divides every time on the platform and nothing off it. A stacked deck adds another tray to every module and changes no time. Between buildings a link has one latency whatever its length.
 - Build scale by repeating recognizable machines, as in a factory game. Keep the editable server platform and its modules for application and query logic. A host supplies slots. A Pod runs a copy of a service. Scaling a service should replicate its program, and the program stays accessible from its machines.
 - Carry data between buildings as directional light pulses **inside physical cable sprites**. Use the actual payload to color the signal. Keep address-only reads neutral. Show the actual part at a machine, on its belt or at delivery. Preserve the measured flight interval, fork, direction and interrupted distance. Never invent traffic to animate a connected cable.
 - A cable is a real connection. It snaps to the nearest edge cell of a building. On a server platform it plugs into the connector of an Ethernet module (incoming) or a Query (outgoing), named in the cable's `ports`; dropping a cable on an edge cell fits that connector there. Standing beside a building never attaches to it.
@@ -118,11 +119,13 @@ A level is a `LiveLevel` in `app/src/lib/campaign/` and nothing else:
 
 ### Stations own their behavior
 
-Each kind of machine is a station (`game/engine/station.ts`): `admit`, `serve`, `returned`, `receive`, `wake`, `powerLost`. The engine never switches on a machine's type outside its station. Resources have small APIs that return whether a reservation succeeded; callers decide what to do with a failure, and no class reaches into another's internals.
+Each kind of machine is a station (`game/engine/station.ts`): `admit`, `serve`, `returned`, `receive`, `wake`, `powerLost`, `edited`. The engine never switches on a machine's type outside its station. Resources have small APIs that return whether a reservation succeeded; callers decide what to do with a failure, and no class reaches into another's internals.
 
 ### Everything a station remembers is saved
 
 State a station or resource needs between events is plain data reachable from `Factory.checkpoint()`. A level saved in the middle of a request, a job or a module walk must resume exactly. Every new mechanism's test includes a save and restore in the middle.
+
+The campaign page resumes each level from the checkpoint it stored in the browser. **When a change alters the shape of saved state, raise `saveFormat` in `game/live/live-floor.ts` in the same change.** `LiveFloor.restore` refuses a save of another format and the level starts over. Without it an old save resumes into state the engine cannot read: the platforms stop and requests pile up.
 
 ## Coding conventions
 
@@ -145,6 +148,7 @@ State a station or resource needs between events is plain data reachable from `F
 3. **A cable out of a server platform plugs into a Query.** The floor refuses one that names no Query, and a Query with no statement asks nothing.
 4. **Large `{#snippet}` blocks in a big component** make Svelte check each style rule against every place the snippet might render; one once took 53 s to compile. Put a large markup block in a child component. `npm run check` fails when a component takes more than 5 s to compile (`app/scripts/compile-budget.mjs`).
 5. **`vitest -u <file>` updates the whole suite.** Put `-u` last.
+6. **A floor entity is edited in place.** Configuring, moving or turning a module changes the same `Module` object, so Svelte sees no change in a prop that holds it. A component that shows an entity reads it inside a `$derived` that also reads the floor's `version` (`revision` in `ModuleWindow.svelte`), or its window shows the old values until it is reopened.
 
 ### Game time
 - The engine runs in **realistic simulated milliseconds**: a 4 ms hop is 4 ms in the model, in its meters and on screen. Show simulated time as it is.
@@ -178,6 +182,22 @@ The floor is a 2D canvas with DOM overlays. A headless Chromium can drive it wit
 - **Tooltips:** `ui/kit/HelpTip.svelte`, yellow.
 - **Colors:** tokens in `app/src/lib/ui/theme.css`. Accents only for status (green, orange, red, blue).
 - **Canvas for the floor, Svelte for UI.**
+
+### One target, one highlight
+
+Hover, selection and removal work the same way for a module, a building and a cable. Never add another lookup, hover state, outline or selection mark beside these.
+
+- **One target.** `targetAt` (`app/src/lib/floor/target.ts`) is the only answer to "what is under the pointer": the module standing on that cell, else its building, else a cable. A module is found by any cell it stands on: `moduleOn` and `moduleTiles` (`floor/deck/platform-modules.ts`) know a Query's return wells and a Router's strip.
+- **One highlight.** The page gives the painter one list, `LiveView.highlights`, of a target and its tone. Every target glows the same way (`floor/effects/glow.ts`): a rim one art pixel wide round its sprite, and a wash over it.
+
+  | Tone | Look | When |
+  | --- | --- | --- |
+  | `hover` | white rim and wash | the pointer is over something the tool in hand acts on |
+  | `selected` | blue rim | its window is open, or it is the first end of a cable being laid |
+  | `remove` | red rim and wash | a click would remove it |
+
+- **One table of tools.** A tool names the kinds of target it acts on (`wanted` in `ui/floor/CampaignFloor.svelte`). The target under the pointer glows and a click acts on that same target. Select opens a module or a building, Move picks up a module, Fiber takes a building, Remove takes a module, a building or a cable. The green and red cells of a module being fitted or carried are a separate preview (`CellMark`).
+- **Removing.** Every removal goes through `removeTarget`, and Undo puts back what it took with its cables. A right-click removes the module under the pointer with any tool, and does nothing anywhere else. The Remove tool removes what glows red: the module under the pointer, or the whole platform over an empty cell. Delete removes the open module, else the open building.
 
 ## Running the project
 

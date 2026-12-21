@@ -23,6 +23,7 @@ export interface TrafficLeg {
 	t0: number;
 	t1: number;
 	reply: boolean;
+	cargo?: string;
 	lost: boolean;
 }
 export interface TrafficStay {
@@ -39,6 +40,26 @@ export interface TrafficStay {
 	lost: boolean;
 	/** The machine whose connection or worker the packet is waiting for, when that is not `node` itself. */
 	waitsAt?: string;
+	store?: StoreStroke;
+}
+
+export interface StoreLoad {
+	readonly key: number;
+	readonly version: number;
+	readonly part?: string;
+}
+
+export interface StoreWork {
+	/** Performance at admission, retained if the player upgrades during the trip. */
+	readonly level: number;
+	readonly operation: 'read' | 'write' | 'copy' | 'delete';
+	readonly load?: StoreLoad;
+}
+
+export interface StoreStroke extends StoreWork {
+	readonly plannedEnd: number;
+	readonly foreground: boolean;
+	result?: StoreLoad;
 }
 export interface TrafficView {
 	readonly legs: readonly TrafficLeg[];
@@ -58,6 +79,12 @@ const endOf = (e: Entry) => ('t1' in e ? e.t1 : e.end);
 
 /** Models without their own cable timing move a message across a cable in about the time a web hop takes. */
 export const messageHopMs = 4;
+
+/** Equal inbound and outbound transfers share the reserved service window.
+ * A long query spends the remaining time working inside the store. */
+export function storeTransitMs(start: number, end: number) {
+	return Math.min(12, (end - start) / 2);
+}
 
 /** How long finished entries stay readable behind the latest simulated time, so playback can catch up. */
 const trafficRetentionMs = 2500;
@@ -80,6 +107,7 @@ export class Traffic implements TrafficView {
 	private pendingReplies = new Map<string, number>();
 	private readonly latest = new Map<number, Entry>();
 	private readonly queued = new Map<number, TrafficStay>();
+	private readonly liftUntil = new Map<string, number>();
 	private readonly spareLegs: TrafficLeg[] = [];
 	private readonly spareStays: TrafficStay[] = [];
 	private nextBackground = -1;
@@ -103,7 +131,7 @@ export class Traffic implements TrafficView {
 	}
 
 	/** One crossing of cable `from>to`, sent at `t0` and delivered at `t1`. */
-	leg(packet: Packet, from: string, to: string, t0: number, t1: number, reply = false) {
+	leg(packet: Packet, from: string, to: string, t0: number, t1: number, reply = false, cargo?: string) {
 		const leg = this.spareLegs.pop() ?? ({} as TrafficLeg);
 		leg.id = packet.id;
 		leg.kind = packet.kind;
@@ -114,6 +142,7 @@ export class Traffic implements TrafficView {
 		leg.t0 = t0;
 		leg.t1 = Math.max(t0, t1);
 		leg.reply = reply;
+		leg.cargo = cargo;
 		leg.lost = false;
 		this.legs.push(leg);
 		this.latest.set(packet.id, leg);
@@ -123,7 +152,7 @@ export class Traffic implements TrafficView {
 
 	/** Time at machine `node`: waiting from `arrive`, served from `start`, done at `end`. */
 	stay(packet: Packet, node: string, arrive: number, start = arrive, end = start,
-		options?: { rejected?: boolean; waitsAt?: string }) {
+		options?: { rejected?: boolean; waitsAt?: string; store?: StoreWork; plannedEnd?: number }) {
 		const stay = this.spareStays.pop() ?? ({} as TrafficStay);
 		stay.id = packet.id;
 		stay.kind = packet.kind;
@@ -135,10 +164,37 @@ export class Traffic implements TrafficView {
 		stay.rejected = !!options?.rejected;
 		stay.lost = stay.rejected;
 		stay.waitsAt = options?.waitsAt;
+		stay.store = undefined;
+		if (options?.store && end > start) {
+			const foreground = start >= (this.liftUntil.get(node) ?? -Infinity);
+			stay.store = { ...options.store, foreground, plannedEnd: options.plannedEnd ?? end };
+			if (foreground) this.liftUntil.set(node, end);
+		}
 		this.stays.push(stay);
 		this.latest.set(packet.id, stay);
 		this.added();
 		return stay;
+	}
+
+	/** The station has answered, before the request starts its return trip. */
+	storeResult(id: number, result: StoreLoad) {
+		const stay = this.latest.get(id);
+		if (stay && 'store' in stay && stay.store) stay.store.result = result;
+	}
+
+	/** Only visits still in the store at the saved playhead. */
+	saveStoreStays(now: number) {
+		return this.stays.filter(stay => stay.store && stay.end > now);
+	}
+
+	restoreStoreStays(stays: readonly TrafficStay[] | undefined, now: number) {
+		this.now = now;
+		for (const stay of stays ?? []) {
+			this.stays.push(stay);
+			if (stay.end >= now) this.latest.set(stay.id, stay);
+			if (stay.store?.foreground && stay.end > now)
+				this.liftUntil.set(stay.node, Math.max(stay.end, this.liftUntil.get(stay.node) ?? now));
+		}
 	}
 
 	/** Grants service to a stay that was waiting with an unknown start, or closes one with an unknown end. */
@@ -311,6 +367,7 @@ export class Traffic implements TrafficView {
 		this.legs.length = this.stays.length = this.walks.length = 0;
 		this.latest.clear();
 		this.queued.clear();
+		this.liftUntil.clear();
 		this.flow.clear();
 		this.replyFlow.clear();
 		this.pendingFlow.clear();
@@ -330,6 +387,7 @@ export class Traffic implements TrafficView {
 	}
 
 	private prune(before: number) {
+		for (const [node, until] of this.liftUntil) if (until < before) this.liftUntil.delete(node);
 		this.compact(this.legs, this.spareLegs, before);
 		this.compact(this.stays, this.spareStays, before);
 	}

@@ -11,6 +11,10 @@ export interface StoredRecord {
 	rows?: number;
 	/** The row was deleted: this version records that it is gone. */
 	deleted?: true;
+	/** When an asynchronous access path can first see this version. */
+	visibleAt?: number;
+	previous?: StoredRecord;
+	pending?: readonly StoredRecord[];
 }
 type Table = Record<number, StoredRecord>;
 interface Database {
@@ -99,9 +103,9 @@ export class Records {
 	private database(id: string) {
 		return (this.state.databases[id] ??= { records: {} });
 	}
-	write(id: string, key: number, _now: number, values?: Row, deleted = false) {
+	write(id: string, key: number, now: number, values?: Row, deleted = false, visibleAt?: number) {
 		const record: StoredRecord = { version: this.nextVersion(id, key), ...(deleted ? { deleted: true as const } : values ? { values } : {}) };
-		this.database(id).records[key] = record;
+		this.publish(id, key, record, now, visibleAt);
 		return record;
 	}
 	/** The version the next edit of `key` in database `id` receives. Versions handed out are never reused. */
@@ -114,10 +118,10 @@ export class Records {
 		return { ...this.database(id).records };
 	}
 	/** Stores an edit made earlier elsewhere (copied by a trigger). An older version than the stored one is ignored. */
-	put(id: string, key: number, record: StoredRecord, _now: number) {
+	put(id: string, key: number, record: StoredRecord, now: number, visibleAt?: number, empty = false) {
 		const db = this.database(id);
-		if ((db.records[key]?.version ?? 1) >= record.version) return false;
-		db.records[key] = record;
+		if ((db.records[key]?.version ?? (empty ? 0 : 1)) >= record.version) return false;
+		this.publish(id, key, record, now, visibleAt);
 		return true;
 	}
 	/**
@@ -142,8 +146,39 @@ export class Records {
 		}
 		return this.eligible;
 	}
+	private publish(id: string, key: number, record: StoredRecord, now: number, visibleAt?: number) {
+		const entries = this.database(id).records;
+		const { version, values, deleted, rows } = record;
+		const next: StoredRecord = { version, ...(values ? { values } : {}), ...(deleted ? { deleted } : {}), ...(rows ? { rows } : {}) };
+		if (visibleAt !== undefined) {
+			const current = entries[key], visible = this.peek(id, key, now);
+			if (visible) {
+				const { visibleAt: _at, previous: _previous, pending: _pending, ...previous } = visible;
+				next.previous = previous;
+			}
+			if (current) {
+				const pending = (current.pending ?? []).filter(record => (record.visibleAt ?? 0) > now);
+				if (current.visibleAt !== undefined && current.visibleAt > now && current.visibleAt < visibleAt) {
+					const { previous: _previous, pending: _pending, ...posted } = current;
+					pending.push(posted);
+				}
+				if (pending.length) next.pending = pending;
+			}
+			next.visibleAt = visibleAt;
+		}
+		entries[key] = next;
+	}
+	peek(id: string, key: number, at?: number): StoredRecord | undefined {
+		const record = this.state.databases[id]?.records[key];
+		if (at === undefined || !record || (record.visibleAt ?? 0) <= at) return record;
+		return record.pending?.findLast(entry => (entry.visibleAt ?? 0) <= at) ?? record.previous;
+	}
+	keys(id: string) { return Object.keys(this.state.databases[id]?.records ?? {}).map(Number); }
+	hasValue(id: string, field: string) {
+		return this.keys(id).some(key => this.peek(id, key)?.values?.[field] !== undefined);
+	}
 	read(node: Machine, key: number): StoredRecord | undefined {
 		if (node.kind !== 'primary') return undefined;
-		return this.database(node.id).records[key] ?? initial;
+		return this.peek(node.id, key) ?? initial;
 	}
 }

@@ -205,10 +205,9 @@ export function deckRim(faces, rear, lit = true, sideTip = false) {
 				const cap = sideTip ? 9 : 0;
 				m.block(...xy(-half + 1.5, 0), -2.4, ...xy(3, 2 * half), 10.8, 0x283b48);
 				m.box(...xy(-half + 1.2, -cap / 2), 8.4, ...xy(2.4, 2 * half - cap), 1.7, lamp(0x9ba3a6));
-				if (cap) m.block(...xy(-half + 1.2, half - cap / 2), 8.4, ...xy(2.4, cap), 1.7, 0x304a55);
+				if (cap) m.block(...xy(-half + 1.2, half - cap / 2), 8.4, ...xy(2.4, cap), 1.7, 0xb2bac0);
 			} else {
-				// The nickel trim is inset above a dark fascia. The corner
-				// castings interrupt bright lines where adjacent roofs meet in projection.
+				// The nickel trim stops at each steel corner shoe.
 				const shoe = faces === 3 ? 11.2 : sideTip ? -9 : 0;
 				const cap = Math.abs(shoe), along = -shoe / 2, span = 2 * half - cap;
 				m.block(...xy(half - 2, along), -7, ...xy(3, span), 9.3, 0x263846);
@@ -217,8 +216,12 @@ export function deckRim(faces, rear, lit = true, sideTip = false) {
 				m.box(...xy(half - 1.25, along), 2.4, ...xy(2.5, span), 1.4, lit ? lamp(0xcbd3d2) : 0x657478);
 				if (cap) {
 					const pivot = Math.sign(shoe) * (half - cap / 2);
-					m.block(...xy(half - 1.1, pivot), -7.8, ...xy(2.2, cap), 11.9, 0x233b4a);
-					m.block(...xy(half - 1.75, pivot), 4.1, ...xy(3.5, cap), 1, 0x465e67);
+					// A recessed web between bright flanges carries the next upright.
+					m.block(...xy(half - 1.55, pivot), -7.8, ...xy(3.2, cap), 11.9, 0x9ca5af);
+					m.block(...xy(half - 1.6, pivot), -7.9, ...xy(4.4, cap), 2.1, 0xb2bac0);
+					m.block(...xy(half - 1.75, pivot), 3.1, ...xy(5.1, cap), 2, 0xd9e0e4);
+					for (const d of [-1, 1])
+						m.block(...xy(half + 0.3, pivot + d * (cap / 2 - 2)), -3, ...xy(0.9, 1.9), 2, iron);
 				}
 			}
 		}

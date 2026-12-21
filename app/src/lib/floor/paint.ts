@@ -7,26 +7,29 @@ import type { Zone } from '$lib/game/live/timeline';
 import { Platform, type Building, type Cable } from '../game/placeables/entities';
 import type { PlaneRecord } from '../game/placeables/defs';
 import { buildingDef } from '../game/placeables/catalog';
-import type { TrafficView } from '../game/traffic';
+import type { TrafficStay, TrafficView } from '../game/traffic';
 import type { Board } from '../game/service/topology';
 import { machineSprite, sheetFoot, spriteFamilies } from './buildings/machine-sprites';
 import type { ServiceArt } from '../game/placeables/service-art';
 import { engineKindOf, moduleProgram } from '../game/live/floor-board';
-import { deckCellOffset, deckAssets, deckRenderer, type TraySpill } from './deck/open-deck';
+import { deckCellOffset, deckAssets, deckRenderer, storeyRise, type TraySpill } from './deck/open-deck';
 import { lossHoldMs, lossLabels, paintPacketBurst } from './effects/packet-burst';
 import { lossesAt } from './effects/losses';
 import { craneFlashMs } from './buildings/lunar-crane';
 import { stageOf } from '../game/pace';
 import { tileOwners, type Block, type Grid } from '../game/resources/module-grid';
-import { vault, vaultArt } from './buildings/vault';
-import { registerVault } from './buildings/vault-mounts';
+import { onVault, vault, vaultArt, vaultCargo, vaultHeight } from './buildings/vault';
 import { gridCargo } from './deck/grid-cargo';
 import { groundOffset, halfTile } from '$lib/floor/camera/workshop-camera';
 import { WorkshopCamera } from '$lib/floor/camera/workshop-camera';
 import type { Point } from '../game/polyline';
 import { cablePath, cableSeats, callerOf, distanceTo, fiberFor, jackets, legCable, paintCable, type CableSeats, type CraneLead } from './cable/cable';
-import { light } from './deck/flight-light';
-import { gridCastings, registerMachine, type DeckGhost } from './deck/grid-floor';
+import { flightLight } from './deck/flight-light';
+import { RiserLights } from './deck/riser-light';
+import { gridCastings, registerMachine, type DeckGhost, type DeckGlow } from './deck/grid-floor';
+import { moduleTiles, onTopDeck } from './deck/platform-modules';
+import { glower } from './effects/glow';
+import type { Highlight, Tone } from './target';
 import { beltPhase } from './deck/grid-motion';
 import { loopPose, machineLoop } from './animation/clip';
 import type { Trace as GridTrace } from '../game/resources/module-grid';
@@ -45,24 +48,30 @@ export interface LiveView {
 	readonly pace: number;
 	/** Machines out of service at `now`. */
 	readonly down: ReadonlySet<string>;
-	readonly selected?: string;
-	readonly hover?: string;
-	/** The first end of a cable being laid. */
-	readonly pending?: string;
+	/**
+	 * What glows: the target under the pointer, what is selected, what a click would remove. A module, a building and
+	 * a cable glow the same way, by tone. When two name the same thing, the later one shows.
+	 */
+	readonly highlights?: readonly Highlight[];
 	/** The building the Buildings tool would place; a server platform being dragged out carries its size. */
 	readonly ghost?: { readonly type: string; readonly at: PlaneRecord; readonly ok: boolean; readonly size?: { readonly tiles: number; readonly depth: number } };
 	/** A cable being pulled out of a building: to a view point while it dangles, or onto the building it snapped to. */
 	readonly lead?: { readonly from: string; readonly at: Point; readonly to?: string; readonly seats?: CableSeats };
 	/** Sites on the deck, drawn under everything; a zone whose id is in `down` is dark. */
 	readonly zones?: readonly Zone[];
-	/** Module cells marked on the deck of platform `host`: where an armed module would go, or the module whose settings
-	 * show. Cells are counted row by row, as the deck painter lays them out. */
-	readonly cell?: {
-		readonly host: string; readonly cols: number; readonly rows: number; readonly ok: boolean;
-		readonly tiles: readonly number[];
-		/** The deck as it would be with the armed module fitted on cell `index`; the module is drawn faintly from it. */
-		readonly ghost?: { readonly grid: Grid; readonly index: number };
-	};
+	/** Module cells marked on platform decks: where an armed or carried module would go. */
+	readonly marks?: readonly CellMark[];
+}
+
+/** Module cells marked on the deck of platform `host`: where a module would be fitted. Cells are counted row by row, as
+ * the deck painter lays them out. */
+export interface CellMark {
+	readonly host: string; readonly cols: number; readonly rows: number;
+	readonly tiles: readonly number[];
+	/** Whether the module fits there. */
+	readonly ok: boolean;
+	/** The deck as it would be with the armed module fitted on cell `index`; the module is drawn faintly from it. */
+	readonly ghost?: { readonly grid: Grid; readonly index: number };
 }
 
 /** The ghost of the module fitted on `tiles` of `grid`: its castings, one per cell it takes, as the deck painter fits
@@ -108,7 +117,7 @@ export function spriteOf(type: string, level: number) {
 }
 
 /** Draws one building, centred and scaled to fit a `size`-pixel square, for the Buildings picker. Returns false while art loads. */
-export function paintThumb(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string, size: number) {
+export function paintThumb(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string, size: number, level = 1, replica = false) {
 	c.setTransform(1, 0, 0, 1, 0, 0);
 	c.clearRect(0, 0, c.canvas.width, c.canvas.height);
 	c.imageSmoothingEnabled = false;
@@ -116,16 +125,18 @@ export function paintThumb(c: CanvasRenderingContext2D, sheets: SpriteSheets, ty
 	const tiles = def.footprint.tiles, depth = def.footprint.depth ?? tiles;
 	const p = liveCamera.anchor({ u: 0, v: 0, z: 0 });
 	// A building's art spans about its footprint across and stands up to 130 px tall.
-	const span = Math.max((tiles + depth) * halfTile.x + 24, 150);
+	const height = def.art === 'postgresql' ? vaultHeight(level) : 0;
+	const span = Math.max((tiles + depth) * halfTile.x + 24, 150, height + 56);
 	const scale = size / span;
-	c.setTransform(scale, 0, 0, scale, size / 2 - p.x * scale, size * 0.62 - p.y * scale);
+	const center = height ? (size + (height - 42) * scale) / 2 + groundOffset * scale : size * 0.62;
+	c.setTransform(scale, 0, 0, scale, size / 2 - p.x * scale, center - p.y * scale);
 	if (def.art === 'modem') {
 		const art = sheets.get(modemArt);
 		if (!art) return false;
 		modem(art, liveCamera, { u: 0, v: 0, z: 0 }).paint(c, 0, true, [], []);
 		return true;
 	}
-	return body(c, sheets, type, { u: 0, v: 0 }, 1, 0, 0, true, { id: 'thumb:' + type, cols: Math.round(tiles), rows: Math.round(depth) });
+	return body(c, sheets, type, { u: 0, v: 0 }, level, 0, 0, true, { id: 'thumb:' + type, cols: Math.round(tiles), rows: Math.round(depth) }, undefined, replica);
 }
 
 /** The deck point under a building's center. */
@@ -146,18 +157,57 @@ function plate(c: CanvasRenderingContext2D, at: PlaneRecord, tiles: number, dept
 	c.stroke();
 }
 
+// One glow for every highlighted target. A building's body and a cable are each painted once more for theirs.
+const bodyGlow = glower(), cableGlow = glower();
+const buildingTones = new Map<string, Tone>(), cableTones = new Map<string, Tone>();
+/** Art pixels of room round a cable's path for its jacket and jacks. */
+const glowMargin = 24;
+/** The box a building's body is painted in for its glow: round the corners of its footprint, with room beside it for
+ * connector housings, above it for a tall machine and below it for the deck's skirt. */
+function glowBox(b: Building) {
+	const { tiles, depth } = b.footprint();
+	let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+	for (let corner = 0; corner < 4; corner++) {
+		const p = liveCamera.anchor({ u: b.at.u + (corner & 1 ? tiles : -tiles) / 2, v: b.at.v + (corner & 2 ? depth : -depth) / 2, z: 0 });
+		left = Math.min(left, p.x); right = Math.max(right, p.x); top = Math.min(top, p.y); bottom = Math.max(bottom, p.y);
+	}
+	const x = Math.floor(left) - 64, y = Math.floor(top) - 280;
+	return { x, y, w: Math.ceil(right) + 64 - x, h: Math.ceil(bottom) + 72 - y };
+}
+/** The highlighted modules of each platform as its deck painter takes them, kept for as long as the list is the same
+ * one, so a deck repaints only when its highlights change. */
+const deckGlows = new WeakMap<readonly Highlight[], Map<string, DeckGlow[]>>();
+function deckGlowsOf(highlights: readonly Highlight[]) {
+	let by = deckGlows.get(highlights);
+	if (by) return by;
+	by = new Map();
+	for (const { target, tone } of highlights) {
+		if (target.kind !== 'module') continue;
+		const glows = by.get(target.platform.id);
+		const glow = { cells: moduleTiles(target.module), tone };
+		if (glows) glows.push(glow);
+		else by.set(target.platform.id, [glow]);
+	}
+	deckGlows.set(highlights, by);
+	return by;
+}
+
 // Server platforms draw as their module deck, PostgreSQL as the vault and the launch dock as the crane. These three
 // never fall back to a machine sheet: until their art has loaded they draw nothing but their plate.
+const riserLights = new RiserLights();
 const deckPainters = new WeakMap<SpriteSheets, ReturnType<typeof deckRenderer>>();
-const programs = new Map<string, { key: string; program: { grid: readonly (Block | null)[]; width: number; traces: [] } }>();
-const nothing = () => {};
+interface DeckProgram { readonly grid: readonly (Block | null)[]; readonly width: number; readonly traces: []; readonly storeys?: number }
+const programs = new Map<string, { key: string; program: DeckProgram }>();
 
-/** A platform's module program, kept while its size and modules stay the same so the deck is fitted once. */
+/** A platform's module program and how many decks of it are stacked, kept while its size, modules and stack stay the
+ * same so the deck is fitted once. */
 function programOf(id: string, cols: number, rows: number, platform?: Platform) {
-	const key = cols + 'x' + rows + (platform ? ':' + platform.modules.map(m => m.cell.col + ',' + m.cell.row + m.type + m.direction).join(';') : '');
+	const storeys = platform?.storeys ?? 1;
+	const key = cols + 'x' + rows + 'x' + storeys + (platform ? ':' + platform.modules.map(m => m.cell.col + ',' + m.cell.row + m.type + m.direction).join(';') : '');
 	const have = programs.get(id);
 	if (have?.key === key) return have.program;
-	const program = platform ? { ...moduleProgram(platform), traces: [] as [] } : { grid: Array<Block | null>(cols * rows).fill(null), width: cols, traces: [] as [] };
+	const program: DeckProgram = platform ? { ...moduleProgram(platform), traces: [], storeys }
+		: { grid: Array<Block | null>(cols * rows).fill(null), width: cols, traces: [] };
 	programs.set(id, { key, program });
 	return program;
 }
@@ -166,8 +216,8 @@ function programOf(id: string, cols: number, rows: number, platform?: Platform) 
  * Returns false while its art is still loading. */
 function body(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string, at: PlaneRecord, level: number, state: 0 | 1 | 2,
 	stage: number, still: boolean, platform?: { id: string; cols: number; rows: number; entity?: Platform },
-	walks?: { readonly now: number; readonly traces: readonly GridTrace[]; readonly spills?: TraySpill[] }, readOnly = false, ghost?: DeckGhost,
-	loop = stage) {
+	walks?: { readonly now: number; readonly traces: readonly GridTrace[]; readonly flying: readonly TrafficLeg[]; readonly spills?: TraySpill[] }, readOnly = false, ghost?: DeckGhost,
+	loop = stage, glow?: readonly DeckGlow[], store?: VaultFrame) {
 	const def = buildingDef(type);
 	const p = liveCamera.anchor({ u: at.u, v: at.v, z: 0 });
 	if (def.deck && platform) {
@@ -175,17 +225,20 @@ function body(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string, a
 		let draw = deckPainters.get(sheets);
 		if (!draw) deckPainters.set(sheets, draw = deckRenderer(url => sheets.get(url)));
 		const program = programOf(platform.id, platform.cols, platform.rows, platform.entity);
+		const storeys = platform.entity?.storeys ?? 1;
+		const lights = walks && storeys > 1 && state !== 2
+			? riserLights.sample(platform.id, program.grid, storeys, walks.traces, walks.flying, walks.now) : undefined;
 		// The belts run with the service at the platform's CPU speed, and stand still while it has no power.
 		return draw(c, p.x, p.y - groundOffset, walks?.now ?? 0, still, walks?.traces.length ? { ...program, traces: walks.traces } : program,
-			undefined, walks && state !== 2 ? beltPhase(walks.now, level, still) : -1, state === 2, walks?.spills, ghost);
+			undefined, walks && state !== 2 ? beltPhase(walks.now, level, still) : -1, state === 2, walks?.spills, ghost, glow, lights);
 	}
 	if (def.art === 'postgresql') {
 		const art = sheets.get(vaultArt), cargo = sheets.get(gridCargo);
 		if (!art || !cargo) return false;
-		const mount = registerVault(liveCamera, { u: at.u, v: at.v, z: 0 });
-		// A read-only database carries the vault's receiving coupling: it takes rows a trigger copies to it.
-		vault(c, art, mount.pivot.x, mount.pivot.y, readOnly, [], undefined, stage, still, -1, false,
-			state === 2, nothing, false, 'idle', false, true, undefined, cargo);
+		const load = store?.stroke?.store?.load ?? store?.stroke?.store?.result;
+		const cartons = load && !load.part ? sheets.get(vaultCargo) : undefined;
+		vault(c, { vault: art, parts: cargo, cartons }, p.x, p.y, readOnly, store?.stroke,
+			store?.now ?? 0, stage, still, store?.active ?? 0, state === 2, level);
 		return true;
 	}
 	machine(c, sheets, type, at, level, state, loop);
@@ -215,6 +268,12 @@ function machine(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string
 	const w = sheet.width / machineLoop.poses, h = sheet.height / 3;
 	const col = state ? loopPose(stage, machineLoop) : 0;
 	c.drawImage(sheet, col * w, state * h, w, h, g.x - sheetFoot.x, g.y - (h - sheetFoot.fromBottom), w, h);
+}
+
+interface VaultFrame {
+	now: number;
+	active: number;
+	stroke?: TrafficStay;
 }
 
 /** Paints one frame of the floor into a context already translated and scaled to the view. */
@@ -259,8 +318,16 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 	waiting.clear();
 	runFrom.clear();
 	runLast.clear();
+	const stores = new Map<string, VaultFrame>();
 	for (const s of traffic.stays) {
 		if (s.arrive > now) continue;
+		if (s.store && s.start <= now && s.end > now) {
+			let frame = stores.get(s.node);
+			if (!frame) stores.set(s.node, frame = { now, active: 0 });
+			frame.active++;
+			if (s.store.foreground && (!frame.stroke || s.start > frame.stroke.start))
+				frame.stroke = s;
+		}
 		if (s.start <= now) {
 			const from = runFrom.get(s.node), last = Math.min(s.end, now);
 			if (from === undefined || s.start > strokesEnd(from, runLast.get(s.node)!, strokeMs)) {
@@ -288,8 +355,7 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 	for (const b of buildings) {
 		if (cranes.has(b.id)) continue;
 		const { tiles, depth } = b.footprint();
-		const chosen = b.id === view.selected || b.id === view.pending;
-		plate(c, b.at, tiles, depth, down.has(b.id) ? '#f3d7d7' : '#e4e6ea', chosen ? reply : b.id === view.hover ? '#6b7280' : '#b7bcc4');
+		plate(c, b.at, tiles, depth, down.has(b.id) ? '#f3d7d7' : '#e4e6ea', '#b7bcc4');
 	}
 	// The building the Buildings tool would place: its plate lies with the others, and it stands in their depth order.
 	const placing = view.ghost && (() => {
@@ -307,7 +373,15 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 		c.globalAlpha = 1;
 	};
 	// The module an armed tool would fit, or a carried one would be put down as: its deck draws it among its modules.
-	const marks = view.cell, moduleGhost = marks?.ghost && deckGhost(marks.ghost.grid, marks.cols, marks.tiles, marks.ok);
+	// What glows this frame, by what it is. A highlighted module glows in its deck's own raster.
+	buildingTones.clear();
+	cableTones.clear();
+	for (const { target, tone } of view.highlights ?? []) {
+		if (target.kind === 'building') buildingTones.set(target.building.id, tone);
+		else if (target.kind === 'cable') cableTones.set(target.cable.id, tone);
+	}
+	const moduleGlows = view.highlights && deckGlowsOf(view.highlights);
+	const fitting = view.marks?.find(mark => mark.ghost), moduleGhost = fitting?.ghost && deckGhost(fitting.ghost.grid, fitting.cols, fitting.tiles, fitting.ok);
 
 	// Fibers run wall to wall along the tile axes; one that carries no requests wears a grey jacket. A fiber on the
 	// launch dock joins the crane's hanging lead, so light that crosses it climbs on up the crane.
@@ -333,19 +407,33 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 			continue;
 		}
 		if (crane) line.setPose(pose);
-		line.install(c, jacket);
+		const tone = cableTones.get(cable.id);
+		if (tone) {
+			let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+			for (const p of path) {
+				left = Math.min(left, p.x); right = Math.max(right, p.x);
+				top = Math.min(top, p.y); bottom = Math.max(bottom, p.y);
+			}
+			const x = Math.floor(left) - glowMargin, y = Math.floor(top) - glowMargin;
+			cableGlow(c, tone, x, y, Math.ceil(right) + glowMargin - x, Math.ceil(bottom) + glowMargin - y, pen => line.install(pen, jacket));
+		} else line.install(c, jacket);
 		fibers.set(cable.id, { line, jacket, dockEnd: dock ? dock !== cable.from : undefined });
 	}
 	// A pulse fades on for a few ms after it lands, so legs that ended just now still show.
 	const flying = traffic.legs.filter(leg => leg.t0 <= now && leg.t1 + afterglowMs > now);
+	// Floor glass and its light share a depth. Only the raised sections run in front of the machinery.
+	for (const leg of flying) {
+		const hit = legCable(cableBetween, leg, caller), f = hit && fibers.get(hit.cable.id);
+		if (f) pulse(c, f.line!, leg, now, hit!.backward, false);
+	}
 
 	for (const b of buildings) {
 		if (placing && placing.at.u + placing.at.v < b.at.u + b.at.v) drawPlacing();
-		const level = b.setting('level', 1);
+		const level = displayLevel(b, board);
 		const began = runFrom.get(b.id);
 		const busy = began !== undefined && now < strokesEnd(began, runLast.get(b.id)!, strokeMs);
 		const state = down.has(b.id) ? 2 : busy ? 1 : 0;
-		if (down.has(b.id)) c.globalAlpha = 0.45;
+		if (state === 2 && b.def.art !== 'postgresql' && !b.def.deck) c.globalAlpha = 0.45;
 		const crane = cranes.get(b.id);
 		if (crane) {
 			// Each request the dock sent and each reply it took in lights a glass core for one flash, by its own recorded time.
@@ -355,7 +443,11 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 				const age = stageOf(now - (leg.reply ? leg.t1 : leg.t0), view.pace), list = leg.reply ? returned : sent;
 				if (age >= 0 && age < craneFlashMs && list.length < 8) list.push(age);
 			}
-			crane.paint(c, stage, still, sent, returned);
+			const tone = buildingTones.get(b.id);
+			if (tone) {
+				const box = glowBox(b);
+				bodyGlow(c, tone, box.x, box.y, box.w, box.h, pen => crane.paint(pen, stage, still, sent, returned));
+			} else crane.paint(c, stage, still, sent, returned);
 			// The crane stands over its fibers' plugs: draw them again in front so the connector shows at its foot.
 			for (const cable of floor.cables()) if (cable.from.id === b.id || cable.to.id === b.id) {
 				const f = fibers.get(cable.id);
@@ -369,25 +461,25 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 		}
 		else {
 			const { tiles, depth } = b.footprint();
-			body(c, sheets, b.type, b.at, level, state, stage, still,
+			const paint = (pen: CanvasRenderingContext2D) => body(pen, sheets, b.type, b.at, level, state, stage, still,
 				b instanceof Platform ? { id: b.id, cols: b.grid.cols, rows: b.grid.rows, entity: b } : { id: b.id, cols: Math.round(tiles), rows: Math.round(depth) },
-				b instanceof Platform ? { now, traces: walksOf.get(b.id) ?? [], spills } : undefined, !!b.setting('readOnly'),
-				marks?.host === b.id ? moduleGhost : undefined, state === 1 ? stageOf(now - began!, view.pace) : stage);
-			if (marks?.host === b.id) cellMarks(c, b.at, marks);
+				b instanceof Platform ? { now, traces: walksOf.get(b.id) ?? [], flying, spills } : undefined, !!b.setting('readOnly'),
+				fitting?.host === b.id ? moduleGhost : undefined, state === 1 ? stageOf(now - began!, view.pace) : stage,
+				moduleGlows?.get(b.id), stores.get(b.id));
+			const tone = buildingTones.get(b.id);
+			if (tone) {
+				const box = glowBox(b);
+				bodyGlow(c, tone, box.x, box.y, box.w, box.h, paint);
+			} else paint(c);
+			for (const mark of view.marks ?? []) if (mark.host === b.id) cellMarks(c, b.at, mark, b instanceof Platform ? storeyRise(b.storeys) : 0);
 		}
 		c.globalAlpha = 1;
 		const queued = waiting.get(b.id) ?? 0;
 		if (queued) queue(c, groundOf(b.at), queued);
 		if (b instanceof Platform) verbTags(c, b);
-		if (b.id === view.selected || b.id === view.hover || down.has(b.id)) label(c, b, down.has(b.id));
+		if (buildingTones.has(b.id) || down.has(b.id)) label(c, b, down.has(b.id), level);
 	}
 	drawPlacing();
-
-	// Packets are light in the fiber they cross, in the flight palette: a request warm white, a reply blue, a loss red.
-	for (const leg of flying) {
-		const hit = legCable(cableBetween, leg, caller), f = hit && fibers.get(hit.cable.id);
-		if (f) pulse(c, f.line!, leg, now, hit!.backward, false);
-	}
 
 	if (view.lead) {
 		const from = byId.get(view.lead.from), to = view.lead.to ? byId.get(view.lead.to) : undefined;
@@ -423,7 +515,7 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 
 /** Marks module cells on the deck of the platform at `at`, from the deck painter's own layout so each sits exactly on
  * the cell drawn there: green where a module fits, red where it does not. */
-function cellMarks(c: CanvasRenderingContext2D, at: PlaneRecord, { cols, rows, ok: fits, tiles }: NonNullable<LiveView['cell']>) {
+function cellMarks(c: CanvasRenderingContext2D, at: PlaneRecord, { cols, rows, ok: fits, tiles }: CellMark, rise = 0) {
 	const anchor = liveCamera.anchor({ u: at.u, v: at.v, z: 0 });
 	const o0 = deckCellOffset(cols, rows, 0), ou = deckCellOffset(cols, rows, 1), ov = deckCellOffset(cols, rows, cols);
 	if (!o0 || !ou || !ov) return;
@@ -431,7 +523,7 @@ function cellMarks(c: CanvasRenderingContext2D, at: PlaneRecord, { cols, rows, o
 	for (const tile of tiles) {
 		const o = deckCellOffset(cols, rows, tile);
 		if (!o) continue;
-		const p = { x: anchor.x + o.x, y: anchor.y - groundOffset + o.y };
+		const p = { x: anchor.x + o.x, y: anchor.y - groundOffset + o.y - rise };
 		c.beginPath();
 		c.moveTo(p.x - u.x - v.x, p.y - u.y - v.y);
 		c.lineTo(p.x + u.x - v.x, p.y + u.y - v.y);
@@ -457,7 +549,7 @@ function labelPen(c: CanvasRenderingContext2D) {
 /** The light of one leg in its fiber. Legs last one hop, the length of the fiber's own pulse. */
 function pulse(c: CanvasRenderingContext2D, line: NonNullable<ReturnType<typeof fiberFor>>, leg: TrafficLeg, now: number, backward: boolean, raised: boolean) {
 	const elapsed = (now - leg.t0) * messageHopMs / Math.max(1e-6, leg.t1 - leg.t0);
-	line.pulse(c, elapsed, backward, leg.lost ? light.fault : leg.reply ? light.reply : light.request, 0, undefined, false, raised);
+	line.pulse(c, elapsed, backward, flightLight(leg), 0, undefined, false, raised);
 }
 const afterglowMs = 6 * messageHopMs / 4;
 /** How far above a building's foot its loss bursts, about the top of a standard machine. */
@@ -516,7 +608,7 @@ function verbTags(c: CanvasRenderingContext2D, platform: Platform) {
 		const o = verb && deckCellOffset(cols, rows, m.cell.row * cols + m.cell.col);
 		if (!verb || !o) continue;
 		const text = verbTag[verb], w = Math.ceil(c.measureText(text).width) + 6;
-		const x = Math.round(anchor.x + o.x - w / 2), y = Math.round(anchor.y - groundOffset + o.y - 30);
+		const x = Math.round(anchor.x + o.x - w / 2), y = Math.round(anchor.y - groundOffset + o.y - 30 - storeyRise(platform.storeys));
 		c.fillStyle = ink;
 		c.fillRect(x, y, w, 11);
 		c.fillStyle = '#fff';
@@ -524,10 +616,10 @@ function verbTags(c: CanvasRenderingContext2D, platform: Platform) {
 	}
 }
 
-function label(c: CanvasRenderingContext2D, b: Building, down: boolean) {
+function label(c: CanvasRenderingContext2D, b: Building, down: boolean, level: number) {
 	const p = groundOf(b.at);
-	const level = b.setting('level', 1);
-	const text = b.def.name + (level > 1 ? ' · tier ' + level : '') + (down ? ' · offline' : '');
+	const decks = b instanceof Platform ? b.storeys : 1;
+	const text = b.def.name + (level > 1 ? ' · performance ' + level : '') + (decks > 1 ? ' · ' + decks + ' decks' : '') + (down ? ' · offline' : '');
 	c.font = '10px "Space Mono", monospace';
 	const w = Math.ceil(c.measureText(text).width) + 8;
 	const x = Math.round(p.x - w / 2), y = Math.round(p.y + 14);
@@ -537,10 +629,17 @@ function label(c: CanvasRenderingContext2D, b: Building, down: boolean) {
 	c.fillText(text, x + 4, y + 10);
 }
 
-/** The building whose plate, grown by `margin` tiles, contains a deck point, front-most first. */
+/** Use an autoscaled vault's installed height even between requests. */
+function displayLevel(b: Building, board?: Board) {
+	const level = b.setting('level', 1);
+	if (board && b.def.art === 'postgresql' && b.setting('autoscale', 0) > level)
+		for (const n of board.nodes) if (n.id === b.id) return n.level;
+	return level;
+}
+
 /** The building under a screen point (in view pixels): the one whose visible top is there. A server platform is found
- * by its raised deck surface, the rest by their ground footprint, widened by `margin` tiles. */
-export function buildingAt(floor: Floor, p: Point, margin = 0, accepts: (b: Building) => boolean = () => true) {
+ * by its raised deck surface, on any deck of its stack, a vault by its stack and other machines by their footprints. */
+export function buildingAt(floor: Floor, p: Point, margin = 0, accepts: (b: Building) => boolean = () => true, board?: Board) {
 	const ground = liveCamera.onPlane(p, 0);
 	let raised: PlaneRecord | undefined;
 	let hit: Building | undefined;
@@ -549,8 +648,20 @@ export function buildingAt(floor: Floor, p: Point, margin = 0, accepts: (b: Buil
 		const { tiles, depth } = b.footprint();
 		const rise = b.def.deck?.rise;
 		const at = rise ? (raised ??= liveCamera.onPlane(p, rise)) : ground;
-		if (Math.abs(b.at.u - at.u) <= tiles / 2 + margin && Math.abs(b.at.v - at.v) <= depth / 2 + margin)
-			if (!hit || b.at.u + b.at.v > hit.at.u + hit.at.v) hit = b;
+		let inside = Math.abs(b.at.u - at.u) <= tiles / 2 + margin && Math.abs(b.at.v - at.v) <= depth / 2 + margin;
+		if (!inside && b instanceof Platform && b.storeys > 1) {
+			// The decks above the first are the same surface, seen higher on screen: the top one, then the fronts of the others.
+			const top = onTopDeck(b, at), du = top.u - at.u, dv = top.v - at.v;
+			for (let storey = 1; storey < b.storeys && !inside; storey++) {
+				const share = storey / (b.storeys - 1), u = at.u + du * share, v = at.v + dv * share;
+				inside = Math.abs(b.at.u - u) <= tiles / 2 + margin && Math.abs(b.at.v - v) <= depth / 2 + margin;
+			}
+		}
+		if (!inside && b.def.art === 'postgresql') {
+			const origin = groundOf(b.at);
+			inside = onVault(displayLevel(b, board), p.x - origin.x, p.y - origin.y);
+		}
+		if (inside && (!hit || b.at.u + b.at.v > hit.at.u + hit.at.v)) hit = b;
 	}
 	return hit;
 }

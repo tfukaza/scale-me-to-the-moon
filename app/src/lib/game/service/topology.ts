@@ -21,8 +21,8 @@ export interface Machine {
 		readonly grid: import('../resources/module-grid').Grid;
 		readonly width: number;
 		readonly traces: readonly import('../resources/module-grid').Trace[];
+		/** How many decks of these modules the platform stacks, when more than one. Each runs its own trays. */
 		readonly storeys?: number;
-		readonly floorStates?: readonly { ready: boolean; traces: readonly import('../resources/module-grid').Trace[] }[];
 		/** Counts the changes to which module stands on which cell, facing which way, while the service runs. A tray's
 		 * walk holds cell numbers, so it only goes on across the layout it started on. */
 		readonly revision?: number;
@@ -56,6 +56,9 @@ export interface Machine {
 	weight?: number;
 	/** The table a database holds, by name, on a floor that declares its tables (`Board.tables`). */
 	table?: string;
+	emptyStore?: boolean;
+	storeModel?: import('../resources/store-model').StoreModel;
+	storeConfig?: import('../resources/store-model').StoreConfig;
 	/** A database that takes no writes: a copy kept for reading. */
 	readOnly?: boolean;
 	/** A trigger sends a snapshot of a source's rows to each database before its first change. */
@@ -225,8 +228,14 @@ export function starter(ingress: 'disconnected' | 'connected' = 'disconnected'):
 export const copyBoard = (b: Board): Board => JSON.parse(JSON.stringify(b));
 /** What spot capacity costs beside the same machine rented outright. */
 export const spotPrice = 0.4;
-export const hourly = (b: Board) =>
-	b.nodes.reduce((sum, n) => sum + machines[n.kind].price * n.level * (n.spot ? spotPrice : 1), 0);
+/** What a deck after a platform's first costs, as a share of the platform's own rent. */
+export const storeyPrice = 0.5;
+/** How many times its one-deck rent a platform of `storeys` decks costs: each deck stacked on its first adds `storeyPrice`. */
+export const stackRent = (storeys = 1) => 1 + (storeys - 1) * storeyPrice;
+/** A machine's rent an hour at `level`: its price for each tier, on each deck, less for spot capacity. */
+export const rentOf = (machine: Machine, level = machine.level) =>
+	machines[machine.kind].price * level * stackRent(machine.program?.storeys) * (machine.spot ? spotPrice : 1);
+export const hourly = (b: Board) => b.nodes.reduce((sum, n) => sum + rentOf(n), 0);
 export const compatible = feeds;
 
 // The fiber is the public traffic source regardless of which handle starts the drag.

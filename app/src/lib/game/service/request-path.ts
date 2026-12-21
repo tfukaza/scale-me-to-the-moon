@@ -10,6 +10,8 @@ import type { LinkLosses } from '../engine/link-loss';
 
 export interface Hop {
 	node: string;
+	/** End of a reserved service with a separately timed outbound transfer. */
+	replyAt?: number;
 	/** For a hop to a connection pooler, the database its query is on its way to. */
 	store?: string;
 	/** For a hop to a database, the machine whose connection pool carries the query: the caller or its pooler. */
@@ -120,8 +122,12 @@ export class RequestPath {
 		t.outcome = outcome;
 		this.equipment.finish(t, at, false);
 	}
-	reply(t: Trace, at: number, miss = false) {
+	reply(t: Trace, at: number, miss = false, replyAt = at) {
 		const path = t.path ?? [];
+		if (replyAt > at) {
+			this.equipment.schedule(replyAt, { kind: 'sendReply', trace: t, index: path.length - 1, miss });
+			return;
+		}
 		this.returns.send(t, path, path.length - 1, at, { miss });
 	}
 	/** Answers the caller with a failure: why, and the kind of failure (`outcome`) a platform's Router can tell apart. */
@@ -154,7 +160,11 @@ export class RequestPath {
 			return this.equipment.schedule(Number.isFinite(deadline) ? Math.max(at, deadline) : at + 250, { kind: 'failed', trace: t });
 		}
 		if (at > this.equipment.deadline(t)) return this.fail(t, at, t.committed ? 'Commit acknowledgement timed out.' : 'Request timed out.');
-		if (event.kind === 'sendReply') return this.returns.send(t, t.path ?? [], event.index, at, event);
+		if (event.kind === 'sendReply') {
+			const node = t.path?.[event.index]?.to;
+			if (node && !this.equipment.online(node, at)) return this.fail(t, at, 'Machine offline before dispatch.', 'down');
+			return this.returns.send(t, t.path ?? [], event.index, at, event);
+		}
 		if ('index' in event) return this.returns.arrive(t, t.path ?? [], event.index, at, event);
 		const n = this.equipment.graph.machine(event.hop.node);
 		if (!n) return this.fail(t, at, 'Machine removed before completion.');

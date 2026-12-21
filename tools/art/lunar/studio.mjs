@@ -4,6 +4,8 @@ export async function artStudio(browser) {
 	const page = await browser.newPage();
 	await page.route('http://studio/**', (route) => {
 		const path = new URL(route.request().url()).pathname.slice(1);
+		if (/^[\w-]+\.png$/.test(path) && existsSync(path))
+			return route.fulfill({ body: readFileSync(path), contentType: 'image/png' });
 		return route.fulfill(
 			path
 				? {

@@ -43,6 +43,7 @@ export function holds(condition: Condition, fields: RequestValues, request: Requ
 export const conditionText = (c: Condition) => c.field + ' ' + c.op + ' ' + ('from' in c ? ':' + c.from : typeof c.value === 'string' ? "'" + c.value + "'" : String(c.value));
 
 export interface Statement {
+	readonly access?: import('./store-model').StoreAccess;
 	readonly verb: Verb;
 	readonly table: string;
 	/** The rows a select returns: those that pass every condition. Unset or empty, the request's own row, by the table's key. */
@@ -50,6 +51,22 @@ export interface Statement {
 	/** The most rows a select returns. Unset, every match. */
 	readonly limit?: number;
 }
+
+export const valueColumns = {
+	part: { name: 'part', values: ['nose cone', 'fuel tank', 'engine', 'fin', 'hatch', 'antenna'] },
+	qty: { name: 'qty', range: [1, 9] },
+	stock: { name: 'stock', range: [0, 99] },
+	price: { name: 'price', range: [10, 500] },
+	title: { name: 'title', values: ['Bread', 'Stock', 'Knife skills', 'Dumplings', 'Pie crust'] },
+	minutes: { name: 'minutes', range: [2, 20] },
+	day: { name: 'day', range: [1, 4] },
+	sequence: { name: 'sequence', range: [0, 4096] },
+	from: { name: 'from', range: [0, 4096] },
+	to: { name: 'to', range: [0, 4096] },
+	label: { name: 'label', values: ['Part', 'Assembly'] },
+	relation: { name: 'relation', values: ['USES', 'FITS'] },
+} as const satisfies Record<string, ColumnDef>;
+export const allowedColumns: readonly ColumnDef[] = Object.values(valueColumns);
 
 export interface ColumnDef {
 	readonly name: string;
@@ -69,6 +86,8 @@ export interface TableDef {
 	readonly owner?: string;
 	readonly columns: readonly ColumnDef[];
 	readonly rows: number;
+	/** Explicit values for a seeded record, when the workload has a fixed example. */
+	readonly seed?: Readonly<Record<number, Row>>;
 }
 
 /** The customers of a floor: `count` people, each with `slots` rows of their own in every table that has an owner. */
@@ -104,12 +123,18 @@ function fill(table: TableDef, key: number, population: Population | undefined, 
 
 /** The row `key` of `table` before anyone has saved over it. */
 export function seedRow(table: TableDef, key: number, population?: Population): Row {
-	return fill(table, key, population, i => mix(key, i));
+	return table.seed?.[key] ? { ...table.seed[key], [table.key]: key } : fill(table, key, population, i => mix(key, i));
 }
 
 /** A row for `key` with values a customer chose, each column from the next of `draw`. */
-export function drawRow(table: TableDef, key: number, population: Population | undefined, draw: () => number): Row {
-	return fill(table, key, population, draw);
+export function drawRow(table: TableDef, key: number, population: Population | undefined, draw: () => number, extra?: readonly string[]): Row {
+	const row = fill(table, key, population, draw);
+	for (const name of extra ?? []) {
+		if (row[name] !== undefined) continue;
+		const column = allowedColumns.find(c => c.name === name);
+		if (column) row[name] = pick(column, draw());
+	}
+	return row;
 }
 
 export function sameRow(a: Row, b: Row) {

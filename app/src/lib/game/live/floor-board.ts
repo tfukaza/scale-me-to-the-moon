@@ -72,6 +72,9 @@ export function machineOf(building: Building, scaleWarmMs = defaultScaleWarmMs, 
 		};
 	}
 	if (kind === 'primary') {
+		if (building.def.storeModel) machine.storeModel = building.def.storeModel;
+		if (building.config?.store) machine.storeConfig = building.config.store;
+		if (building.setting('emptyStore')) machine.emptyStore = true;
 		// A setting named `index:<column>` is an index on that column.
 		const indexes: string[] = [];
 		for (const [key, value] of building.settings) if (value && key.startsWith('index:')) indexes.push(key.slice(6));
@@ -96,7 +99,9 @@ export function machineOf(building: Building, scaleWarmMs = defaultScaleWarmMs, 
 	if (kind === 'cache' && (building.setting('ttl') || building.setting('entries')))
 		machine.cachePolicy = { ttl: building.setting('ttl') || defaultCachePolicy.ttl, entries: building.setting('entries') || defaultCachePolicy.entries };
 	// A server platform always runs its modules, so one with none has no In and serves nothing.
-	if (building instanceof Platform) machine.program = { ...moduleProgram(building), traces: [] };
+	// It stacks `storeys` decks of them, each running its own trays.
+	if (building instanceof Platform)
+		machine.program = { ...moduleProgram(building), traces: [], ...(building.storeys > 1 ? { storeys: building.storeys } : {}) };
 	return machine;
 }
 

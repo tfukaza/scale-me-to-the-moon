@@ -115,6 +115,9 @@ export interface Step {
 	merge?: { readonly received: number; readonly total: number; readonly lane?: 0 | 1 };
 }
 export interface Trace {
+	/** A new tray after a split, merge or multi-row answer retains its packet and original Ethernet cell. */
+	packet?: number;
+	intake?: number;
 	/** A write enters the host with a value. A pickup carries only its key. */
 	initial?: string;
 	/** Catalog cargo shown on the incoming pallet. Routing uses initial. */
@@ -127,6 +130,8 @@ export interface Trace {
 	value?: string;
 	empty?: boolean;
 	stop?: Stop;
+	/** The deck of a stacked platform the tray crosses, counted from the bottom, when not the bottom one. */
+	storey?: number;
 }
 export const clockwise = [1, 2, 3, 0] as const;
 export const opposite = [2, 3, 0, 1] as const;

@@ -5,7 +5,9 @@ import type { Grid, Trace } from '../../game/resources/module-grid';
 import type { AddressLookup } from '../../game/infrastructure/regions';
 import { socketRise } from '../cable/fiber';
 import { serviceDeckRise } from '../camera/deck-grid';
-import { deckMount } from '../deck/open-deck';
+import { deckMount, storeyRise } from '../deck/open-deck';
+import { riserCell } from '../deck/riser-light';
+import { moduleProgram } from '../../game/live/floor-board';
 import { gridCastings } from '../deck/grid-floor';
 import { beltPhase, liftDepth, mergesMeeting, trayAt, trayDrives, type Drive } from '../deck/grid-motion';
 import moduleAtlas from '../deck/module-grid.json';
@@ -18,12 +20,11 @@ import { fiber } from '../cable/fiber';
 import { messageHopMs } from '../../game/traffic';
 import edgeAtlas from '../buildings/edge.json';
 import { prepareCargo } from '../buildings/cargo';
-import { forkPose } from '../buildings/vault';
-import type { Tray } from '../buildings/yard';
+import { onVault, platterCount, vaultHeight, vaultLogoPose, vaultPose } from '../buildings/vault';
 import { InferenceStream } from '../../campaign/ai-workload';
 import mysqlAtlas from '../buildings/mysql.json';
 import { deckBounds, machineGrid, type Board } from '../../game/service/topology';
-import type { TrafficLeg } from '../../game/traffic';
+import type { TrafficLeg, TrafficStay } from '../../game/traffic';
 import { liveCamera } from '../paint';
 import { lossesAt } from '../effects/losses';
 import { livePace, PaceClock } from '../../game/pace';
@@ -34,25 +35,65 @@ import { Platform } from '../../game/placeables/entities';
 import { connectorOverhang, portOf } from '../../game/placeables/ports';
 import { endpointPlatform, loadPort, savePort, servingLayout } from '../../game/placeables/layouts';
 import { lossHoldMs } from '../effects/packet-burst';
-import { cablePlan, leadPort, planLead } from '../deck/platform-modules';
+import { cablePlan, leadPort, moduleOn, moduleTiles, planLead } from '../deck/platform-modules';
+import { targetAt } from '../target';
 
 const board = { w: 960, h: 560 };
 const base = { u: 0, v: 0, z: 0, pad: 0, tiles: 4 };
 const view = new WorkshopCamera(board);
 
-it('moves the empty PostgreSQL fork between the receiver and the shelf within the reserved stroke', () => {
-	const home = forkPose(-1, false, 0, false, true);
-	for (const slot of [0, 1]) {
-		const shelf = forkPose(slot, true, 0.875, false, true);
-		const half = forkPose(slot, false, 0.0625, false, true);
-		expect(forkPose(slot, false, 0, false, true).record).toEqual(home.record);
-		expect(half.record).not.toEqual(home.record);
-		expect(half.record).not.toEqual(shelf.record);
-		expect(forkPose(slot, false, 0.125, false, true)).toEqual(shelf);
-		expect(forkPose(slot, true, 0.9375, false, true)).toEqual(half);
-		expect(forkPose(slot, true, 1, false, true).record).toEqual(home.record);
-		expect(forkPose(slot, true, 1, false, true, true)).toEqual(shelf);
+it('raises PostgreSQL cargo, opens the hatch and exchanges the load inside the bay', () => {
+	const stay: TrafficStay = {
+		id: 1, kind: 'edit', key: 2, node: 'db', arrive: 0, start: 2, end: 22, rejected: false, lost: false,
+		store: { level: 1, operation: 'write', plannedEnd: 22, foreground: true, load: { key: 2, version: 2, part: 'engine' } },
+	};
+	const dock = vaultPose(undefined, 0, false);
+	const opening = vaultPose(stay, 2.8, false);
+	expect(opening.cover).toBeGreaterThan(0);
+	const rising = vaultPose(stay, 5, false);
+	expect(opening.cover).toBeLessThan(rising.cover);
+	expect(rising.liftY).toBe(rising.shuttleY);
+	expect(rising.shuttleX).toBe(dock.shuttleX);
+	expect(rising.liftY).toBeLessThan(dock.liftY);
+	const moving = vaultPose(stay, 11, false);
+	expect(moving.shuttleX).toBeGreaterThan(dock.shuttleX);
+	expect(rising.opening).toBe(0);
+	expect(moving.opening).toBeGreaterThan(0);
+	const read = { ...stay, store: { ...stay.store!, operation: 'read' as const, load: undefined, result: {
+		key: 2, version: 3, part: 'nose cone',
+	} } };
+	const inbound = vaultPose(read, 11.999, false);
+	const outbound = vaultPose(read, 12, false);
+	expect(inbound.returnLoad).toBe(false);
+	expect(outbound.returnLoad).toBe(true);
+	expect(outbound.shuttleX).toBe(inbound.shuttleX);
+	expect(outbound.shuttleY).toBe(inbound.shuttleY);
+	expect(inbound.opening).toBe(0);
+	expect(outbound.opening).toBe(0);
+	expect(vaultPose(stay, 13, false)).toMatchObject({
+		liftY: moving.liftY, shuttleX: moving.shuttleX, shuttleY: moving.shuttleY, opening: moving.opening,
+	});
+	expect(vaultPose(stay, 22, false)).toEqual(dock);
+	// Each upgrade adds a reachable and clickable stop at the same pitch.
+	for (let level = 1; level <= 4; level++) {
+		const key = platterCount(level) - 1;
+		const trip = { ...read, key, store: { ...read.store, level } };
+		const atBay = vaultPose(trip, 12, false);
+		expect(atBay.hatch).toBe(key);
+		expect(atBay.liftY + vaultHeight(level)).toBe(outbound.liftY + vaultHeight(1));
+		expect(onVault(level, 20, 16 - vaultHeight(level))).toBe(true);
+		if (level > 1) expect(onVault(level - 1, 20, 16 - vaultHeight(level))).toBe(false);
+		for (let frame = 1; frame < 30; frame++) {
+			const t = frame / 3;
+			const { liftY, shuttleX, shuttleY, cover, opening, head } = vaultPose(trip, trip.start + t, false);
+			expect(vaultPose(trip, trip.end - t, false)).toMatchObject({ liftY, shuttleX, shuttleY, cover, opening, head });
+		}
+		expect(vaultPose(trip, trip.end, false)).toEqual(dock);
 	}
+	expect(vaultPose({ ...stay, end: 5, lost: true }, 6, false)).toEqual(rising);
+	expect(vaultLogoPose(500, stay, 5, false)).not.toBe(vaultLogoPose(500, undefined, 5, false));
+	expect(vaultLogoPose(2200, stay, 22, false)).toBe(vaultLogoPose(2200, undefined, 22, false));
+	expect(vaultLogoPose(500, stay, 5, true)).toBe(0);
 });
 
 it('joins only usable deck outlets and caps the unused return on a shared Call lift', () => {
@@ -319,7 +360,7 @@ it('previews a cable as it will be laid, whichever building it is pulled from', 
 	expect(leadPort(app, app.cellPosition(query.cell))).toEqual({ module: query });
 });
 
-it('lights the cable of the Query a request left by when two Queries of a platform reach the same database', () => {
+it('lights the cable and vertical connector of the right Query when two Queries share a database', () => {
 	const live = LiveFloor.open({
 		classes: [
 			{ id: 'view', label: 'Views', op: 'page', endpoint: 'GET /parts/:id', table: 'parts', perSecond: 40, sizeMB: 0.1, hot: 0.3, keys: 32, promiseMs: 200 },
@@ -335,24 +376,40 @@ it('lights the cable of the Query a request left by when two Queries of a platfo
 				{ id: 'loads', type: 'cable', from: 'app', to: 'db', ports: { from: loadPort('app') } }],
 		},
 	});
+	live.set('app', 'storeys', 3);
 	live.advanceTo(1200);
 	const app = live.floor.get('app') as Platform, traces = live.world.traffic.walks!.map(w => w.trace);
 	const between = new Map([['app>db', live.floor.cables().filter(c => c.from.id === 'app')]]);
 	const cols = app.grid.cols, queries = new Map(app.modules.filter(m => m.type === 'query').map(m => [m.cell.row * cols + m.cell.col, m.id]));
 	const lit = { saves: 0, loads: 0 }, asked = new Map<number, string>();
+	const { grid } = moduleProgram(app), decks = new Set<number>();
 	for (const leg of live.world.traffic.legs) {
+		const tray = traces.find(t => t.id === leg.id);
+		if (!tray || leg.t1 > 1200) continue;
+		decks.add(tray.storey ?? 0);
+		if (leg.to === 'app') {
+			expect(riserCell(grid, tray, leg, false)).toBe(tray.storey ? tray.steps[0].index : undefined);
+			continue;
+		}
 		if (leg.from !== 'app' || leg.to !== 'db') continue;
 		const hit = legCable(between, leg, l => callerOf(app, traces, l))!;
 		expect(hit.backward).toBe(leg.reply);
-		if (leg.reply) expect(hit.cable.id).toBe(asked.get(leg.id));
+		const cell = riserCell(grid, tray, leg, true);
+		if (tray.storey) expect(queries.get(cell!)).toBe(hit.cable.ports?.from);
+		else expect(cell).toBeUndefined();
+		if (leg.reply) {
+			expect(hit.cable.id).toBe(asked.get(leg.id));
+			expect(riserCell(grid, tray, { ...leg, lost: true }, true)).toBeUndefined();
+		}
 		else {
 			// The request leaves on the cable of the Query its tray has sunk into at that moment.
-			const sent = traces.find(t => t.id === leg.id)!.steps.find(step => queries.has(step.index) && step.worked <= leg.t0 && leg.t0 <= step.end)!;
+			const sent = tray.steps.find(step => queries.has(step.index) && step.worked <= leg.t0 && leg.t0 <= step.end)!;
 			expect(hit.cable.ports?.from).toBe(queries.get(sent.index));
 			asked.set(leg.id, hit.cable.id);
 		}
 		lit[hit.cable.id as 'saves' | 'loads']++;
 	}
+	expect(decks).toEqual(new Set([0, 1, 2]));
 	// Views ask the SELECT Query and restocks the INSERT Query: each cable carries its own.
 	expect(lit.saves).toBeGreaterThan(20);
 	expect(lit.loads).toBeGreaterThan(20);
@@ -376,4 +433,53 @@ it('draws the whole world from one clock: a pause holds stage time, and a playhe
 	expect(slow.stageMs).toBe(held);
 	slow.advance(5000, 1);
 	expect(slow.stageMs).toBeCloseTo(held + 100, 6);
+});
+
+it('finds one target under the pointer: a module by any cell it stands on, else its platform, else a cable', () => {
+	const at = (type: string, col: number, row: number, direction: 'up' | 'right', config?: { length: number }) =>
+		({ id: 'app/' + type, type, cell: { col, row }, direction, ...(config ? { config } : {}) });
+	const floor = Floor.fromRecord({
+		buildings: [
+			{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+			// A Query on the far edge with its two return wells beside it, and a Router two cells long.
+			{ id: 'app', type: 'nodejs', at: { u: 10, v: 6 }, size: { tiles: 6, depth: 4 },
+				modules: [at('ethernet', 0, 3, 'up'), at('query', 2, 0, 'up'), at('router', 1, 2, 'right', { length: 2 })] },
+		],
+		cables: [{ id: 'in', type: 'cable', from: 'modem', to: 'app' }],
+	});
+	const app = floor.get('app') as Platform, cols = app.grid.cols;
+	const over = (index: number) => {
+		const p = app.cellPosition({ col: index % cols, row: Math.floor(index / cols) });
+		return liveCamera.project({ u: p.u, v: p.v, z: app.def.deck!.rise });
+	};
+	for (const [id, count] of [['app/query', 3], ['app/router', 2], ['app/ethernet', 1]] as const) {
+		const module = app.modules.find(m => m.id === id)!, tiles = moduleTiles(module);
+		expect(tiles).toHaveLength(count);
+		for (const tile of tiles) {
+			expect(moduleOn(app, tile)).toBe(module);
+			expect(targetAt(floor, over(tile), ['module', 'building'])).toEqual({ kind: 'module', platform: app, module });
+		}
+	}
+	// An empty cell is the platform itself, and nothing at all to a tool that acts on modules only.
+	const empty = 3 * cols + 3;
+	expect(moduleOn(app, empty)).toBeUndefined();
+	expect(targetAt(floor, over(empty), ['module', 'building'])).toEqual({ kind: 'building', building: app });
+	expect(targetAt(floor, over(empty), ['module'])).toBeUndefined();
+	// A cable is a target off the buildings, for a tool that wants one.
+	const cable = floor.cables()[0], path = cablePath(cable.from, cable.to, cableSeats(cable)), mid = path[Math.floor(path.length / 2)];
+	expect(targetAt(floor, { x: mid.x, y: mid.y - 4 }, ['module', 'building', 'cable'])).toEqual({ kind: 'cable', cable });
+	expect(targetAt(floor, { x: mid.x, y: mid.y - 4 }, ['module', 'building'])).toBeUndefined();
+
+	// On a stack of decks the modules are found on the top one, which stands higher on screen.
+	app.settings.set('storeys', 3);
+	const rise = storeyRise(app.storeys);
+	expect(rise).toBe(2 * app.def.deck!.storey);
+	for (const module of app.modules) for (const tile of moduleTiles(module)) {
+		const p = over(tile);
+		expect(targetAt(floor, { x: p.x, y: p.y - rise }, ['module', 'building'])).toEqual({ kind: 'module', platform: app, module });
+	}
+	// The front of the bottom deck still shows under the stack: there the pointer is on the platform, on no module.
+	const front = over(app.modules.find(m => m.id === 'app/ethernet')!.cell.row * cols);
+	expect(targetAt(floor, front, ['module', 'building'])).toEqual({ kind: 'building', building: app });
+	expect(targetAt(floor, { x: front.x, y: front.y - rise - 3 * 64 }, ['module', 'building'])).toBeUndefined();
 });

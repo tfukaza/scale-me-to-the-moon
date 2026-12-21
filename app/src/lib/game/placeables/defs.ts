@@ -48,6 +48,7 @@ export interface BuildingDef extends PlaceableDef {
 	readonly outputs: readonly Protocol[];
 	/** Which artwork family draws it. The renderer, never the sim, reads this. */
 	readonly art: string;
+	readonly storeModel?: import('../resources/store-model').StoreModel;
 	/** Product badge art, for menus and the installation builder. */
 	readonly badge?: string;
 	/** Present when the installation builder sells this type. */
@@ -69,6 +70,8 @@ export interface DeckDef {
 	readonly rise: number;
 	/** Height of each extra storey, in art pixels. */
 	readonly storey: number;
+	/** The most decks of its modules a platform stacks. */
+	readonly storeys: number;
 }
 
 export interface ModuleDef extends PlaceableDef {
@@ -94,6 +97,7 @@ export interface PlaneRecord {
  * requests to its outlets in turn.
  */
 export interface PartConfig {
+	readonly store?: import('../resources/store-model').StoreConfig;
 	/** For a Query, fetch the whole page the request asks for, one row to a tray. */
 	readonly page?: true;
 	readonly statement?: import('../resources/statement').Statement;
@@ -107,7 +111,7 @@ export interface PartConfig {
 }
 /** Whether a config sets anything. */
 export const configured = (c: PartConfig) => !!c.page || !!c.statement || c.endpoint !== undefined || c.on !== undefined
-	|| ruled(c.routes) || (c.length ?? 1) > 1;
+	|| !!c.store || ruled(c.routes) || (c.length ?? 1) > 1;
 export interface ModuleRecord {
 	readonly id: string;
 	readonly type: string;

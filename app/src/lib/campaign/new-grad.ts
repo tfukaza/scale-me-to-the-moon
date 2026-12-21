@@ -4,6 +4,7 @@
 import type { BuildingRecord, CableRecord, FloorRecord } from '../game/placeables/defs';
 import type { RequestClass } from '../game/service/workload';
 import type { LiveChapter, LiveLevel } from './level';
+import { valueColumns } from '../game/resources/statement';
 import { building } from '../game/placeables/layouts';
 
 const cable = (id: string, from: string, to: string): CableRecord => ({ id, type: 'cable', from, to });
@@ -14,8 +15,8 @@ const orders = (perSecond: number): RequestClass =>
 /** The order book: every crew has two orders in it, and the database keeps each one's part and quantity. */
 const orderBook: Pick<LiveLevel, 'tables' | 'users'> = {
 	tables: [{ name: 'orders', key: 'id', owner: 'crew', rows: 256, columns: [
-		{ name: 'part', values: ['nose cone', 'fuel tank', 'engine', 'fin', 'hatch', 'antenna'] },
-		{ name: 'qty', range: [1, 9] },
+		valueColumns.part,
+		valueColumns.qty,
 	] }],
 	users: { count: 128, slots: 2 },
 };
@@ -130,8 +131,8 @@ export const newGrad: LiveChapter = {
 		},
 		{
 			id: 'launch-rush', title: 'Launch rush',
-			brief: 'Before each launch, orders triple for 0.4 s. The platforms keep up, but one PostgreSQL tier answers about 60 queries a second and the queue behind it makes every order late. Raise the database a tier.',
-			hints: ['Select PostgreSQL and raise its tier.', 'Watch p95 during the next rush.'],
+			brief: 'Before each launch, orders triple for 0.4 s. The platforms keep up, but PostgreSQL at performance 1 answers about 60 queries a second and the queue behind it makes every order late. Raise database performance.',
+			hints: ['Select PostgreSQL and raise its performance.', 'Watch p95 during the next rush.'],
 			start: balanced(),
 			palette: ['nodejs', 'postgresql', 'nginx', 'redis'],
 			workload: [orders(30)],
@@ -142,7 +143,7 @@ export const newGrad: LiveChapter = {
 		{
 			id: 'paying-the-bills', title: 'Paying the bills',
 			brief: 'The rushes are over, but platforms still restart at random. Each answered order earns $0.15 and every machine charges rent. The desk was built for the rush and loses money. Keep 90% uptime without losing money.',
-			hints: ['Compare Revenue and Rent.', 'A tier and a platform you no longer need both cost rent.',
+			hints: ['Compare Revenue and Rent.', 'Performance upgrades and platforms you no longer need both cost rent.',
 				'Keep two platforms behind NGINX so a restart never takes the desk down.'],
 			start: balanced(2, true),
 			palette: ['nodejs', 'postgresql', 'nginx', 'redis'],

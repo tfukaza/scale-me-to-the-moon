@@ -9,6 +9,8 @@ import type { Floor } from '../../game/placeables/floor';
 import { connectorType, eventCable, moduleSeat, seatCell } from '../../game/placeables/ports';
 import { moduleProgram } from '../../game/live/floor-board';
 import { edgeSeat } from '../cable/cable';
+import { halfTile } from '../camera/deck-grid';
+import { storeyRise } from './open-deck';
 
 export interface ModuleChoice {
 	readonly id: string;
@@ -69,6 +71,49 @@ function laid(grid: Grid, index: number, block: Block, strip: readonly number[])
 }
 
 /**
+ * Point `at` of the plane a single deck stands on, as the point of `platform`'s top deck seen at the same place on
+ * screen: where its modules are fitted and found. One whole tile along both axes is four projected half steps down.
+ */
+export function onTopDeck(platform: Platform, at: PlaneRecord): PlaneRecord {
+	const shift = storeyRise(platform.storeys) / (4 * halfTile.y);
+	return shift ? { u: at.u + shift, v: at.v + shift } : at;
+}
+
+/**
+ * The module cell of `platform` under point `at`, the pointer on the plane of a single raised deck: one cell per tile
+ * across its footprint, on the top deck of its stack.
+ */
+export function cellAt(platform: Platform, at: PlaneRecord) {
+	at = onTopDeck(platform, at);
+	const { tiles, depth } = platform.footprint(), { cols, rows } = platform.grid;
+	const col = Math.floor((at.u - (platform.at.u - tiles / 2)) * cols / tiles);
+	const row = Math.floor((at.v - (platform.at.v - depth / 2)) * rows / depth);
+	if (col < 0 || row < 0 || col >= cols || row >= rows) return;
+	const center = { u: platform.at.u - tiles / 2 + (col + 0.5) * tiles / cols, v: platform.at.v - depth / 2 + (row + 0.5) * depth / rows };
+	return { col, row, index: row * cols + col, center, z: platform.def.deck?.rise ?? 0 };
+}
+
+/**
+ * The module standing on cell `index` of `platform`'s ground storey, whichever of its cells that is: any cell of a
+ * Router's strip, a Query's own cell or either of its return wells. Hover, clicks, the Move tool and every removal ask
+ * here, so they agree on what a cell belongs to.
+ */
+export function moduleOn(platform: Platform, index: number) {
+	const { grid, width } = moduleProgram(platform);
+	const owner = tileOwners(grid, width)?.[index] ?? index, col = owner % width, row = Math.floor(owner / width);
+	return platform.modules.find(m => !m.cell.storey && moduleCells(m).some(c => c.col === col && c.row === row));
+}
+
+/** Every cell `module` stands on, counted row by row: a Router's strip, a Query's own cell and its two return wells. */
+export function moduleTiles(module: Module) {
+	const { grid, width } = moduleProgram(module.host);
+	const tiles = moduleCells(module).map(cell => cell.row * width + cell.col);
+	const own = tiles[0];
+	tileOwners(grid, width)?.forEach((owner, index) => { if (owner === own && index !== own) tiles.push(index); });
+	return tiles;
+}
+
+/**
  * The cells a module would take if fitted on `index`: one for most modules, three for a Query (its own and the two
  * return lifts beside it), a Router's strip. `trial` is the grid with it fitted. `ok` is false when it would not fit
  * there: off the rim, or over another module.
@@ -106,6 +151,8 @@ export type PortPlan =
 		readonly direction: ModuleRecord['direction']; readonly block: Block; readonly index: number } }
 	| { readonly refused: string };
 export function portPlan(platform: Platform, incoming: boolean, at: PlaneRecord, pointed = true): PortPlan {
+	// The player points at the modules of the top deck.
+	if (pointed) at = onTopDeck(platform, at);
 	const { cols, rows } = platform.grid;
 	const type = connectorType(incoming);
 	let near: Module | undefined, best = Infinity;
@@ -162,10 +209,11 @@ export function planLead(plan: CablePlan) {
 /** Where a lead still dangling leaves `platform`: the connector within a tile of `at`, an Ethernet module or a Query,
  * or else where a cable going out would plug in. */
 export function leadPort(platform: Platform, at: PlaneRecord): PortPlan {
+	const top = onTopDeck(platform, at);
 	let near: Module | undefined, best = 1;
 	for (const m of platform.modules) {
 		if ((m.type !== 'ethernet' && m.type !== 'query') || m.cell.storey) continue;
-		const p = platform.cellPosition(m.cell), d = Math.hypot(p.u - at.u, p.v - at.v);
+		const p = platform.cellPosition(m.cell), d = Math.hypot(p.u - top.u, p.v - top.v);
 		if (d <= best) { near = m; best = d; }
 	}
 	return near ? { module: near } : portPlan(platform, false, at);

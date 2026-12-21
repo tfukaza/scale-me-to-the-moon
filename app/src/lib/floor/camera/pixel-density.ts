@@ -26,6 +26,11 @@ function titleGrid(width: number, height: number, unit: number): TitleGrid {
 	return { unit, wordmark, floor, compact };
 }
 
+/** CSS size of one world art pixel at the requested zoom. */
+export function worldPixelUnit(zoom: number, dpr: number) {
+	return Math.max(1, Math.round(zoom * dpr)) / dpr;
+}
+
 export function pixelDensity(element: HTMLElement, setTitle?: (grid: TitleGrid) => void) {
 	let query: MediaQueryList;
 	function update() {

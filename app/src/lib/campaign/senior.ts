@@ -7,7 +7,7 @@ import type { RequestClass } from '../game/service/workload';
 import type { BuildingType } from '../game/placeables/catalog';
 import type { LiveEvent } from '../game/live/timeline';
 import type { LiveChapter } from './level';
-import type { TableDef } from '../game/resources/statement';
+import { valueColumns, type TableDef } from '../game/resources/statement';
 import { building, cacheAsideCables, cacheAsidePlatform } from '../game/placeables/layouts';
 
 const wire = (from: string, to: string): Omit<CableRecord, 'id'> => ({ type: 'cable', from, to });
@@ -65,7 +65,7 @@ const regional = [
 	building('kafka', 'kafka', 31, 6), building('clickhouse', 'clickhouse', 36, 7),
 ];
 /** In the drill the database holds the videos table and the platforms' Query modules select from it. */
-const videos: TableDef = { name: 'videos', key: 'id', rows: 256, columns: [{ name: 'title', values: ['Bread', 'Stock', 'Knife skills', 'Dumplings', 'Pie crust'] }, { name: 'minutes', range: [2, 20] }] };
+const videos: TableDef = { name: 'videos', key: 'id', rows: 256, columns: [valueColumns.title, valueColumns.minutes] };
 const inSiteA = [cacheAsidePlatform('nodejs', 15, -7, undefined, videos.name), cacheAsidePlatform('nodejs-2', 15, -13, undefined, videos.name), building('postgresql', 'postgresql', 23, -7),
 	building('redis', 'redis', 23, -13)];
 const drillCables = [
@@ -94,7 +94,7 @@ export const senior: LiveChapter = {
 			id: 'uploads-back-up', title: 'Uploads back up',
 			brief: 'Teachers now film in 4K: three 120 MB clips a second, in waves. The server platform transcodes each one before it replies, so viewers wait behind uploads. A queue lets the platform reply at once and hand the work to transcoding workers. Reply to uploads within a second, keep the job queue short and stay within $56 an hour.',
 			hints: ['Place RabbitMQ and cable the platform to it; place FFmpeg workers, cable RabbitMQ to each and each to S3.',
-				'Jobs waiting counts clips no worker has picked up. Add FFmpeg workers (or tiers) until the waves drain.'],
+				'Jobs waiting counts clips no worker has picked up. Add FFmpeg workers or raise their performance until the waves drain.'],
 			start: floor(firstDesign, firstCables),
 			palette: media,
 			workload: [watchPage(24), segment(36), upload(3, 120, 1000)],
@@ -135,7 +135,7 @@ export const senior: LiveChapter = {
 			brief: 'The cloud provider runs a drill: Site A loses power, then Site B. Every platform, database and cache stands in Site A, so the first blackout takes the whole site down. The load balancer, CDN and managed services span both sites. Requests in flight on a machine that loses power are lost, so keep 90% on time and stay within $120 an hour.',
 			hints: ['Build in Site B: a server platform behind NGINX, a second PostgreSQL and a second Redis. Nobody edits watch pages here, so the second database already holds the same videos table.',
 				'Fit the new platform like the Site A ones: a Query asks its Redis first, and a miss goes on to a Query on its PostgreSQL and one that keeps the row in Redis. Cable it to S3, RabbitMQ and Kafka too. It answers watch pages while Site A is dark.',
-				'While Site A is dark, the Site B platform carries every request alone: size its tier for the whole load.',
+				'While Site A is dark, the Site B platform carries every request alone: size its performance for the whole load.',
 				'Moving everything to Site B fails when Site B goes dark.'],
 			start: floor([...regional, ...inSiteA], drillCables),
 			palette: analytics,

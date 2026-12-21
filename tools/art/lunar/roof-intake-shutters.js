@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { iron, nickel } from './mechanics.js';
 import { releaseFrame } from './models.js';
-import { queueRegister, queueRegisterMount } from './pallet-vault.js';
+import { queueRegister, queueRegisterMount } from './queue-register.js';
 
 const jamb = new T.Vector3(...queueRegisterMount);
 const pitchAxis = new T.Vector3(1, 0, 0);

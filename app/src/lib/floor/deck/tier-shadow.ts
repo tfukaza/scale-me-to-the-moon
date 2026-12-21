@@ -1,36 +1,36 @@
-/** How far one storey of a stacked host rises, in pixels. */
-export const tierRise = 88;
 import { halfTile } from '$lib/floor/camera/workshop-camera';
+import type { RiserLights } from './riser-light';
+import type { Grid } from '../../game/resources/module-grid';
+import { housingOf, type gridLayout } from './grid-floor';
 
-// Same registration as the two halves of the supporting frame.
-const size = 256,
-	left = 128,
-	top = 197;
-
-/** Both deck styles bolt onto the same steel rails. Draw the two sides
- * around the working tool so a moving load can pass through the frame. */
-export function tierSupport(
-	c: CanvasRenderingContext2D, sheet: HTMLImageElement,
-	x: number, y: number, offline: boolean, near: boolean, span?: { width: number; height: number },
-) {
-	const sx = offline ? size : 0, sy = (Number(!!span) * 2 + Number(near)) * size;
-	// Modular decks are anchored on the working surface. The tall local
-	// rack registers 25 pixels below its working surface.
-	const mountY = y - top + (span ? 25 : 0);
-	if (!span || span.width === 4 && span.height === 4) {
-		c.drawImage(sheet, sx, sy, size, size, x - left, mountY, size, size);
-		return;
+// Each bay repeats the four corner trusses and one riser per outward-facing housing.
+// Register both to the lower deck's cells, including on non-square platforms.
+interface Fitting { readonly index: number; readonly x: number; readonly y: number; readonly column: number; readonly row: number }
+export function tierSupports(layout: ReturnType<typeof gridLayout>, grid: Grid) {
+	const { width, centers, order } = layout;
+	const rear: Fitting[] = [], trusses: Fitting[] = [], risers: Fitting[] = [];
+	const fitting = (index: number, column: number, row: number) =>
+		({ index, x: centers[index].x, y: centers[index].y, column, row });
+	for (const index of order) {
+		const housing = housingOf(grid, width, index);
+		if (housing) (housing.outward < 2 ? risers : rear).push(fitting(index, housing.outward, 1));
 	}
-	const half = size / 2;
-	const spread = (span.width + span.height - 8) * 12;
-	const lean = (span.width - span.height) * 7;
-	c.drawImage(sheet, sx, sy, half, size, x - left - spread, mountY - lean, half, size);
-	c.drawImage(sheet, sx + half, sy, half, size, x - left + half + spread, mountY + lean, half, size);
+	rear.push(fitting(0, 0, 0));
+	trusses.push(fitting(width - 1, 1, 0), fitting(grid.length - width, 2, 0), fitting(grid.length - 1, 3, 0));
+	return { rear, trusses, risers };
+}
+
+export function paintSupports(ctx: CanvasRenderingContext2D, sheet: HTMLImageElement, parts: readonly Fitting[], x: number, y: number,
+	lights?: RiserLights, bay = 0, still = false) {
+	for (const p of parts) {
+		ctx.drawImage(sheet, p.column * 80, p.row * 80, 80, 80, x + p.x - 40, y + p.y - 52, 80, 80);
+		if (p.row === 1) lights?.paint(ctx, p.index, p.column, bay, x + p.x, y + p.y, still);
+	}
 }
 
 // The shadow follows the two slopes, chamfers and lip of the actual deck.
 // Keep some fill light at the ceiling and let the exposed sill catch light.
-function shadeAlpha(distance: number, rise = tierRise) {
+function shadeAlpha(distance: number, rise: number) {
 	const t = Math.min(1, Math.max(0, distance / rise));
 	return Math.round(94 - 81 * t * t * (3 - 2 * t));
 }

@@ -1,6 +1,7 @@
+import { postgresVault } from './postgres-vault.js';
 import { shortCrane } from "./short.js"; import { celery } from './dispatch.js';
 import { clockwork } from './clockwork.js';
-import { nodeRack, nodeLoop, postgres, sqlite } from './guestbook.js';
+import { nodeRack, nodeLoop, sqlite } from './guestbook.js';
 import { iron, pewter, dark, nickel, ice, lamp, mint } from './mechanics.js';
 
 export function workshop(m, art, motion, tier) {
@@ -28,25 +29,8 @@ export function workshop(m, art, motion, tier) {
 		case 'postgresql':
 		case 'postgresql-replica':
 		case 'postgresql-read':
-			postgres(m, phase, tier, art !== 'postgresql', motion);
-			if (art === 'postgresql-replica') {
-				// Twin receiving bands and a synchronized pickup identify the follower.
-				for (let i = 0; i < tier; i++) {
-					m.ring(0, 0, 18 + i * 11.5, 30, 1.4, 0x44a9b1);
-					m.ring(0, 0, 21 + i * 11.5, 30, 0.55, 0x92d3d2);
-				}
-				m.tube(
-					[
-						[27, 12, 14],
-						[31, 13, 19],
-						[31, 13, 25 + tier * 11.5],
-					],
-					1.4,
-					pewter
-				);
-				m.post(31, 13, 25 + tier * 11.5, 2.3, 3, lamp(ice));
-			}
-			return [0, 4, 58.5 + tier * 11.5 + 3.5 * Math.abs(shake)];
+			postgresVault(m, art !== 'postgresql');
+			return [0, 0, 98];
 		case 'node-mount':
 		case 'node-server':
 		case 'node-cloud':

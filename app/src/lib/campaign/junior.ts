@@ -6,6 +6,7 @@ import type { RequestClass } from '../game/service/workload';
 import type { LiveEvent } from '../game/live/timeline';
 import type { BuildingType } from '../game/placeables/catalog';
 import type { LiveChapter, LiveLevel } from './level';
+import { valueColumns } from '../game/resources/statement';
 import { building, endpointPlatform, loadPort, savePort, servingLayout } from '../game/placeables/layouts';
 
 const cable = (id: string, from: string, to: string): CableRecord => ({ id, type: 'cable', from, to });
@@ -15,7 +16,7 @@ const pages = (perSecond: number, hot = 0.3, keys = 50): RequestClass =>
 	({ id: 'pages', label: 'Product pages', op: 'page', perSecond, sizeMB: 0.1, hot, keys, promiseMs: 200 });
 /** The parts catalog: every part, its stock and its price. Anyone may read or restock any part. */
 const catalog: Pick<LiveLevel, 'tables' | 'users'> = {
-	tables: [{ name: 'parts', key: 'id', rows: 256, columns: [{ name: 'stock', range: [0, 99] }, { name: 'price', range: [10, 500] }] }],
+	tables: [{ name: 'parts', key: 'id', rows: 256, columns: [valueColumns.stock, valueColumns.price] }],
 	users: { count: 128, slots: 2 },
 };
 const viewPart = 'GET /parts/:id', restockPart = 'PUT /parts/:id';
@@ -94,7 +95,7 @@ export const junior: LiveChapter = {
 		},
 		{
 			id: 'viral-product', title: 'The viral product',
-			brief: 'Every few seconds one part goes viral: traffic jumps two and a half times and nine in ten pages ask for the same product. PostgreSQL tops out at tier 4, about 240 queries a second, and the rush asks for 300. A cache answers a repeated question without asking the database.',
+			brief: 'Every few seconds one part goes viral: traffic jumps two and a half times and nine in ten pages ask for the same product. PostgreSQL tops out at performance 4, about 240 queries a second, and the rush asks for 300. A cache answers a repeated question without asking the database.',
 			hints: ['Redis answers only what a Query asks it. Fit a Query that asks Redis first; its failed lift carries a miss on to a Router set to send misses aside, then to a Query on PostgreSQL and a Query that keeps the row in Redis, before a Reply.',
 				'A miss walks three Queries and is slower than asking PostgreSQL alone, so most pages must hit: give Redis room for every product in its settings.',
 				'A platform passes about 100 pages a second through a Query, whichever store it asks. Watch the platforms in the rush and add one if they fill.'],
@@ -113,10 +114,10 @@ export const junior: LiveChapter = {
 		},
 		{
 			id: 'wide-catalog', title: 'The wide catalog',
-			brief: 'Crews now browse the whole catalog, 300 pages a second spread over every part, while suppliers restock parts (PUT /parts/:id). PostgreSQL at tier 4 answers about 240 queries a second. A second PostgreSQL set read-only can answer reads too, but it starts with the catalog as it was: only a Trigger cabled from PostgreSQL copies each restock to it. A crew that sees old stock after a restock counts the page as wrong.',
+			brief: 'Crews now browse the whole catalog, 300 pages a second spread over every part, while suppliers restock parts (PUT /parts/:id). PostgreSQL at performance 4 answers about 240 queries a second. A second PostgreSQL set read-only can answer reads too, but it starts with the catalog as it was: only a Trigger cabled from PostgreSQL copies each restock to it. A crew that sees old stock after a restock counts the page as wrong.',
 			hints: ['Place a PostgreSQL and set it read-only. Cable PgBouncer to it: PgBouncer then sends reads to both databases in turn, and saves only to the one that takes them.',
 				'Place a Trigger. Cable PostgreSQL to the Trigger (its row changes) and the Trigger to the copy (the UPSERTs).',
-				'PgBouncer splits reads evenly over the databases behind it, and a tier answers about 60 queries a second.'],
+				'PgBouncer splits reads evenly over the databases behind it, and each performance level answers about 60 queries a second.'],
 			start: catalogStore(6, [
 				building('pgbouncer', 'pgbouncer', 19, 0),
 				building('postgresql', 'postgresql', 25, -6, 4),
@@ -133,7 +134,7 @@ export const junior: LiveChapter = {
 			id: 'scale-on-budget', title: 'Scale on a budget',
 			brief: 'Featured parts and catalog browsing arrive together, platforms restart at random, and the store has to pay for itself. Each answered page earns $0.15 and every machine charges rent by the second. The store today is two platforms and one huge database: it cannot keep up, and paying for more of the same leaves nothing over. Spend on the machine that fits each kind of traffic.',
 			hints: ['Featured pages repeat one part: what answers repeats cheaply?', 'Browsing is wide: what spreads reads? Nobody restocks here, so a copy needs no trigger.',
-				'Keep a spare platform for restarts, and lower tiers you no longer need.'],
+				'Keep a spare platform for restarts, and lower performance levels you no longer need.'],
 			start: catalogStore(2, [building('pgbouncer', 'pgbouncer', 19, 0), building('postgresql', 'postgresql', 25, 0, 4)],
 				['pgbouncer'], [cable('', 'pgbouncer', 'postgresql')]),
 			palette: data,

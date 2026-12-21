@@ -4,9 +4,15 @@ import type { Hop, ReplyEvent, WebEvent } from '../service/request-path';
 import type { Machine } from '../service/topology';
 import type { Outcome, Trace } from '../service/workload';
 import type { Capacity, Floor, Kernel, Service } from './kernel';
+import type { StoreWork } from '../traffic';
 
 /** Service a machine granted a request. `waitsAt` names the machine whose connection the request waited for. */
-export type Granted = ServiceSlot & { readonly waitsAt?: string };
+export type Granted = ServiceSlot & {
+	readonly waitsAt?: string;
+	readonly store?: StoreWork;
+	/** The answer is prepared before the reservation ends, then held until dispatch. */
+	readonly readyAt?: number;
+};
 /** A request the machine turned away, and how long it would have waited there. */
 export interface Rejection {
 	readonly failure: string;
@@ -43,6 +49,8 @@ export interface Station<K extends Kernel<Floor> = Kernel, C extends Service = C
 	wake?(node: Machine, at: number, k: K): void;
 	/** The machine is without power at `at`, or was taken off the floor, and keeps nothing it held in memory. */
 	powerLost?(node: Machine, at: number, k: K): void;
+	/** The floor was edited at `at`. A machine changed in place drops what it can no longer hold. */
+	edited?(node: Machine, at: number, k: K): void;
 	/** A request this machine was keeping a place for ended somewhere else. */
 	abandoned?(trace: Trace, node: Machine, at: number, k: K): void;
 	/** How busy the machine is right now, from 0 to 1, and how many requests wait for it, when its processor does not say. */

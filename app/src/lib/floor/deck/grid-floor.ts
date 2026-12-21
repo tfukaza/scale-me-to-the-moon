@@ -1,3 +1,5 @@
+import { glower } from '../effects/glow';
+import type { Tone } from '../target';
 import { opposite, exitFor, coupling, tileOwners, clockwise, returnTile, isFork, routerSide, type Block, type Direction, type Grid, type Trace } from '../../game/resources/module-grid';
 import { aperture } from '../buildings/cargo';
 import { WorkshopCamera, halfTile } from '$lib/floor/camera/workshop-camera';
@@ -249,8 +251,10 @@ export function registerMachine(block: Block | null, inputs: number, query?: Que
 }
 
 const beltDirections = [[1, 1], [-1, 1], [-1, -1], [1, -1]] as const;
-/** One art pixel each way: where a glowing casting's white shape is drawn to rim it. */
-const rimOffsets = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+/** The cells of one highlighted module of a deck, and the tone it glows in. */
+export interface DeckGlow { readonly cells: readonly number[]; readonly tone: Tone }
+/** A casting's cell in the sheet is 104 × 80 with its foot at (52, 46); a glowing one is painted in that box. */
+const castingGlow = glower();
 export function paintBeltJoint(ctx: Pen, art: Pick<Art, 'atlas'>, x: number, y: number,
 	direction: Direction, connected: boolean) {
 	const [dx, dy] = beltDirections[direction];
@@ -366,27 +370,28 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 	const depth = (p: GridMotion) => centers[p.index].y + p.y;
 	const backToFront = (a: GridMotion, b: GridMotion) => depth(a) - depth(b) || a.index - b.index;
 
-	// The white shape of the casting that glows, redrawn when one does. One raster serves every cell.
-	let shape: CanvasRenderingContext2D | undefined;
-	/** Draws the casting of cell `index` as it stands this frame, all white, into `shape`. */
-	function silhouette(index: number) {
-		if (!shape) {
-			const raster = document.createElement('canvas');
-			raster.width = 104;
-			raster.height = 80;
-			shape = raster.getContext('2d')!;
+	// Where each cell comes in the painting order, for the first and the last cell of a highlighted module.
+	const painted = new Int32Array(cells.length).fill(-1);
+	order.forEach((index, at) => { painted[index] = at; });
+	const glowEdge = (glow: DeckGlow, last: boolean) => {
+		let edge = -1;
+		for (const cell of glow.cells) if (painted[cell] >= 0 && (edge < 0 || painted[cell] > painted[edge] === last)) edge = cell;
+		return edge;
+	};
+	const glowModule = (glow: DeckGlow, part: 'rim' | 'wash') => {
+		let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+		for (const cell of glow.cells) {
+			if (!(painted[cell] >= 0)) continue;
+			const { x, y } = centers[cell];
+			left = Math.min(left, x - 52); right = Math.max(right, x + 52); top = Math.min(top, y - 46); bottom = Math.max(bottom, y + 34);
 		}
-		shape.globalCompositeOperation = 'source-over';
-		shape.clearRect(0, 0, 104, 80);
-		paintCasting(shape, art, cells[index], 52, 46, null);
-		shape.globalCompositeOperation = 'source-in';
-		shape.fillStyle = '#fff';
-		shape.fillRect(0, 0, 104, 80);
-		return shape.canvas;
-	}
+		castingGlow[part](ctx, glow.tone, left, top, right - left, bottom - top, pen => {
+			for (const cell of glow.cells) if (painted[cell] >= 0) paintCasting(pen, art, cells[cell], centers[cell].x, centers[cell].y, null);
+		});
+	};
 
 	return (now: number, reduced = false, tracking?: number, failed = false, outline = -1, focus?: Trace,
-		belt = -1, ghost?: DeckGhost, glow?: readonly number[]) => {
+		belt = -1, ghost?: DeckGhost, glows?: readonly DeckGlow[]) => {
 		// Resizing the backing raster resets the context flags.
 		ctx.imageSmoothingEnabled = false;
 		ctx.clearRect(0, 0, w, h);
@@ -436,16 +441,11 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 		for (const index of order) {
 			const { x, y } = centers[index];
 			const { layers, controls, jaw } = cells[index];
-			// The module under the pointer glows: a white rim one art pixel wide round its casting, and a white wash over it.
-			const lit = glow?.includes(index) ? silhouette(index) : undefined;
-			if (lit) for (const [dx, dy] of rimOffsets) ctx.drawImage(lit, x - 52 + dx, y - 46 + dy);
+			// A highlighted module glows as one shape over every cell it stands on: its rim lies under its first cell and
+			// its wash over its last, so the cells of a Query or a Router show no seam between them.
+			if (glows) for (const glow of glows) if (glowEdge(glow, false) === index) glowModule(glow, 'rim');
 			paintCasting(ctx, art, cells[index], x, y, null);
-			if (lit) {
-				const alpha = ctx.globalAlpha;
-				ctx.globalAlpha = alpha * 0.45;
-				ctx.drawImage(lit, x - 52, y - 46);
-				ctx.globalAlpha = alpha;
-			}
+			if (glows) for (const glow of glows) if (glowEdge(glow, true) === index) glowModule(glow, 'wash');
 			const shade = ghost?.castings.get(index);
 			if (shade) {
 				const alpha = ctx.globalAlpha;

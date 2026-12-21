@@ -7,7 +7,7 @@ import type { Capacity, Kernel } from '../engine/kernel';
 import type { Admission, ReplyContext, Station } from '../engine/station';
 
 import { serveInTurn } from './processor';
-import { abandonWalk, afterCall, answerTrays, outletPick, callReach, callStatement, mergeWalk, movedUnderTray, splitWalk, staleWalk, stopWalk, walkAt, walkFailure, type ModuleWalk } from './modules';
+import { abandonWalk, afterCall, answerTrays, deckRemoved, outletPick, callReach, callStatement, mergeWalk, movedUnderTray, splitWalk, staleWalk, strandedWalk, stopWalk, walkAt, walkFailure, type ModuleWalk } from './modules';
 import { routeStore, stores, targets } from './routing';
 import { Trays, walkOf, type DeckTray } from './trays';
 
@@ -30,6 +30,15 @@ const isDatabase = (n: Machine) => n.kind === 'primary' || n.kind === 'pooler' |
 /** The request whose trays may meet again on a platform: the one a Splitter forked, or the request itself. */
 const groupOf = (t: Trace) => t.root ?? t.id;
 
+/** A replacement tray has its own id, but still reaches the cable through the original Ethernet. */
+function recordTray(k: Kernel, walk: ModuleWalk, packet?: number) {
+	if (packet !== undefined && packet !== walk.view.id) {
+		walk.view.packet = packet;
+		walk.view.intake = walk.visited[0];
+	}
+	k.traffic?.walk(walk.node, walk.view);
+}
+
 export class AppStation implements Station {
 	private readonly trays = new Trays((tray, node, at, k) => this.reached(tray, node, at, k));
 
@@ -41,7 +50,7 @@ export class AppStation implements Station {
 		if (capacity.faults.down(node.id, at)) return { failure: node.label + ' is down.', wait: 0, outcome: 'down' };
 		const walk = walkAt(trace, node, at, outletPick(k, node, trace));
 		if (operation !== 1) walk.work = operation;
-		k.traffic?.walk(node.id, walk.view);
+		recordTray(k, walk, trace.id);
 		k.traffic?.enqueue(trace, node.id, at);
 		this.trays.start({ id: trace.id, group: groupOf(trace), trace, patience: capacity.patience(trace, at),
 			arriving: { at, reason: hop.reason } }, node, at, k);
@@ -59,6 +68,10 @@ export class AppStation implements Station {
 
 	powerLost(node: Machine, at: number, k: Kernel) {
 		this.trays.scrap(node, at, k, node.label + ' was offline during signal loss.', 'down');
+	}
+
+	edited(node: Machine, at: number, k: Kernel) {
+		if (node.program) this.trays.settle(node, at, k);
 	}
 
 	/** A tray seated in a Merge was waiting for one that will not come: the Merge takes other trays again. */
@@ -127,7 +140,7 @@ export class AppStation implements Station {
 		k.traffic?.enqueue(twin, app.id, at);
 		k.traffic?.serve(twin.id, at);
 		for (const leaving of [tray, other]) {
-			k.traffic?.walk(app.id, walkOf(leaving).view);
+			recordTray(k, walkOf(leaving), leaving.id);
 			this.trays.ask(leaving, app, at, k);
 		}
 	}
@@ -145,7 +158,7 @@ export class AppStation implements Station {
 		}
 		const waiting = met === 'alone' ? undefined : met;
 		const joined = mergeWalk(walk, app, at, outletPick(k, app, t), waiting?.walk, waiting && k.trayId());
-		if (joined) k.traffic?.walk(app.id, joined);
+		if (joined) recordTray(k, walk, t.id);
 		if (waiting) {
 			// The one tray carries what both found.
 			for (const store of waiting.from ?? []) if (!t.from?.includes(store)) (t.from ??= []).push(store);
@@ -210,7 +223,7 @@ export class AppStation implements Station {
 		if (t.dataset && !t.failure && !reply.miss && !t.from?.includes(t.dataset)) (t.from ??= []).push(t.dataset);
 		// A database answers a list with its rows, one to a tray. A cache hands back whatever it kept as one.
 		const store = k.graph.machine(link.to)?.kind;
-		return this.resume(t, app, at, k, !reply.miss, t.list && store === 'primary' ? t.got : 1);
+		return this.resume(t, app, at, k, !reply.miss, (t.list || t.results?.length) && store === 'primary' ? t.got : 1);
 	}
 
 	/**
@@ -223,9 +236,9 @@ export class AppStation implements Station {
 	private resume(t: Trace, app: Machine, at: number, k: Kernel, found: boolean, rows = 1, crossed = true) {
 		const walk = app.program ? t.walk : undefined;
 		if (!walk || walk.node !== app.id || !('call' in walk.end)) return false;
-		if (staleWalk(walk, app)) {
+		if (staleWalk(walk, app) || strandedWalk(walk, app)) {
 			abandonWalk(walk, at);
-			k.path.fail(t, at, movedUnderTray);
+			k.path.fail(t, at, staleWalk(walk, app) ? movedUnderTray : deckRemoved);
 			return true;
 		}
 		const failed = t.failure !== undefined;
@@ -245,11 +258,11 @@ export class AppStation implements Station {
 		if (crossed) t.path!.pop();
 		k.traffic?.enqueue(t, app.id, at);
 		const sunk = walk.view;
-		const { port, walks } = answerTrays(walk, app, answer, at, k.trayId);
+		const { port, walks } = answerTrays(walk, app, answer, at, k.trayId, t.results ?? (t.result ? [t.result] : undefined));
 		for (const rising of walks) {
 			const carries = rising === walk;
 			// The tray that sank comes back up with the first row; each further row's tray is new on the floor's record.
-			if (rising.view !== sunk) k.traffic?.walk(app.id, rising.view);
+			if (rising.view !== sunk) recordTray(k, rising, carries ? t.id : undefined);
 			this.trays.back(carries
 				? { id: t.id, group: groupOf(t), trace: t, arriving: { at, reason: 'Carry the answer on from the Query' } }
 				: { id: k.trayId(), group: groupOf(t), row: rising }, app, port, at, k);

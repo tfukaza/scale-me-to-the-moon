@@ -2,6 +2,7 @@
 // from its scenario under the same lighting and camera.
 import * as T from 'three';
 import { releaseFrame } from './models.js';
+import { loadVaultLogo, postgresVault } from './postgres-vault.js';
 import { dark, iron, pewter, nickel, ivory, tau, panel } from './mechanics.js';
 
 const blue = 0x457ba4, navy = 0x274460, ice = 0x8cc9da, mint = 0x90e4bd, teal = 0x338582;
@@ -239,8 +240,18 @@ const exhibits = {
 // The cap, each campaign subject and each machine are baked exactly once.
 // Each card pairs two cells, side by side on wide screens and stacked on phones.
 export async function exhibit(id, family) {
+	if (id === 'postgresql') await loadVaultLogo();
 	const build = family && (await import('./' + family + '.js'))[family];
-	return releaseFrame(m => {
+	return releaseFrame((m, first, _move, scene) => {
+		if (id === 'postgresql') {
+			const start = first();
+			postgresVault(m);
+			const miniature = new T.Group();
+			miniature.add(...scene.children.slice(start));
+			miniature.scale.setScalar(.8);
+			scene.add(miniature);
+			return;
+		}
 		if (!build) return exhibits[id](stand(m));
 		m.plate(69, 0, dark, 6);
 		m.plate(70, 3, nickel);

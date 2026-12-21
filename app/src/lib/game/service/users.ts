@@ -39,8 +39,16 @@ export class Users {
 	/** The request finished. Sets `wrong` on a reply its customer cannot accept, with the reason. */
 	observe(t: Trace, table: TableDef | undefined) {
 		if (!t.ok || t.user === undefined) return;
+		if (table && t.expectedKeys) {
+			const result = t.results ?? (t.result ? [t.result] : []);
+			if (result.length !== t.expectedKeys.length || result.some((row, i) =>
+				row[table.key] !== t.expectedKeys![i] || (t.expectedSeedValues && !sameRow(row, seedRow(table, t.expectedKeys![i], this.population)))))
+				t.wrong = 'The reply contained different records than requested.';
+			return;
+		}
 		if (t.body) {
 			if (!t.committed) t.wrong = 'The reply came back, but nothing was saved.';
+			else if (t.result && Object.keys(t.body).some(field => t.result?.[field] !== t.body?.[field])) t.wrong = 'The save left out a field the customer sent.';
 			else if ((this.state.known[t.key]?.version ?? 0) < t.version) this.state.known[t.key] = { version: t.version, values: t.body, at: t.finishedAt ?? t.start };
 			return;
 		}
@@ -55,6 +63,6 @@ export class Users {
 		// A newer version than the customer knows of is a save still on its way back to them: nothing to compare it with.
 		const expected = stored && t.version === stored.version ? stored.values : known ? undefined
 			: t.version <= 1 ? seedRow(table, t.key, this.population) : undefined;
-		if (expected && !sameRow(row, expected)) t.wrong = 'The row came back with different values than were saved.';
+		if (expected && Object.keys(expected).some(field => row[field] !== expected[field])) t.wrong = 'The row came back with different values than were saved.';
 	}
 }

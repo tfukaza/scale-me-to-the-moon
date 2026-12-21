@@ -17,8 +17,7 @@ GOLD = ("#f6d599", "#c39556", "#81664c")
 CREAM = "#f3e7c5"
 # Asset order matches the rows of the compact build-menu atlas.
 FAMILIES = [
-    ("nodejs", 13, 4), ("redis", 13, 4), ("postgresql", 14, 4),
-    ("postgresql-replica", 14, 4), ("nginx", 13, 4), ("kafka", 0, 1), ("cassandra", 0, 1),
+    ("nodejs", 13, 4), ("redis", 13, 4), ("nginx", 13, 4), ("kafka", 0, 1), ("cassandra", 0, 1),
     ("mongodb", 0, 1), ("sqlite", 0, 1), ("rabbitmq", 0, 1), ("s3", 0, 1),
     ("elasticsearch", 0, 1), ("clickhouse", 0, 1), ("ffmpeg", 0, 1),
     ("pgbouncer", 0, 1), ("otel", 0, 1), ("dynamodb", 0, 1),
@@ -32,38 +31,10 @@ def pixel_panel(points, fill, edge=m.INK):
     m.draw.polygon(points, fill, outline=edge)
 
 
-def postgres(top, replica):
-    # Cast elephant head above the disk pack. The standby carries a receiving dish.
-    x, y = m.p(0, 0, top + 6)
-    pal = SEA if replica else BLUE
-    for side in (-1, 1):
-        ear = [(x+side*a, y+b) for a, b in [(3,-7),(10,-12),(18,-9),(18,0),(14,7),(7,5)]]
-        pixel_panel(ear, pal[1])
-    pixel_panel([(x-9,y-6),(x-5,y-11),(x+6,y-11),(x+11,y-4),
-                 (x+8,y+5),(x+6,y+7),(x-5,y+7),(x-9,y+3)], pal[0])
-    bend = [0,1,2,3,2,1][m.step] if m.mode == "active" else 0
-    trunk = [(x+1,y+2),(x+1,y+11),(x+5,y+14),(x+10+bend,y+13),(x+12+bend,y+8)]
-    m.draw.line(trunk, m.INK, width=6)
-    m.draw.line(trunk, pal[1], width=3)
-    for dx in (-5, 5):
-        m.draw.rectangle((x+dx-1,y-3,x+dx+1,y-1), fill=m.INK)
-    if replica:
-        m.line([(10,-18,top),(10,-18,top+24)], m.INK, 4)
-        dx, dy = m.p(10,-18,top+21)
-        pixel_panel([(dx-11,dy-2),(dx+9,dy-12),(dx+8,dy-3),(dx+3,dy+3),(dx-4,dy+4)], CREAM)
-        m.draw.line([(dx,dy),(dx-4,dy-9)],m.INK,2)
-        if m.mode == "active":
-            radius = 4 + m.step
-            m.draw.arc((dx-radius, dy-12-radius, dx+radius, dy-12+radius), 140, 210, CREAM, 2)
-        m.draw.point((dx+1,dy-6), m.lamp(0))
-
-
 def lid(art, top):
     x, y = m.p(0, 0, top)
     phase = m.step if m.mode else 0
-    if art.startswith("postgresql"):
-        postgres(top, art.endswith("replica"))
-    elif art == "redis":
+    if art == "redis":
         # Keys travel across the top slab as the cache serves lookups.
         for i, (u,v) in enumerate([(-11,-6),(3,-7),(-2,7)]):
             shade = CREAM if i == (phase // 2) else RED[1]
@@ -285,8 +256,8 @@ def pose(art, tier, pitch):
                 # Overhanging red memory wafers with dark air gaps.
                 m.box(-18,-17,36,34,z+4*layer,2,m.STEEL)
                 m.box(-21,-19,42,38,z+4*layer+2,2,RED)
-        elif art.startswith("postgresql") or art == "mysql":
-            pal = SEA if art.endswith("replica") else GOLD if art == "mysql" else BLUE
+        elif art == "mysql":
+            pal = GOLD
             m.cyl(0,0,z,23,4,m.STEEL)
             m.cyl(0,0,z+4,23,10,pal)
             m.face(-2,22,z+7,6,2,m.lamp(i))
@@ -296,7 +267,7 @@ def pose(art, tier, pitch):
             m.face(-17,17,z+3,31,6,m.STEEL[2])
             for j in range(5):
                 m.face(-14+6*j,17,z+5,3,2,m.lamp(j))
-    lid(art, 7+rise+(14 if art.startswith("postgresql") or art == "mysql" else 12))
+    lid(art, 7+rise+(14 if art == "mysql" else 12))
     return im
 
 

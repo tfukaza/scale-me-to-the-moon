@@ -1,3 +1,4 @@
+import { storeTransitMs } from '../traffic';
 import { fill } from '../resources/cache';
 import type { RouteRules } from '../resources/route-rules';
 import { describe, expect, it } from 'vitest';
@@ -16,11 +17,11 @@ import { Floor } from '../placeables/floor';
 import { Platform } from '../placeables/entities';
 import { buildings } from '../placeables/catalog';
 import type { FloorRecord, PartConfig } from '../placeables/defs';
-import { holds, type Statement } from '../resources/statement';
+import { holds, valueColumns, type Statement } from '../resources/statement';
 import { tileOwners, type Grid } from '../resources/module-grid';
 import { Reservations } from '../resources/reservations';
 import { ClientAgent, clientsAt } from '../resources/client';
-import { endpointRouter, servingLayout } from '../placeables/layouts';
+import { building, endpointRouter, servingLayout } from '../placeables/layouts';
 import { portOf } from '../placeables/ports';
 import type { ModuleType } from '../placeables/catalog';
 
@@ -478,6 +479,151 @@ describe('live service', () => {
 		},
 		goals, holdMs: 600, seed: 11,
 		economy: { startCash: 100, pricePerReply: 0.1, rentScale: 0.2, buildScale: 1 },
+	});
+	const storeFixture = (type: 'postgresql' | 'redis' | 'mongodb' | 'dynamodb' | 'elasticsearch' | 'cassandra' | 'neo4j',
+		statement: Statement, store?: PartConfig['store'], write = true): LiveFloorSetup => {
+		const { board: _, ...rest } = setup([]);
+		return {
+			...rest, economy: undefined, timeline: { events: [] },
+			start: {
+				buildings: [
+					building('modem', 'modem', 0, 0), building('app', 'nodejs', 7, 0, 2, statement),
+					{ ...building('db', type, 14, 0, 3), ...(store ? { config: { store } } : {}) },
+				],
+				cables: [{ id: 'in', type: 'cable', from: 'modem', to: 'app' },
+					{ id: 'out', type: 'cable', from: 'app', to: 'db', ports: { from: 'app/0,0' } }],
+			},
+			classes: [{ id: 'request', label: 'Order', endpoint: 'GET /part', table: 'parts',
+				op: 'page', perSecond: write ? 1 : 48, hot: 1, keys: 3, sizeMB: 0.1, promiseMs: 200, write,
+				...(write ? { writeFields: ['price'] } : {}) }],
+			tables: [{ name: 'parts', key: 'id', rows: 3, columns: [valueColumns.part, valueColumns.day],
+				seed: { 0: { part: 'engine', day: 1 }, 1: { part: 'fin', day: 2 }, 2: { part: 'hatch', day: 2 } } }],
+			users: { count: 3, slots: 1 },
+		};
+	};
+	it('maps writes by field name and inspects committed rows without changing execution', () => {
+		const profile = storeFixture('postgresql', { verb: 'insert', table: 'parts' });
+		const run = LiveFloor.open(profile);
+		run.advanceTo(650);
+		expect(run.world.engine.dataPage('db', 0).rows[0].values).not.toHaveProperty('price');
+		expect(run.configure(undefined, 'db', { store: { columns: ['price'] } })).toBeUndefined();
+		expect(run.world.engine.dataPage('db', 0).rows[0].values).not.toHaveProperty('price');
+		const checkpoint = run.checkpoint();
+		const restored = LiveFloor.restore(profile, checkpoint);
+		for (let at = 700; at <= 2700; at += 100) {
+			run.advanceTo(at);
+			run.world.engine.dataPage('db', 0);
+		}
+		restored.advanceTo(2700);
+		const view = run.world.engine.dataPage('db', 0);
+		expect(view.rows[0].values?.price).toEqual(expect.any(Number));
+		expect(run.configure(undefined, 'db', {})).toBe('That column is in use.');
+		expect(run.checkpoint()).toEqual(restored.checkpoint());
+		expect(LiveFloor.replay(profile, run.journal, 2700).checkpoint()).toEqual(run.checkpoint());
+	});
+	it('resumes PostgreSQL pickup and holds the same payload until the lift docks', () => {
+		const profile = storeFixture('postgresql', { verb: 'select', table: 'parts' }, undefined, false);
+		const run = LiveFloor.open(profile);
+		for (let at = 0; at < 500 && !run.world.traffic.stays.some(stay =>
+			stay.store?.foreground && stay.start <= at && stay.end > at); at += 0.25) run.advanceTo(at);
+		const active = run.world.traffic.stays.find(stay => stay.store?.foreground && stay.end > run.now)!;
+		expect(active.store?.result).toBeUndefined();
+		const restored = LiveFloor.restore(profile, run.checkpoint());
+		const visit = restored.world.traffic.stays.find(stay => stay.id === active.id && stay.node === 'db');
+		expect(visit).toEqual(active);
+		const pickup = active.end - storeTransitMs(active.start, active.end);
+		run.advanceTo(pickup + 0.01);
+		restored.advanceTo(pickup + 0.01);
+		expect(visit?.store?.result).toEqual(active.store?.result);
+		expect(active.store?.result?.part).toBe('engine');
+		expect(active.store?.level).toBe(3);
+		const returning = LiveFloor.restore(profile, run.checkpoint());
+		for (const floor of [run, restored, returning]) {
+			const reply = () => floor.world.traffic.legs.find(leg => leg.id === active.id && leg.reply && leg.to === 'db');
+			floor.advanceTo(active.end - 0.01);
+			expect(reply()).toBeUndefined();
+			floor.advanceTo(active.end + 0.01);
+			expect(reply()).toMatchObject({ t0: active.end, cargo: 'engine' });
+		}
+	});
+	it('keeps a cached value and TTL observable without touching the cache', () => {
+		const profile = storeFixture('redis', { verb: 'insert', table: 'parts' });
+		const run = LiveFloor.open(profile);
+		run.advanceTo(700);
+		const save = run.checkpoint();
+		const [entry] = run.world.engine.dataPage('db', 0).rows;
+		expect(entry.key).toBe('parts/0');
+		expect(entry.expiresIn).toBeGreaterThan(0);
+		expect(entry.values?.price).toEqual(expect.any(Number));
+		expect(run.checkpoint()).toEqual(save);
+		const restored = LiveFloor.restore(profile, save);
+		expect(restored.world.engine.dataPage('db', 0)).toEqual(run.world.engine.dataPage('db', 0));
+	});
+	it.each(['dynamodb', 'elasticsearch'] as const)('resumes %s index visibility independently of the base write', type => {
+		const model = type === 'dynamodb' ? { secondary: 'part' } : { mapping: { part: 'text' as const } };
+		const profile = storeFixture(type, { verb: 'insert', table: 'parts' }, model);
+		const run = LiveFloor.open(profile);
+		let pending = false;
+		for (let at = 0; at < 900 && !pending; at += 5) {
+			run.advanceTo(at);
+			const entry = run.world.engine.dataPage('db', 0).rows[0];
+			pending = entry.version > 1 && entry.visibleVersion === 1;
+		}
+		expect(pending).toBe(true);
+		const restored = LiveFloor.restore(profile, run.checkpoint());
+		const baseVersion = run.world.engine.dataPage('db', 0).rows[0].version;
+		expect(run.world.engine.dataPage('db', 0, true).rows[0].version).toBe(1);
+		for (const sim of [run, restored]) sim.advanceTo(1100);
+		expect(restored.world.engine.dataPage('db', 0, true).rows[0].version).toBe(baseVersion);
+		expect(run.checkpoint()).toEqual(restored.checkpoint());
+	});
+	it('applies a MongoDB required field to the write while leaving seed documents intact', () => {
+		const profile = storeFixture('mongodb', { verb: 'insert', table: 'parts' }, { required: ['stock'] });
+		const run = LiveFloor.open(profile);
+		run.advanceTo(529);
+		const restored = LiveFloor.restore(profile, run.checkpoint());
+		for (const sim of [run, restored]) sim.advanceTo(1100);
+		expect(run.world.engine.traces.some(trace => trace.failure?.includes('Write needs stock'))).toBe(true);
+		expect(run.world.engine.dataPage('db', 0).rows[0].version).toBe(1);
+		expect(run.checkpoint()).toEqual(restored.checkpoint());
+	});
+	it('requires Cassandra partition bindings and preserves a clustering read across restore', () => {
+		const base = storeFixture('cassandra', { verb: 'select', access: 'query', table: 'parts', limit: 1 },
+			{ partition: 'day', sort: 'id', descending: true }, false);
+		const run = LiveFloor.open(base);
+		run.advanceTo(750);
+		expect(run.world.engine.traces.some(t => t.failure?.includes('partition key'))).toBe(true);
+		expect(run.configure('app', 'app/0,0', { statement: {
+			verb: 'select', access: 'query', table: 'parts', limit: 1, where: [{ field: 'day', op: '=', value: 2 }],
+		} })).toBeUndefined();
+		run.advanceTo(1520);
+		const restored = LiveFloor.restore(base, run.checkpoint());
+		for (const sim of [run, restored]) sim.advanceTo(3200);
+		expect(run.world.engine.traces.find(t => t.start > 750 && t.ok)?.result?.id, JSON.stringify(run.world.engine.traces.map(t => [t.start, t.ok, t.failure, t.result]))).toBe(2);
+		expect(run.checkpoint()).toEqual(restored.checkpoint());
+	});
+	it('returns actual nodes after a bounded graph traversal, including on replay', () => {
+		const base = storeFixture('neo4j', { verb: 'select', access: 'traverse', table: 'parts', limit: 1 },
+			{ depth: 1, targetLabel: 'Part' }, false);
+		const profile: LiveFloorSetup = { ...base, tables: [{
+			name: 'parts', key: 'id', rows: 5,
+			columns: [valueColumns.part, valueColumns.label, valueColumns.from, valueColumns.to, valueColumns.relation],
+			seed: {
+				0: { part: 'fuel tank', label: 'Assembly' }, 1: { part: 'nose cone', label: 'Assembly' },
+				2: { part: 'engine', label: 'Part' },
+				3: { from: 0, to: 1, relation: 'USES' }, 4: { from: 1, to: 2, relation: 'USES' },
+			},
+		}] };
+		const run = LiveFloor.open(profile);
+		run.advanceTo(750);
+		expect(run.world.engine.traces.some(t => t.ok)).toBe(false);
+		expect(run.configure(undefined, 'db', { store: { depth: 2, targetLabel: 'Part' } })).toBeUndefined();
+		run.advanceTo(1520);
+		const restored = LiveFloor.restore(profile, run.checkpoint());
+		for (const sim of [run, restored]) sim.advanceTo(1850);
+		expect(run.world.engine.traces.find(t => t.start > 1000)?.results).toEqual([{ id: 2, part: 'engine', label: 'Part' }]);
+		expect(run.checkpoint()).toEqual(restored.checkpoint());
+		expect(LiveFloor.replay(profile, run.journal, 1850).checkpoint()).toEqual(run.checkpoint());
 	});
 	const journal: JournalEntry[] = [
 		{ at: 700, edit: { kind: 'place', type: 'app', x: 570, y: 400 } },
@@ -1914,6 +2060,118 @@ describe('live service', () => {
 		const resumed = LiveFloor.restore(whole, JSON.parse(JSON.stringify(LiveFloor.replay(whole, [], 1203.5).checkpoint())));
 		resumed.advanceTo(4000);
 		expect(outcome(resumed.world)).toEqual(outcome(busy.world));
+	});
+
+	it('stacks decks of the same modules on a platform: requests are shared between the decks, each module holds one tray a deck, and an extra deck costs half the rent', () => {
+		const at = (type: string, col: number, row: number) => ({ id: 'app/' + col + ',' + row, type, cell: { col, row }, direction: 'right' as const });
+		const { board: _board, ...rest } = setup();
+		// An Ethernet, three belts and a Reply in a row, on `storeys` decks.
+		const floor = (storeys: number, perSecond: number, level = 1): LiveFloorSetup => ({
+			...rest, timeline: { events: [] }, classes: [{ ...rest.classes[0], perSecond }],
+			start: {
+				buildings: [
+					{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+					{ id: 'app', type: 'nodejs', at: { u: 8, v: 0 }, size: { tiles: 5, depth: 3 }, settings: { level, storeys },
+						modules: [at('ethernet', 0, 1), at('turn', 1, 1), at('turn', 2, 1), at('turn', 3, 1), at('empty', 4, 1)] },
+				],
+				cables: [{ id: 'in', type: 'cable', from: 'modem', to: 'app' }],
+			},
+		});
+		const play = (setup: LiveFloorSetup, until: number) => {
+			const live = LiveFloor.open(setup);
+			live.advanceTo(until);
+			return live;
+		};
+		const trays = (live: LiveFloor) => live.world.traffic.walks!.map(w => w.trace);
+		// A tray that crossed all five modules; one turned away at the Ethernet's buffer never left it.
+		const done = (live: LiveFloor, from: number, to: number) => trays(live).filter(t => !t.stop && t.steps.length === 5 && t.end >= from && t.end < to).length;
+		const reasons = (live: LiveFloor) => live.world.snapshot().problems.map(p => p.reason);
+		/** No belt of any deck holds two trays at once. (A Query's step also spans the wait below the deck, so only belts are read.) */
+		const oneTrayEach = (live: LiveFloor) => {
+			const stays = new Map<string, { start: number; end: number }[]>();
+			const grid = live.world.board.nodes.find(n => n.id === 'app')!.program!.grid;
+			for (const t of trays(live)) for (const s of t.steps) {
+				if (s.end === s.start || !Number.isFinite(s.start) || grid[s.index]?.kind !== 'turn') continue;
+				const key = (t.storey ?? 0) + '/' + s.index, list = stays.get(key) ?? [];
+				list.push({ start: s.start, end: s.end });
+				stays.set(key, list);
+			}
+			for (const list of stays.values()) {
+				list.sort((a, b) => a.start - b.start);
+				for (let i = 1; i < list.length; i++) expect(list[i].start).toBeGreaterThanOrEqual(list[i - 1].end);
+			}
+			return stays;
+		};
+
+		// A calm platform sends requests to its decks in turn, and a tray crosses its deck as fast as on one deck.
+		const calm = play(floor(2, 5), 3000), single = play(floor(1, 5), 3000);
+		const order = trays(calm).sort((a, b) => a.at - b.at).map(t => t.storey ?? 0);
+		expect(order.length).toBeGreaterThan(8);
+		for (let i = 1; i < order.length; i++) expect(order[i]).not.toBe(order[i - 1]);
+		const crossing = (live: LiveFloor) => { const t = trays(live).find(t => Number.isFinite(t.end))!; return t.steps.at(-1)!.worked - t.steps[0].start; };
+		expect(crossing(calm)).toBe(crossing(single));
+
+		// More requests than one deck can carry: two decks finish twice as many, each module holding one tray a deck.
+		const one = play(floor(1, 400), 4000), two = play(floor(2, 400), 4000);
+		// (The floor's record keeps only the latest trays, so count over the last stretch.)
+		expect(done(one, 3600, 4000)).toBeGreaterThan(40);
+		expect(done(two, 3600, 4000) / done(one, 3600, 4000)).toBeGreaterThan(1.85);
+		expect(done(two, 3600, 4000) / done(one, 3600, 4000)).toBeLessThan(2.15);
+		expect(new Set([...oneTrayEach(two).keys()].map(key => key.split('/')[0]))).toEqual(new Set(['0', '1']));
+		// The load reading is the decks' mean: the same requests fill two decks about half as much as one.
+		const mean = (live: LiveFloor) => {
+			let sum = 0, n = 0;
+			for (let t = 1300; t <= 3250; t += 50, n++) { live.advanceTo(t); sum += live.world.engine.utilization('app'); }
+			return sum / n;
+		};
+		const share = mean(play(floor(2, 50), 1250)) / mean(play(floor(1, 50), 1250));
+		expect(share).toBeGreaterThan(0.45);
+		expect(share).toBeLessThan(0.62);
+
+		// A tray stays on its deck across a Query: its answer rises on that deck's return lift.
+		const asks: LiveFloorSetup = { ...floor(2, 150), start: {
+			buildings: [
+				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+				{ id: 'app', type: 'nodejs', at: { u: 8, v: 0 }, size: { tiles: 4, depth: 4 }, settings: { storeys: 2 }, modules: [
+					{ ...at('ethernet', 0, 3), direction: 'up' }, { ...at('turn', 0, 2), direction: 'up' }, { ...at('turn', 0, 1), direction: 'up' },
+					{ ...at('query', 0, 0), direction: 'up' }, { ...at('turn', 1, 1), direction: 'down' }, at('reply', 1, 2)] },
+				{ id: 'db', type: 'postgresql', at: { u: 18, v: 0 }, settings: { level: 4 } },
+			],
+			cables: [{ id: 'in', type: 'cable', from: 'modem', to: 'app' }, { id: 'ask', type: 'cable', from: 'app', to: 'db' }],
+		} };
+		const asked = play(asks, 2500);
+		const answered = trays(asked).filter(t => !t.stop && Number.isFinite(t.end) && t.steps.some(s => s.call));
+		expect(answered.filter(t => t.storey === 1).length).toBeGreaterThan(20);
+		expect(answered.filter(t => !t.storey).length).toBeGreaterThan(20);
+		oneTrayEach(asked);
+
+		// Trays saved on both decks and in their buffers go on from where they stood.
+		const whole = floor(2, 400);
+		const resumed = LiveFloor.restore(whole, JSON.parse(JSON.stringify(LiveFloor.replay(whole, [], 1203.5).checkpoint())));
+		resumed.advanceTo(4000);
+		expect(outcome(resumed.world)).toEqual(outcome(two.world));
+		// A save of an older shape, with one deck's trays to a platform, is refused: its level starts over.
+		expect(() => LiveFloor.restore(whole, { ...LiveFloor.replay(whole, [], 1203.5).checkpoint(), format: 1 })).toThrow('format 1');
+
+		// A deck taken off drops the trays on it and no others; a deck put on takes requests at once.
+		const cut = play(floor(2, 400), 1500.5);
+		const riding = trays(cut).filter(t => t.at <= 1500.5 && t.end > 1500.5);
+		expect(riding.some(t => t.storey === 1) && riding.some(t => !t.storey)).toBe(true);
+		expect(cut.run({ kind: 'set', id: 'app', key: 'storeys', value: 1 })).toBeUndefined();
+		// They are lost the moment the deck goes, before the clock moves.
+		expect(reasons(cut)).toContain('The deck this tray was crossing was taken off the platform.');
+		for (const t of riding) expect(t.storey === 1 ? t.end : !t.stop).toBe(t.storey === 1 ? 1500.5 : true);
+		cut.advanceTo(1560);
+		for (const t of riding) expect(!!t.stop).toBe(t.storey === 1);
+		expect(trays(cut).some(t => t.at > 1500.5 && t.storey)).toBe(false);
+		expect(cut.run({ kind: 'set', id: 'app', key: 'storeys', value: 3 })).toBeUndefined();
+		cut.advanceTo(1700);
+		// (The bottom deck still has its backlog, so the two empty ones get the new requests.)
+		const fresh = new Set(trays(cut).filter(t => t.at > 1560).map(t => t.storey ?? 0));
+		expect(fresh.has(1) && fresh.has(2)).toBe(true);
+
+		// Each deck after the first costs half the platform's rent: performance 2 on three decks is four times the base rent.
+		expect(play(floor(3, 5, 2), 100).world.lease()).toBe(4 * play(floor(1, 5), 100).world.lease());
 	});
 
 	it('starts each request at the Ethernet module its cable plugs into, and stops a tray at a Query with no cable', () => {

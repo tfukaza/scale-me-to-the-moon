@@ -17,7 +17,7 @@ let cutaways;
 try {
 	const page = await artStudio(browser);
 	if (process.argv.includes('--supports-only')) {
-		saveSheet('../../../app/static/machines/pallet-support.png', await supportSheet(page, dim));
+		saveSheet('../../../app/static/machines/pallet-support.png', await supportSheet(page));
 		await browser.close();
 		process.exit(0);
 	}
