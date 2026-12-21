@@ -51,14 +51,19 @@ export class Stations<F extends Floor = Host, C extends Service = Capacity> {
 		const k = this.kernel;
 		const granted = this.admit(trace, node, at, hop, capacity);
 		if ('failure' in granted) {
+			// The refusal goes back to the caller, which may try something else: a platform's Query sends it out of its failed lift.
 			k.traffic?.stay(trace, node.id, at, at, at, { rejected: true });
 			trace.steps.push({ name: node.label, node: node.id, kind: node.kind, wait: granted.wait, rejected: true });
-			trace.failure = granted.failure;
-			k.finish(trace, at, false);
-			return;
+			return k.path.reject(trace, at, granted.failure, granted.outcome ?? 'busy');
 		}
 		const { start, end } = granted;
 		const lostAt = capacity.faults.lostAt(node.id, at, end);
+		if (lostAt !== undefined && lostAt <= at) {
+			// A machine already without power refuses the connection, and its caller hears so at once.
+			k.traffic?.stay(trace, node.id, at, at, at, { rejected: true });
+			trace.steps.push({ name: node.label, node: node.id, kind: node.kind, wait: 0, rejected: true });
+			return k.path.refuse(trace, at, node.label + ' is down.');
+		}
 		if (lostAt !== undefined) {
 			// The machine drops the work it holds: its processor is free from the moment the power goes.
 			if (at < lostAt) {
@@ -69,6 +74,7 @@ export class Stations<F extends Floor = Host, C extends Service = Capacity> {
 			k.traffic?.stay(trace, node.id, at, begins, lostAt);
 			trace.steps.push({ name: node.label, node: node.id, kind: node.kind, wait: Math.round(Math.max(0, begins - at)), operation: hop.reason });
 			trace.failure = node.label + ' was offline during signal loss.';
+			trace.outcome = 'down';
 			k.schedule(lostAt, { kind: 'failed', trace });
 			return;
 		}
@@ -89,17 +95,7 @@ export class Stations<F extends Floor = Host, C extends Service = Capacity> {
 	private deliver(message: Message, at: number) {
 		const k = this.kernel, { cable } = message;
 		if (message.dropped && message.droppedPacket !== undefined) k.traffic?.end(message.droppedPacket, at, true);
-		const arrives = !message.dropped && k.graph.installed(cable) && (message.kind === 'flush' || message.kind === 'change' || message.kind === 'event' || at <= (message.deadline ?? Infinity));
-		if (message.kind === 'fillAck') {
-			// Nothing waits for a fill's acknowledgement. It is only counted as a reply on its cable.
-			if (arrives && !k.graph.repliesBlocked(cable.from, cable.to)) k.replied?.(cable);
-			return;
-		}
-		const node = arrives ? k.graph.machine(cable.to) : undefined;
-		if (node && this.stationOf(node).receive?.(message, node, at, k)) return;
-		// Fills and evictions are best effort. A flushed edit is not: it goes back to the cache that sent it.
-		if (message.kind !== 'flush') return;
-		const origin = k.graph.machine(message.cache);
-		if (origin && k.online(origin.id, at)) this.stationOf(origin).undelivered?.(message, origin, at, k);
+		const node = !message.dropped && k.graph.installed(cable) ? k.graph.machine(cable.to) : undefined;
+		if (node) this.stationOf(node).receive?.(message, node, at, k);
 	}
 }

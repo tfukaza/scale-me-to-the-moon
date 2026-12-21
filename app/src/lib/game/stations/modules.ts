@@ -49,10 +49,13 @@ export function staleWalk(walk: ModuleWalk, node: Machine) {
 /** Why a tray stopped on a platform whose layout changed under it. */
 export const movedUnderTray = 'The modules under this tray were changed while it crossed the platform.';
 
-/** Why a walk stopped, for the request's failure. */
-export function walkFailure(end: WalkEnd) {
+/** Why a walk stopped, for the request's failure. An empty tray at the Reply names what went wrong first. */
+export function walkFailure(end: WalkEnd, t: Trace) {
 	if (!('stop' in end)) return;
-	return end.stop === 'unsupported' ? 'A module on the platform is not wired for this service yet.' : stopText[end.stop];
+	if (end.stop === 'unsupported') return 'A module on the platform is not wired for this service yet.';
+	if (end.stop === 'no-value' && t.setback) return stopText[end.stop] + ' ' + t.setback;
+	if (end.stop === 'no-value' && t.outcome && t.outcome !== 'ok') return stopText[end.stop] + ' Its last Query ended ' + t.outcome + '.';
+	return stopText[end.stop];
 }
 
 /** The work, in requests' worth on the machine, of the stretch the walk is on. Each row of an answer costs its own crossing. */
@@ -94,6 +97,7 @@ export function walkAt(trace: Trace, node: Machine, at: number, pick: OutletPick
 		...(revision ? { revision } : {}),
 		view: { id: trace.id, key: String(trace.key), at, steps: [], end: Infinity } };
 	trace.walk = walk;
+	trace.setback = undefined;
 	return walk;
 }
 

@@ -9,11 +9,12 @@ export interface StoredRecord {
 	values?: Row;
 	/** Rows a cached copy of a list page holds. Unset, the copy is one row. */
 	rows?: number;
+	/** The row was deleted: this version records that it is gone. */
+	deleted?: true;
 }
 type Table = Record<number, StoredRecord>;
 interface Database {
 	records: Table;
-	versionFloor?: Record<number, number>;
 }
 export interface StorageState {
 	databases: Record<string, Database>;
@@ -98,30 +99,21 @@ export class Records {
 	private database(id: string) {
 		return (this.state.databases[id] ??= { records: {} });
 	}
-	write(id: string, key: number, _now: number, values?: Row) {
-		const record: StoredRecord = { version: this.nextVersion(id, key), ...(values ? { values } : {}) };
+	write(id: string, key: number, _now: number, values?: Row, deleted = false) {
+		const record: StoredRecord = { version: this.nextVersion(id, key), ...(deleted ? { deleted: true as const } : values ? { values } : {}) };
 		this.database(id).records[key] = record;
 		return record;
 	}
 	/** The version the next edit of `key` in database `id` receives. Versions handed out are never reused. */
 	nextVersion(id: string, key: number) {
 		const db = this.database(id);
-		return Math.max(db.records[key]?.version ?? 1, db.versionFloor?.[key] ?? 1) + 1;
-	}
-	/**
-	 * Hands out the next version of `key` to an edit that will reach database `id` later (a write-behind cache),
-	 * so no other edit is given the same version, whether or not this one ever arrives.
-	 */
-	reserveVersion(id: string, key: number) {
-		const version = this.nextVersion(id, key);
-		(this.database(id).versionFloor ??= {})[key] = version;
-		return version;
+		return (db.records[key]?.version ?? 1) + 1;
 	}
 	/** Every row database `id` holds that was ever saved, as plain data to send elsewhere. */
 	snapshot(id: string): Record<number, StoredRecord> {
 		return { ...this.database(id).records };
 	}
-	/** Stores an edit made earlier elsewhere (flushed by a write-behind cache, copied by a trigger). An older version than the stored one is ignored. */
+	/** Stores an edit made earlier elsewhere (copied by a trigger). An older version than the stored one is ignored. */
 	put(id: string, key: number, record: StoredRecord, _now: number) {
 		const db = this.database(id);
 		if ((db.records[key]?.version ?? 1) >= record.version) return false;

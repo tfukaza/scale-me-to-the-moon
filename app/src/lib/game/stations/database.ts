@@ -8,7 +8,7 @@ import type { Board } from '../service/topology';
 import { holds, seedRow, type Condition, type TableDef } from '../resources/statement';
 import type { Row, Value } from '../resources/rows';
 import type { Capacity, Kernel } from '../engine/kernel';
-import type { Admission, Message, Station } from '../engine/station';
+import type { Admission, Station } from '../engine/station';
 import { rowLockMs } from '../resources/locks';
 import { indexWriteMs, rowReadBaseMs, rowScanMs, rowWriteMs } from '../resources/rows';
 import { queueFull, serviceRate } from './processor';
@@ -113,7 +113,7 @@ export class DatabaseStation implements Station {
 		const end = hold ? k.locks.reserve(db.id + ':' + t.key, slot.end, hold, c.patience(t, at)) : slot.end;
 		if (grant) pool!.commit(grant, end ?? c.patience(t, at));
 		if (end === undefined)
-			return { failure: db.label + ' timed out waiting for the row lock on ' + (t.op === 'view' ? 'video ' : 'key ') + t.key + '.', wait: c.patience(t, at) - at };
+			return { failure: db.label + ' timed out waiting for the row lock on ' + (t.op === 'view' ? 'video ' : 'key ') + t.key + '.', wait: c.patience(t, at) - at, outcome: 'timeout' };
 		const granted = end === slot.end ? slot : { ...slot, end, waiting: slot.waiting + end - slot.end - hold! };
 		return grant && grant.start > at ? { ...granted, waitsAt: via!.id } : granted;
 	}
@@ -140,18 +140,22 @@ export class DatabaseStation implements Station {
 				t.committed = true;
 				return k.path.reply(t, at);
 			}
+			// A save writes the row the tray carries: the customer's, or one a store answered with.
+			const values = t.body ?? t.result;
 			// An `apply` brings a row saved elsewhere, with its version: it lands unless a newer one is already here.
 			if (s?.verb === 'apply' && t.version) {
-				this.land(db, t.key, { version: t.version, ...(t.body ? { values: t.body } : {}) }, t, at, k);
+				this.land(db, t.key, { version: t.version, ...(values ? { values } : {}) }, t, at, k);
 				record = k.records.read(db, t.key);
 			} else {
-				record = k.records.write(db.id, t.key, at, t.body);
+				record = k.records.write(db.id, t.key, at, values, s?.verb === 'delete');
 				raiseChange(k, db, { source: db.id, table: db.table, key: t.key, record, depth: t.depth ?? 0 }, at);
 			}
 			t.committed = true;
-			t.result = t.body;
+			t.result = s?.verb === 'delete' ? undefined : values;
 		} else record = k.records.read(db, t.key);
 		if (!record) return k.path.reject(t, at, db.label + ' holds no rows.');
+		// A deleted row is not there to read: the select misses it.
+		if (record.deleted && !saving(t)) return k.path.reply(t, at, true);
 		t.version = record.version;
 		// A list read brings back every row of the page; a keyed read brings one.
 		t.got = t.list ? t.rows ?? 1 : 1;
@@ -170,7 +174,7 @@ export class DatabaseStation implements Station {
 		if (t.got > 1) record = { ...record, rows: t.got };
 		if (t.kind === 'author' && k.board.authorPrimary && t.expectedDataset && t.expectedDataset !== t.dataset)
 			return k.path.reject(t, at, 'Connected writer belongs to another dataset.');
-		k.path.reply(t, at, hop.cache && t.dataset ? { cache: hop.cache, aside: hop.aside, dataset: t.dataset, key: t.key, record } : undefined);
+		k.path.reply(t, at);
 	}
 
 	/** Stores a row saved elsewhere unless `db` holds a newer one, and reports it when it lands. */
@@ -188,20 +192,12 @@ export class DatabaseStation implements Station {
 		let count = 0, first: Row | undefined, row: Row = {};
 		const fields = (field: string) => row[field], request = (field: string) => given(t, table, field);
 		for (let key = 0; key < table.rows && (!limit || count < limit); key++) {
+			if (k.records.read(db, key)?.deleted) continue;
 			row = this.row(db, table, key, k);
 			if (!where.every(c => holds(c, fields, request))) continue;
 			first ??= row;
 			count++;
 		}
 		return { count, first };
-	}
-
-	/** A flushed edit from a write-behind cache is written when it reaches the primary it was meant for. */
-	receive(message: Message, db: Machine, at: number, k: Kernel) {
-		if (message.kind !== 'flush' || !k.online(db.id, at)) return false;
-		const { write } = message;
-		if (db.id !== write.writer || db.kind !== 'primary') return false;
-		this.land(db, write.key, write.record, {}, at, k);
-		return true;
 	}
 }

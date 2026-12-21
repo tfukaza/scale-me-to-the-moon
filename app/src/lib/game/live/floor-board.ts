@@ -6,7 +6,7 @@ import type { Floor } from '../placeables/floor';
 import { moduleCells, Platform, type Building, type Module } from '../placeables/entities';
 import type { Role } from '../placeables/defs';
 import { cableLive, portOf } from '../placeables/ports';
-import { cacheWritePolicies, identifyInstallations, tileSize, compatible, type Board, type Kind, type Machine } from '../service/topology';
+import { identifyInstallations, tileSize, compatible, type Board, type Kind, type Machine } from '../service/topology';
 import { defaultCachePolicy } from '../service/cache-policy';
 import type { Block, Direction, Grid } from '../resources/module-grid';
 
@@ -92,15 +92,9 @@ export function machineOf(building: Building, scaleWarmMs = defaultScaleWarmMs, 
 	// A Router building and a data router send each request by their rules. A load balancer takes every one in turn.
 	if ((kind === 'router' || kind === 'datarouter') && building.config?.routes) machine.routes = building.config.routes;
 	if (kind === 'cron') machine.cron = { every: Math.max(1, building.setting('every', 1)), ...job };
-	const cacheMode = building.def.shop?.cacheMode;
-	// A cache set to read through fetches its own misses from the database it is cabled to.
-	if (cacheMode && !(kind === 'cache' && building.setting('readThrough'))) machine.cacheMode = cacheMode;
-	// What a cache does when its caller saves a record: the `writes` setting counts along `cacheWritePolicies`.
-	const writes = kind === 'cache' ? cacheWritePolicies[building.setting('writes')] : undefined;
-	if (writes && writes !== 'around') machine.cacheWrites = writes;
-	if (kind === 'cache' && building.setting('coalesce')) machine.coalesce = true;
-	const ttl = kind === 'cache' ? building.setting('ttl') : 0;
-	if (ttl) machine.cachePolicy = { ...defaultCachePolicy, ttl };
+	// A cache keeps copies for `ttl` seconds, and `entries` of them at most.
+	if (kind === 'cache' && (building.setting('ttl') || building.setting('entries')))
+		machine.cachePolicy = { ttl: building.setting('ttl') || defaultCachePolicy.ttl, entries: building.setting('entries') || defaultCachePolicy.entries };
 	// A server platform always runs its modules, so one with none has no In and serves nothing.
 	if (building instanceof Platform) machine.program = { ...moduleProgram(building), traces: [] };
 	return machine;

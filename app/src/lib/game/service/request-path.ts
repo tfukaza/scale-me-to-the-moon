@@ -3,7 +3,7 @@ import { WebTransport } from './web-transport';
 import type { RequestLinks } from './request-links';
 import type { Connections, InstalledHop } from './connections';
 import type { Machine } from './topology';
-import type { Trace } from './workload';
+import type { Outcome, Trace } from './workload';
 import type { StoredRecord } from './records';
 import type { Traffic } from '../traffic';
 import type { LinkLosses } from '../engine/link-loss';
@@ -15,27 +15,9 @@ export interface Hop {
 	/** For a hop to a database, the machine whose connection pool carries the query: the caller or its pooler. */
 	via?: string;
 	app?: string;
-	cache?: string;
-	aside?: Cable;
-	/** The caller hands a cache the record the request carries, to keep. */
-	set?: boolean;
 	reason: string;
 }
 type Cable = NonNullable<Trace['path']>[number];
-export interface CacheFill {
-	cache: string;
-	dataset: string;
-	key: number;
-	record: StoredRecord;
-	aside?: Cable;
-}
-/** An edit a write-behind cache has acknowledged but not yet written to database `writer`. */
-export interface BufferedWrite {
-	writer: string;
-	dataset: string;
-	key: number;
-	record: StoredRecord;
-}
 /**
  * A row a database saved, on its way over an event cable to a trigger. `depth` counts the triggered saves that led to
  * it; `rows`, on a snapshot, carries every row the database holds instead of one.
@@ -66,9 +48,8 @@ export type WebEvent =
 	/** The machine holding the request lost power: the request ends there, with the reason already on it. */
 	| { kind: 'failed'; trace: Trace }
 	| { kind: 'wire-loss'; trace: Trace }
-	| { kind: 'sendReply' | 'reply'; trace: Trace; index: number; miss?: boolean; fill?: CacheFill }
-	| ({ kind: 'fill' | 'fillAck' | 'evict'; fill: CacheFill; cable: Cable; deadline?: number } & BackgroundLoss)
-	| ({ kind: 'flush'; write: BufferedWrite; cache: string; cable: Cable } & BackgroundLoss)
+	/** `miss`: the store answered, without the key it was asked for. */
+	| { kind: 'sendReply' | 'reply'; trace: Trace; index: number; miss?: boolean }
 	| ({ kind: 'change'; change: RowChange; cable: Cable } & BackgroundLoss)
 	| ({ kind: 'event'; event: FloorEvent; cable: Cable } & BackgroundLoss)
 	/** Work a machine started for itself, such as a transcode on a worker slot, is due at `node`. */
@@ -85,14 +66,14 @@ export interface RequestEquipment {
 	finish(trace: Trace, at: number, ok: boolean): void;
 	schedule(at: number, event: WebEvent): void;
 	sent?(cable: string): void;
-	/** A reply crossed `cable`. `trace` is the request it answers; a cache fill's acknowledgement has none. */
+	/** A reply crossed `cable`. `trace` is the request it answers. */
 	replied?(cable: InstalledHop, trace?: Trace): void;
 	/** The shared record every crossing is written to. */
 	traffic?: Traffic;
 	linkLoss?: LinkLosses;
 }
 export type ReplyEvent = Extract<WebEvent, { index: number }>;
-type ReplyContext = Pick<ReplyEvent, 'fill' | 'miss'>;
+type ReplyContext = Pick<ReplyEvent, 'miss'>;
 type Background = Extract<WebEvent, { cable: InstalledHop }>;
 interface Application {
 	processed(trace: Trace, node: Machine, at: number, hop: Hop): void;
@@ -116,7 +97,7 @@ export class RequestPath {
 				return true;
 			},
 			schedule: (trace, index, at, context, dropped) => equipment.schedule(at, dropped
-				? { kind: 'wire-loss', trace } : { kind: 'reply', trace, index, fill: context.fill, miss: context.miss }),
+				? { kind: 'wire-loss', trace } : { kind: 'reply', trace, index, miss: context.miss }),
 			consumed: (trace, wire, at, context) => application.returned?.(trace, at, context, wire) ?? false,
 			finish: (trace, at, delivered) => equipment.finish(trace, at, delivered && !trace.failure),
 		});
@@ -132,19 +113,33 @@ export class RequestPath {
 	}
 	/** Sends the request from `a` to `b`. A cable that cannot take it loses the request. */
 	hop(t: Trace, a: Machine, b: Machine, at: number, hop: Omit<Hop, 'node'>) {
-		if (!this.offer(t, a, b, at, hop)) this.fail(t, at, 'Cable buffer full or request deadline exceeded.');
+		if (!this.offer(t, a, b, at, hop)) this.fail(t, at, 'Cable buffer full or request deadline exceeded.', 'busy');
 	}
-	fail(t: Trace, at: number, reason: string) {
+	fail(t: Trace, at: number, reason: string, outcome: Outcome = 'refused') {
 		t.failure = reason;
+		t.outcome = outcome;
 		this.equipment.finish(t, at, false);
 	}
-	reply(t: Trace, at: number, fill?: CacheFill, miss = false) {
+	reply(t: Trace, at: number, miss = false) {
 		const path = t.path ?? [];
-		this.returns.send(t, path, path.length - 1, at, { fill, miss });
+		this.returns.send(t, path, path.length - 1, at, { miss });
 	}
-	reject(t: Trace, at: number, reason: string) {
+	/** Answers the caller with a failure: why, and the kind of failure (`outcome`) a platform's Router can tell apart. */
+	reject(t: Trace, at: number, reason: string, outcome: Outcome = 'refused') {
 		t.failure = reason;
+		t.outcome = outcome;
 		this.reply(t, at);
+	}
+	/**
+	 * The machine at the far end of the request's last cable is down and refuses the connection: the caller at the near
+	 * end hears so at once, without a reply crossing the cable.
+	 */
+	refuse(t: Trace, at: number, reason: string) {
+		t.failure = reason;
+		t.outcome = 'down';
+		const path = t.path ?? [], wire = path.at(-1);
+		if (wire && this.application.returned?.(t, at, {}, wire)) return;
+		this.returns.send(t, path, path.length - 2, at, {});
 	}
 	dispatch(at: number, event: WebEvent) {
 		if ('cable' in event) return this.application.background?.(event, at);

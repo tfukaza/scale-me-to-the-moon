@@ -1,19 +1,18 @@
 import type { InstalledHop } from '../service/connections';
 import { cacheFor, datasetFor } from '../service/records';
 import type { Hop } from '../service/request-path';
-import { cacheWrites, type Machine } from '../service/topology';
-import { saving, type Trace } from '../service/workload';
+import type { Machine } from '../service/topology';
+import { saving, type Outcome, type Trace } from '../service/workload';
 import type { Capacity, Kernel } from '../engine/kernel';
-import type { ReplyContext, Station } from '../engine/station';
+import type { Admission, ReplyContext, Station } from '../engine/station';
 
 import { serveInTurn } from './processor';
 import { abandonWalk, afterCall, outletPick, callReach, callStatement, mergeWalk, movedUnderTray, paceWalk, parkAtMerge, splitWalk, staleWalk, walkAt, walkFailure, walkWork, type ModuleWalk } from './modules';
-import { routeStore, selfFetching, send, stores, targets } from './routing';
+import { routeStore, stores, targets } from './routing';
 
 /**
- * An application server. It decides where each request's data comes from: the cache that owns the key, or a
- * database. It also does the caller's half of every cache policy: querying the database after a miss, filling
- * the cache with what came back, and updating or deleting a cached copy after an edit commits.
+ * An application server. Its Queries ask the stores they are cabled to: a cache or a database, in turn when there are
+ * both. Whatever a cache is filled with, the platform's own modules do: nothing happens behind the player's back.
  *
  * A server platform runs its modules: a request walks from the Ethernet module across the belts to a Query, which is where the
  * server asks for data as above, and on from the Query to the Reply once the answer is back. Its processor does each
@@ -24,19 +23,22 @@ export interface ApplicationOperation {
 	route(kernel: Kernel, trace: Trace, app: Machine, at: number): void;
 }
 export type Application = Partial<Record<NonNullable<Trace['op']>, ApplicationOperation>>;
+/** A machine a Query asks for rows besides a cache: a database, or a pooler or data router in front of one. */
+const isDatabase = (n: Machine) => n.kind === 'primary' || n.kind === 'pooler' || n.kind === 'datarouter';
+
 export class AppStation implements Station {
 	constructor(private readonly operations: Application = {}) {}
-	admit(trace: Trace, node: Machine, at: number, _hop: Hop, k: Kernel, capacity: Capacity) {
+	admit(trace: Trace, node: Machine, at: number, _hop: Hop, k: Kernel, capacity: Capacity): Admission {
 		const operation = this.operations[trace.op ?? 'page']?.work(trace, node, k) ?? 1;
 		if (!node.program) return serveInTurn(trace, node, at, capacity, operation);
 		if (trace.walk && staleWalk(trace.walk, node)) {
 			abandonWalk(trace.walk, at);
-			return { failure: movedUnderTray, wait: 0 };
+			return { failure: movedUnderTray, wait: 0, outcome: 'refused' };
 		}
 		const fresh = trace.walk?.node !== node.id;
 		const walk = walkAt(trace, node, at, outletPick(k, node, trace));
 		if (fresh) k.traffic?.walk(node.id, walk.view);
-		const failure = walkFailure(walk.end);
+		const failure = walkFailure(walk.end, trace);
 		const slot = serveInTurn(trace, node, at, capacity, operation * walkWork(node, walk));
 		if ('failure' in slot) {
 			walk.view.end = at;
@@ -44,7 +46,7 @@ export class AppStation implements Station {
 		}
 		for (const tray of paceWalk(walk, node, at, slot.start, slot.end, k.trayId)) k.traffic?.walk(node.id, tray);
 		// The tray crosses the modules it can reach, then stops where the path breaks.
-		return failure ? { failure, wait: Math.round(slot.start - at) } : slot;
+		return failure ? { failure, wait: Math.round(slot.start - at), outcome: 'refused' } : slot;
 	}
 
 	serve(t: Trace, app: Machine, at: number, hop: Hop, k: Kernel) {
@@ -116,39 +118,37 @@ export class AppStation implements Station {
 		return only ? all.filter(n => only.includes(n.id)) : all;
 	}
 
-	/** Asks for the request's data: at a platform's Query, or straight away on a server without modules. */
+	/**
+	 * Asks for the request's data: at a platform's Query, or straight away on a server without modules. A Query cabled to
+	 * a cache and to databases asks them in turn, like any Query with several stores.
+	 */
 	private call(t: Trace, app: Machine, at: number, _hop: Hop, k: Kernel) {
 		const operation = this.operations[t.op ?? 'page'];
 		if (operation) return operation.route(k, t, app, at);
 		if (t.op && t.op !== 'page') return k.path.reject(t, at, 'Unsupported application operation.');
 		const reach = this.reach(t, app, k);
-		const cache = cacheFor(reach, t.key);
 		const walk = app.program && t.walk?.node === app.id ? t.walk : undefined;
-		// The Query's statement says what is asked of the store. A save needs the row the request carries.
+		// The Query's statement says what is asked of the store. A save needs a row on the tray: the customer's, or one a store answered with.
 		t.statement = callStatement(walk, app);
-		if (t.statement && saving(t) && t.kind !== 'edit')
-			return k.path.reject(t, at, 'This Query saves a row, and the request carries none.');
+		const verb = t.statement?.verb;
+		// A query turned away before it leaves fails at its Query, as one turned away by its store does.
+		const refuse = (reason: string, outcome: Outcome) => {
+			t.failure = reason;
+			t.outcome = outcome;
+			if (!this.resume(t, app, at, k, false, 1, false)) k.path.reject(t, at, reason, outcome);
+		};
+		if ((verb === 'insert' || verb === 'apply') && t.body === undefined && t.result === undefined)
+			return refuse('This Query saves a row, and the request carries none.', 'refused');
 		const saves = saving(t);
 		// A Query set to fetch the whole page asks the database for every row of it, not just one.
 		t.list = !!walk && 'call' in walk.end && !!walk.end.list && !saves;
-		// A read that already carries its record hands it to the cache to keep: the fill of a cache-aside read.
-		if (cache && !saves && walk?.loaded && t.dataset)
-			return k.path.hop(t, app, cache, at, { app: app.id, set: true, reason: 'Set cached key ' + t.key });
-		if (t.kind === 'read' && !t.expectedDataset && (t.sources ?? 1) < 2) {
-			const cacheTargets = cache ? stores(k, cache) : undefined;
-			const appDataset = datasetFor(app, stores(k, app), k.board, t.key);
-			const cacheDataset = cache && selfFetching(k, cache) ? datasetFor(cache, cacheTargets ?? [], k.board, t.key) : undefined;
-			t.expectedDataset = cacheDataset ?? appDataset;
-		}
-		if (cache && saves) {
-			const writes = cacheWrites(cache);
-			if (writes === 'behind' || (writes === 'through' && selfFetching(k, cache)))
-				return k.path.hop(t, app, cache, at, { app: app.id,
-					reason: (writes === 'behind' ? 'Write edit to cache · key ' : 'Write edit through cache · key ') + t.key });
-		}
-		if (cache && !saves && !(t.kind === 'author' && k.board.authorPrimary))
-			k.path.hop(t, app, cache, at, { app: app.id, reason: 'Look up key ' + t.key });
-		else routeStore(k, t, app, at, undefined, undefined, reach, this.asker(t, app, reach));
+		if (t.kind === 'read' && !t.expectedDataset && (t.sources ?? 1) < 2)
+			t.expectedDataset = datasetFor(app, stores(k, app), k.board, t.key);
+		const cache = cacheFor(reach, t.key);
+		const databases = cache ? reach.filter(isDatabase) : reach;
+		if (cache && (!databases.length || k.cursor(app.id + '>stores') % 2 === 0))
+			return k.path.hop(t, app, cache, at, { app: app.id, reason: (saves ? 'Write' : 'Look up') + ' key ' + t.key });
+		routeStore(k, t, app, at, databases, this.asker(t, app, databases), refuse);
 	}
 
 	/**
@@ -161,73 +161,43 @@ export class AppStation implements Station {
 	}
 
 	returned(t: Trace, app: Machine, at: number, reply: ReplyContext, link: InstalledHop, k: Kernel) {
-		if (reply.miss) {
-			const reach = this.reach(t, app, k);
-			// A Query cabled to the cache alone has nowhere else to ask: its tray leaves empty by the miss lift.
-			if (callReach(app.program ? t.walk : undefined, app) && !stores(k, app, reach).some(n => n.kind === 'primary'))
-				return this.resume(t, app, at, k, false);
-			// Cache-aside: the cache had no copy, so the app queries its own store and fills the cache afterwards.
-			t.path!.pop();
-			routeStore(k, t, app, at, link.to, link, reach, this.asker(t, app, reach));
-			return true;
-		}
-		if (t.kind === 'edit' && t.committed && !t.failure && this.afterCommit(t, app, at, link, k)) return true;
-		const fill = reply.fill;
-		if (fill && !t.failure && fill.aside?.from === link.from) {
-			const deadline = k.deadline(t);
-			send(k, fill.aside, at, cable => ({ kind: 'fill', cable, fill, deadline }), deadline);
-		}
-		if (t.dataset && !t.from?.includes(t.dataset)) (t.from ??= []).push(t.dataset);
+		if (t.dataset && !t.failure && !reply.miss && !t.from?.includes(t.dataset)) (t.from ??= []).push(t.dataset);
 		// A database answers a list with its rows, one to a tray. A cache hands back whatever it kept as one.
 		const store = k.graph.machine(link.to)?.kind;
-		return this.resume(t, app, at, k, true, t.list && store === 'primary' ? t.got : 1);
+		return this.resume(t, app, at, k, !reply.miss, t.list && store === 'primary' ? t.got : 1);
 	}
 
 	/**
-	 * The answer to a platform's Query is back: the tray goes on from the Query's found or miss exit. The platform takes the request
-	 * in again for the next stretch of modules, which ends at the Reply or at another Query. Returns false when the
-	 * request is not walking this platform, so the reply goes on back.
+	 * The answer to a platform's Query is back: the tray goes on from the Query's ok lift, or from its failed lift when the
+	 * store missed the key or the request failed there, carrying why as its `result`. The platform takes the request in
+	 * again for the next stretch of modules, which ends at the Reply or at another Query. A failure with no belt on the
+	 * failed lift ends the request there. `crossed` is false for a query turned away before it left. Returns false when
+	 * the request is not walking this platform, so the reply goes on back.
 	 */
-	private resume(t: Trace, app: Machine, at: number, k: Kernel, found: boolean, rows = 1) {
+	private resume(t: Trace, app: Machine, at: number, k: Kernel, found: boolean, rows = 1, crossed = true) {
 		const walk = app.program ? t.walk : undefined;
 		if (!walk || walk.node !== app.id || !('call' in walk.end)) return false;
-		if (t.failure) {
-			// Storage never answered: the tray waits in the Query and the request ends there.
-			walk.view.stop = 'no-value';
-			walk.view.end = at;
-			return false;
-		}
 		if (staleWalk(walk, app)) {
 			abandonWalk(walk, at);
 			k.path.fail(t, at, movedUnderTray);
 			return true;
 		}
-		afterCall(walk, app, found, at, outletPick(k, app, t), rows);
-		// The Query's cable is behind the request now; it re-enters the platform over the cable it came in on.
-		t.path!.pop();
-		this.carryOn(t, app, at, k, 'Carry the answer on from the Query');
-		return true;
-	}
-
-	/**
-	 * Runs when a committed edit's reply comes back from the database. The app updates or deletes the key's
-	 * cached copy as that cache's write policy says. Returns true when the reply waits for the cache.
-	 */
-	private afterCommit(t: Trace, app: Machine, at: number, link: InstalledHop, k: Kernel) {
-		if (!t.dataset) return false;
-		const cache = cacheFor(this.reach(t, app, k), t.key);
-		if (!cache || cache.id === link.to) return false;
-		const writes = cacheWrites(cache);
-		if (writes === 'invalidate') {
-			// Like a Redis DEL after the commit: the reply does not wait for it.
-			const fill = { cache: cache.id, dataset: t.dataset, key: t.key, record: { version: t.version } };
-			send(k, k.graph.hop(app.id, cache.id), at, cable => ({ kind: 'evict', cable, fill }));
-			return false;
+		const failed = t.failure !== undefined;
+		t.outcome = failed ? t.outcome ?? 'refused' : found ? 'ok' : 'miss';
+		afterCall(walk, app, found && !failed, at, outletPick(k, app, t), rows);
+		if (failed) {
+			if (!walk.cells.length) {
+				// Nothing takes the tray off the failed lift: it waits in the Query and the request ends there.
+				walk.view.stop = 'no-value';
+				walk.view.end = at;
+				return false;
+			}
+			t.setback ??= t.failure;
+			t.failure = undefined;
 		}
-		if (writes !== 'through' || selfFetching(k, cache)) return false;
-		// Write-through from the app: SET the committed record, then acknowledge the edit.
-		t.path!.length = t.path!.lastIndexOf(link);
-		k.path.hop(t, app, cache, at, { app: app.id, reason: 'Update cached key ' + t.key });
+		// The Query's cable is behind the request now; it re-enters the platform over the cable it came in on.
+		if (crossed) t.path!.pop();
+		this.carryOn(t, app, at, k, 'Carry the answer on from the Query');
 		return true;
 	}
 }

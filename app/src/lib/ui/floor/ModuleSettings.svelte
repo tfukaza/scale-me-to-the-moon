@@ -3,7 +3,7 @@
 	import { sqlOf, type Condition, type Statement, type TableDef, type Verb } from '$lib/game/resources/statement';
 	import ConditionList from './ConditionList.svelte';
 	import RouteRulesEditor from './RouteRulesEditor.svelte';
-	import { endpointRouter } from '$lib/game/placeables/layouts';
+	import { endpointRouter, missRouter } from '$lib/game/placeables/layouts';
 	import { requestFieldNames } from '$lib/game/service/workload';
 	import type { RouteRules } from '$lib/game/resources/route-rules';
 
@@ -24,9 +24,10 @@
 	} = $props();
 
 	const verbs: readonly { verb: Verb; label: string; help: string }[] = [
-		{ verb: 'select', label: 'SELECT', help: 'Reads a row and brings it back.' },
-		{ verb: 'insert', label: 'INSERT', help: 'Saves the row the request carries.' },
-		{ verb: 'apply', label: 'UPSERT', help: 'Saves a row unless a newer one is already there.' },
+		{ verb: 'select', label: 'SELECT', help: 'Reads a row and brings it back. From a cache, a key it does not hold is a miss: the tray leaves by the failed lift.' },
+		{ verb: 'insert', label: 'INSERT', help: 'Saves the row the tray carries: the one the request brought, or one a store answered with.' },
+		{ verb: 'apply', label: 'UPSERT', help: 'Saves the row the tray carries unless a newer one is already there.' },
+		{ verb: 'delete', label: 'DELETE', help: "Removes the request's row, or a cache's copy of it." },
 	];
 
 	const statement = $derived(config?.statement);
@@ -42,13 +43,13 @@
 		({ id: String(i + 1), label: i === length ? (i + 1) + ' ↑' : (i + 1) + ' ←' })));
 	/** What a Router's rules can test: the request's own fields and the columns of the rows it may carry. */
 	const routeFields = $derived([...requestFieldNames, ...tables.flatMap(t => t.columns.map(c => c.name)).filter(c => !requestFieldNames.includes(c))]);
-	/** The endpoint a Router sends left while everything else goes straight on, when its rules say just that. */
+	/** The field and value a Router sends left while everything else goes straight on, when its rules say just that. */
 	const preset = $derived.by(() => {
 		const rules = config?.routes?.rules;
 		const when = rules?.length === 1 ? rules[0].when : undefined;
 		const only = when?.length === 1 ? when[0] : undefined;
-		return only && only.field === 'endpoint' && only.op === '=' && 'value' in only && rules![0].to.join() === '1' && config?.routes?.otherwise?.join() === '2'
-			? String(only.value) : undefined;
+		return only && only.op === '=' && 'value' in only && rules![0].to.join() === '1' && config?.routes?.otherwise?.join() === '2'
+			? only.field + '=' + String(only.value) : undefined;
 	});
 	const route = (routes: RouteRules | undefined) => onconfigure({ ...config, routes });
 	const resize = (next: number) => onconfigure({ ...config, length: next > 1 ? next : undefined });
@@ -102,11 +103,16 @@
 		{#if endpoints.length}
 			<div class="column" role="group" aria-label="By endpoint">
 				{#each endpoints as endpoint (endpoint)}
-					<button type="button" data-ui={'module.match.' + endpoint} aria-pressed={preset === endpoint}
+					<button type="button" data-ui={'module.match.' + endpoint} aria-pressed={preset === 'endpoint=' + endpoint}
 						onclick={() => onconfigure({ ...config, ...endpointRouter(endpoint) })}>{endpoint} ← left, the rest ↑ on</button>
 				{/each}
 			</div>
 		{/if}
+		<div class="column" role="group" aria-label="By result">
+			<button type="button" data-ui="module.match.miss" aria-pressed={preset === 'result=miss'}
+				title="After a Query: a key the store did not hold goes left; any other failure, such as a busy or down store, goes straight on."
+				onclick={() => onconfigure({ ...config, ...missRouter() })}>Misses ← left, other failures ↑ on</button>
+		</div>
 		<RouteRulesEditor routes={config?.routes} {outlets} fields={routeFields} sources={requestFieldNames} onchange={route} />
 		<div class="limit" role="group" aria-label="Length">
 			<span>Length</span>

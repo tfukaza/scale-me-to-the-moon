@@ -2,9 +2,9 @@ import type { Hop } from '../service/request-path';
 import type { Machine } from '../service/topology';
 import type { Trace } from '../service/workload';
 import type { Kernel } from '../engine/kernel';
-import type { Message, Station } from '../engine/station';
+import type { Station } from '../engine/station';
 import { serveInTurn } from './processor';
-import { send, targets, towards } from './routing';
+import { targets } from './routing';
 import type { Capacity } from '../engine/kernel';
 
 /**
@@ -20,14 +20,7 @@ export class PoolerStation implements Station {
 	serve(t: Trace, pooler: Machine, at: number, hop: Hop, k: Kernel) {
 		const db = hop.store ? k.graph.machine(hop.store) : undefined;
 		if (!db || !targets(k, pooler).includes(db)) return k.path.reject(t, at, pooler.label + ' lost its connection to the database.');
-		k.path.hop(t, pooler, db, at, { via: pooler.id, cache: hop.cache, aside: hop.aside, reason: hop.reason });
-	}
-
-	/** A flushed edit on its way to the database is passed on. */
-	receive(message: Message, pooler: Machine, at: number, k: Kernel) {
-		if (message.kind !== 'flush' || !k.online(pooler.id, at)) return false;
-		const next = towards(k, pooler, message.write.writer);
-		return !!next && send(k, k.graph.hop(pooler.id, next.id), at, onward => ({ ...message, cable: onward }));
+		k.path.hop(t, pooler, db, at, { via: pooler.id, reason: hop.reason });
 	}
 }
 
@@ -43,6 +36,6 @@ export class DataRouterStation implements Station {
 	serve(t: Trace, router: Machine, at: number, hop: Hop, k: Kernel) {
 		const db = hop.store ? k.graph.machine(hop.store) : undefined;
 		if (!db || !targets(k, router).includes(db)) return k.path.reject(t, at, router.label + ' lost its cable to the database.');
-		k.path.hop(t, router, db, at, { via: router.id, cache: hop.cache, aside: hop.aside, reason: hop.reason });
+		k.path.hop(t, router, db, at, { via: router.id, reason: hop.reason });
 	}
 }

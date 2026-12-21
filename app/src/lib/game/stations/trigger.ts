@@ -22,11 +22,11 @@ export function internalTrace(k: Kernel, source: Machine, at: number, fields: Pi
 
 /**
  * Sends `job` from `from` to each machine it is cabled to: its endpoint to a server platform, Router or load
- * balancer, its statement to a database. The request is about row `key`, carries `body` when there is one, and is `depth` triggered requests deep.
+ * balancer, its statement to a database or cache. The request is about row `key`, carries `body` when there is one, and is `depth` triggered requests deep.
  */
 export function sendJob(k: Kernel, from: Machine, job: Job, key: number, at: number, depth: number, reason: string, body?: Row) {
 	for (const target of targets(k, from)) {
-		const data = target.kind === 'primary' || target.kind === 'datarouter';
+		const data = target.kind === 'primary' || target.kind === 'datarouter' || target.kind === 'cache';
 		const statement = data ? job.statement : undefined;
 		if (data ? !statement : (target.kind !== 'app' && target.kind !== 'balance' && target.kind !== 'router') || job.endpoint === undefined) continue;
 		const t = internalTrace(k, from, at, {
@@ -48,9 +48,10 @@ const hasJob = (rule: Machine['trigger']) => !!rule && (!!rule.statement || rule
  * the requests waiting at it reached the trigger's threshold (`busy`) or fell back below it (`calm`).
  *
  * Set to an event, it sends its job (an endpoint to the server platforms it is cabled to, a statement to the
- * databases) each time that event happens. Unset, it copies each changed row to the databases it is cabled to as an
- * UPSERT, which lands unless a newer version is already there; before the first change reaches a newly cabled
- * database it sends a snapshot of the rows the source holds. A chain of triggered requests stops at `triggerChainCap`.
+ * databases and caches) each time that event happens. Unset, it copies each changed row to the databases and caches it
+ * is cabled to as an UPSERT, which lands unless a newer version is already there; before the first change reaches a
+ * newly cabled database it sends a snapshot of the rows the source holds. A cache gets no snapshot: it keeps only
+ * what changes from then on. A chain of triggered requests stops at `triggerChainCap`.
  */
 export class TriggerStation implements Station {
 	admit(trace: Trace, node: Machine, at: number, _hop: Hop, _k: Kernel, capacity: Capacity) {
@@ -75,6 +76,7 @@ export class TriggerStation implements Station {
 			return true;
 		}
 		for (const target of targets(k, trigger)) {
+			if (target.kind === 'cache') { this.apply(trigger, target, change, at, k); continue; }
 			if (target.kind !== 'primary' || target.id === change.source && !change.rows) continue;
 			this.sync(trigger, target, change.source, at, k);
 			this.apply(trigger, target, change, at, k);
@@ -144,11 +146,16 @@ export class TriggerStation implements Station {
 		this.apply(trigger, target, { source, table: db.table, key: 0, record: { version: 0 }, depth: 0, rows }, at, k);
 	}
 
+	/**
+	 * Sends `target` the changed row as an UPSERT that lands unless a newer one is there. A deleted row is a DELETE of a
+	 * cache's copy; a database keeps the deletion as the row's newest version.
+	 */
 	private apply(trigger: Machine, target: Machine, change: RowChange, at: number, k: Kernel) {
 		const rows = change.rows ? Object.keys(change.rows).length : 1;
+		const verb = change.record.deleted && target.kind === 'cache' ? 'delete' : 'apply';
 		const t = internalTrace(k, trigger, at, {
 			kind: 'edit', key: change.key, version: change.record.version, depth: change.depth + 1, op: 'page',
-			statement: { verb: 'apply', table: change.table ?? '' }, work: Math.max(1, rows),
+			statement: { verb, table: change.table ?? '' }, work: Math.max(1, rows),
 			...(change.record.values ? { body: change.record.values } : {}), ...(change.rows ? { snapshot: change.rows } : {}),
 		});
 		if (!change.table) delete t.statement;

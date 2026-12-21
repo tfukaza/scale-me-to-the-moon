@@ -2,7 +2,7 @@ import { busyLanes, queuedTasks } from './machine-service';
 import { abandonWalk } from '../stations/modules';
 import { DatabaseWindow, type DatabaseActivity } from './database-window';
 import type { WebEvent } from './request-path';
-import { landFlight, type Capacity, type Flight, type MachineState, type WriteBuffer } from '../engine/kernel';
+import type { Capacity, MachineState } from '../engine/kernel';
 import { Faults, type SiteOutage } from '../engine/faults';
 import { Stations } from '../engine/stations';
 import { webStation } from './web-application';
@@ -55,7 +55,6 @@ export class Factory {
 	get replyFlow() { return this.traffic.replyFlow; }
 	private get states() { return this.engine.states; }
 	/** Edits each write-behind cache has acknowledged but not yet written to its database. */
-	private writeBuffers = new Map<string, WriteBuffer>();
 	/** Recent reader lookups per cache, for the floor's hit-ratio bar. */
 	private cacheWindows = new Map<string, CacheWindow>();
 	/** Connection pools keyed `caller>database`: each app's own pool, or a PgBouncer's server pool. */
@@ -108,12 +107,10 @@ export class Factory {
 			storage: this.records.state,
 			states: [...this.states].map(([id, s]) => ({id, ...s, cache: [...s.cache]})),
 			scheduled: clock.events,
-			writeBuffers: [...this.writeBuffers].map(([id, buffer]) => [id, [...buffer]] as const),
 			pools: [...this.pools].map(([key, pool]) => [key, pool.save()] as const),
 			telemetry: { traces: this.traces, flow: [...this.flow], replyFlow: [...this.replyFlow],
 				counting: this.traffic.counting() },
 			forks: [...this.forks],
-			flights: [...this.flights],
 			jobs: this.jobs.save(),
 			views: this.views.save(),
 			locks: this.locks.save(clock.now),
@@ -142,13 +139,11 @@ export class Factory {
 		this.cacheWindows = new Map(data.windows.cache.map(([id, saved]) => [id, CacheWindow.restore(saved)]));
 		if (data.ingress) this.ingress?.restore(data.ingress);
 		this.records = new Records(data.storage);
-		this.writeBuffers = new Map(data.writeBuffers.map(([id, entries]) => [id, new Map(entries)]));
 		this.pools = new Map(data.pools.map(([key, saved]) => [key, ConnectionPool.restore(saved)]));
 		this.countConnections();
 		this.traces = data.telemetry.traces.slice(0, 40);
 		this.traffic.restoreMeters(data.telemetry.flow, data.telemetry.replyFlow, data.telemetry.counting);
 		this.forks = new Map(data.forks);
-		this.flights = new Map(data.flights);
 		this.jobs.restore(data.jobs);
 		this.views.restore(data.views);
 		this.locks.restore(data.locks);
@@ -183,18 +178,9 @@ export class Factory {
 	cacheReading(id: string): CacheReading | undefined {
 		return this.cacheWindows.get(id)?.read(this.time);
 	}
-	private writeBuffer(id: string) {
-		let buffer = this.writeBuffers.get(id);
-		if (!buffer) this.writeBuffers.set(id, buffer = new Map());
-		return buffer;
-	}
-	/**
-	 * A machine without power keeps nothing it held in memory. A cache that is offline, or was removed, restarts
-	 * empty, and the edits it held for write-behind are lost.
-	 */
+	/** A machine without power keeps nothing it held in memory: a cache that is offline restarts empty. */
 	private dropMemory(at: number) {
 		for (const n of this.board.nodes) if (this.offline(n.id)) this.web.powerLost(n, at);
-		for (const id of this.writeBuffers.keys()) if (!this.graph.machine(id)) this.writeBuffers.delete(id);
 	}
 	private graph!: Connections;
 	/** A database's open connections, pool sizes and the pools' recent pressure, for inspectors and the floor. */
@@ -345,8 +331,6 @@ export class Factory {
 	}
 	private finish(t: Trace, at: number, ok = true) {
 		if (t.root !== undefined && !this.settle(t, at, ok)) return;
-		// A fetch that ended without passing back through its cache still lets its waiters look again.
-		if (t.flight && this.flights.get(t.flight)?.leader === t.id) landFlight({ flights: this.flights, schedule: (due, event) => this.engine.schedule(due, event), traffic: this.traffic }, t.flight, at);
 		// A feed copy its worker could not write is lost work, counted with the jobs the queues gave up on.
 		if (t.op === 'store' && !ok && t.kind === 'edit') this.jobs.lose();
 		// A batch of views that never reached its store carries them no further.
@@ -387,7 +371,6 @@ export class Factory {
 	}
 	private readonly jobs = new MediaJobs(() => this.engine.allocateId());
 	/** The fetches caches have under way and who waits on each. */
-	private flights = new Map<string, Flight>();
 	/** The row locks of every database: when each row is next free. */
 	private readonly locks = new LockReservations();
 	/** View counters: the batches event logs hold, for floors that count views. */
@@ -450,8 +433,6 @@ export class Factory {
 		if (this.offline(id)) return 'Offline';
 		const refused = this.states.get(id)?.refusals;
 		if (refused && refused.second >= this.time - 1) return 'Refusing connections';
-		const unwritten = this.writeBuffers.get(id)?.size;
-		if (unwritten) return unwritten + (unwritten === 1 ? ' edit' : ' edits') + ' not yet in the database';
 		return '';
 	}
 	/**
@@ -564,7 +545,6 @@ export class Factory {
 			memory: id => this.state(id),
 			queued: id => { const n = this.graph.machine(id); return n ? this.queue(n) : 0; },
 			locks: this.locks,
-			flights: this.flights,
 			finish: (trace, at, ok) => {
 				this.finish(trace, at, ok);
 				// The writer reads its save back, unless the floor's customers check their own saves or the floor made the save itself.
@@ -581,7 +561,6 @@ export class Factory {
 				if (!window) this.cacheWindows.set(cache, window = new CacheWindow());
 				window.record(Math.floor(at / 1000), hit);
 			},
-			writeBuffer: id => this.writeBuffer(id),
 		}), webStation);
 	}
 	private closeSecond() {

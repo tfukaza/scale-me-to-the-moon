@@ -2,8 +2,11 @@
 // is plain data a level declares. Rows are real: a database stores the values a customer saved and returns them.
 import type { Row, Value } from './rows';
 
-/** `select` reads rows, `insert` saves the row the request carries, `apply` saves a row unless a newer one is there. */
-export type Verb = 'select' | 'insert' | 'apply';
+/**
+ * `select` reads rows, `insert` saves the row the request carries, `apply` saves it unless a newer one is there, and
+ * `delete` removes the request's row.
+ */
+export type Verb = 'select' | 'insert' | 'apply' | 'delete';
 
 /** How a condition compares a row's value with the one it is given. */
 export type Op = '=' | '≠' | '<' | '>' | '≤' | '≥';
@@ -120,6 +123,7 @@ export function sameRow(a: Row, b: Row) {
 export function sqlOf(s: Statement, key = 'id') {
 	if (s.verb === 'insert') return 'INSERT INTO ' + s.table;
 	if (s.verb === 'apply') return 'UPSERT INTO ' + s.table + ' IF NEWER';
+	if (s.verb === 'delete') return 'DELETE FROM ' + s.table + ' WHERE ' + key + ' = :' + key;
 	const where = s.where?.length ? s.where.map(conditionText).join(' AND ') : key + ' = :' + key;
 	return 'SELECT * FROM ' + s.table + ' WHERE ' + where + (s.limit ? ' LIMIT ' + s.limit : '');
 }

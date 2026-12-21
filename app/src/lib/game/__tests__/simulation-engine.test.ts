@@ -860,7 +860,7 @@ describe('live service', () => {
 		resumed.advanceTo(4000);
 		expect(outcome(resumed.world)).toEqual(outcome(scaled.world));
 	});
-	it('saves records: a cache told of each write stays fresh, one row lock is taken in turn, an index trades write work for a seek, and shards split the keys', () => {
+	it('saves records: one row lock is taken in turn, an index trades write work for a seek, and shards split the keys', () => {
 		const wire = (pairs: string[][]) => pairs.map(([from, to], i) => ({ id: 'c' + i, type: 'cable' as const, from, to }));
 		const { board: _board, ...rest } = setup();
 		const quiet = { ...rest, timeline: { events: [] }, goals: [{ meter: 'uptime' as const, atLeast: 95 }] };
@@ -880,20 +880,6 @@ describe('live service', () => {
 			again.advanceTo(until);
 			expect(outcome(again.world)).toEqual(outcome(whole.world));
 		};
-
-		// Readers and writers of the same keys, with a cache beside the database. Left alone, the cache serves what
-		// was saved before the write; told to drop the key on each write, it does not.
-		const mixed: LiveFloorSetup['classes'] = [
-			{ id: 'read', label: 'Reads', op: 'page', perSecond: 40, ...page, keys: 4 },
-			{ id: 'save', label: 'Saves', op: 'page', perSecond: 4, write: true, ...page, keys: 4 },
-		];
-		const cached = (writes: number): LiveFloorSetup => ({ ...quiet, classes: mixed,
-			start: floor({ level: 4 }, [{ id: 'redis', type: 'redis', at: { u: 14, v: 6 }, settings: { writes } }], [['app', 'redis']]) });
-		const around = LiveFloor.open(cached(0)), told = LiveFloor.open(cached(1));
-		expect(run(around, 4000).value('stale')).toBeGreaterThan(0);
-		expect(run(told, 4000).value('stale')).toBeLessThan(around.world.meters.value('stale')!);
-		expect(told.world.board.nodes.find(n => n.id === 'redis')!.cacheWrites).toBe('invalidate');
-		resumes(cached(1), 1777.5, 4000, told);
 
 		// Every save of one record holds its row for 40 ms: twenty a second can take turns, forty cannot.
 		const order = (perSecond: number): LiveFloorSetup => ({ ...quiet, start: floor({ level: 4 }),
@@ -948,7 +934,7 @@ describe('live service', () => {
 		const most = stale(grown, 4000);
 		expect(most).toBeGreaterThan(0);
 	});
-	it('answers by name over several public fibers, and makes one cache fetch serve everyone waiting for the same key', () => {
+	it('answers by name over several public fibers', () => {
 		const wire = (pairs: string[][]) => pairs.map(([from, to], i) => ({ id: 'c' + i, type: 'cable' as const, from, to }));
 		const { board: _board, ...rest } = setup();
 		const quiet = { ...rest, timeline: { events: [] }, goals: [{ meter: 'uptime' as const, atLeast: 95 }] };
@@ -993,26 +979,6 @@ describe('live service', () => {
 		drained.advanceTo(1900);
 		expect(through('app', drained)).toBe(0);
 		expect(through('app-2', drained)).toBeGreaterThan(50);
-
-		// Everyone asks for one key whose query is slow. A cache that fetches for itself sends each miss to the
-		// database; told to make one fetch per key, it sends one and the rest wait for it.
-		const stampede = (coalesce: number): LiveFloorSetup => ({ ...quiet,
-			classes: [{ id: 'feed', label: 'Feed', op: 'page', perSecond: 80, sizeMB: 0.1, hot: 1, keys: 300, promiseMs: 800, column: 'tag' }],
-			start: {
-				buildings: [
-					{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
-					{ id: 'app', type: 'nodejs', at: { u: 8, v: 0 }, settings: { level: 4 }, modules: servingLayout('app', 4, 4) },
-					{ id: 'redis', type: 'redis', at: { u: 16, v: 0 }, settings: { level: 4, readThrough: 1, coalesce, ttl: 1 } },
-					{ id: 'db', type: 'postgresql', at: { u: 24, v: 0 }, settings: { level: 1 } },
-				],
-				cables: wire([['modem', 'app'], ['app', 'redis'], ['redis', 'db']]),
-			} });
-		const herd = LiveFloor.open(stampede(0)), calm = LiveFloor.open(stampede(1));
-		herd.advanceTo(4000); calm.advanceTo(4000);
-		expect(through('db', calm)).toBeLessThan(through('db', herd) / 2);
-		expect(calm.world.engine.traces.some(t => t.steps.some(step => /^Wait for the fetch of key/.test(step.operation ?? '')))).toBe(true);
-		expect(calm.world.meters.value('uptime')).toBeGreaterThan(95);
-		resumes(stampede(1), 1234.5, 4000, calm);
 	});
 	it('copies a post to its readers in the request, or through a queue to workers that write the copies afterwards', () => {
 		const wire = (pairs: string[][]) => pairs.map(([from, to], i) => ({ id: 'c' + i, type: 'cable' as const, from, to }));
@@ -1123,17 +1089,15 @@ describe('live service', () => {
 			at('ethernet', 0, 3, 'up'), at('turn', 0, 2, 'up'), at('turn', 0, 1, 'up'), at('query', 0, 0, 'up', page ? { page } : undefined),
 			at('turn', 1, 1, 'down'), at(pack, 1, 2, 'down'), at('reply', 1, 3, 'right'),
 		];
-		const floor = (modules: ReturnType<typeof layout>, cache = false): FloorRecord => ({
+		const floor = (modules: ReturnType<typeof layout>): FloorRecord => ({
 			buildings: [
 				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
 				{ id: 'app', type: 'nodejs', at: { u: 8, v: 0 }, size: { tiles: 4, depth: 4 }, modules },
 				{ id: 'db', type: 'postgresql', at: { u: 18, v: 0 } },
-				...(cache ? [{ id: 'cache', type: 'redis', at: { u: 8, v: -8 } }] : []),
 			],
 			cables: [
 				{ id: 'in', type: 'cable', from: 'modem', to: 'app' },
 				{ id: 'query', type: 'cable', from: 'app', to: 'db' },
-				...(cache ? [{ id: 'look', type: 'cable' as const, from: 'app', to: 'cache' }] : []),
 			],
 		});
 		const { board: _board, ...rest } = setup();
@@ -1163,11 +1127,6 @@ describe('live service', () => {
 		const loose = open(floor(layout(true, 'turn')));
 		expect(loose.uptime).toBe(0);
 		expect(loose.trays.some(t => t.stop === 'loose-rows')).toBe(true);
-		// A cache keeps the page whole: a hit comes back as one tray and passes the Pack alone.
-		const cached = open(floor(layout(), true));
-		expect(cached.uptime).toBeGreaterThan(90);
-		expect(cached.trays.map(t => t.kinds)).toContain('ethernet turn turn query turn pack reply');
-		expect(cached.trays.map(t => t.kinds)).toContain('query turn pack reply');
 		// Rows saved on their way to the Pack go on from where they stood.
 		const whole: LiveFloorSetup = { ...feed, start: floor(layout()) };
 		const half = LiveFloor.replay(whole, [], 1203.5);
@@ -1479,6 +1438,123 @@ describe('live service', () => {
 		resumed.advanceTo(4000);
 		expect(outcome(resumed.world)).toEqual(outcome(kept.world));
 		expect(rows(resumed, 'copy')).toEqual(rows(kept, 'copy'));
+	});
+
+	it('fills a cache only by what modules and triggers do: a miss leaves by the failed lift, a Router tells it from other failures, and a DELETE or a trigger keeps it fresh', () => {
+		const at = (host: string) => (type: string, col: number, row: number, direction: 'up' | 'right' | 'down' | 'left', config?: PartConfig) =>
+			({ id: host + '/' + col + ',' + row, type, cell: { col, row }, direction, ...(config ? { config } : {}) });
+		const insert: Statement = { verb: 'insert', table: 'notes' }, select: Statement = { verb: 'select', table: 'notes' };
+		const drop: Statement = { verb: 'delete', table: 'notes' }, keep: Statement = { verb: 'apply', table: 'notes' };
+		const missesOnly: RouteRules = { rules: [{ when: [{ field: 'result', op: '=', value: 'miss' }], to: ['1'] }], otherwise: ['2'] };
+		const anyFailure: RouteRules = { otherwise: ['1'] };
+		// Saves: INSERT into the database, then DELETE the cached copy, then the Reply. `invalidate` false leaves the DELETE out.
+		const writer = (invalidate: boolean) => {
+			const w = at('writer');
+			return [w('ethernet', 0, 3, 'up'), w('turn', 0, 2, 'up'), w('turn', 0, 1, 'up'), w('query', 0, 0, 'up', { statement: insert }),
+				...(invalidate
+					? [w('turn', 1, 1, 'right'), w('turn', 2, 1, 'right'), w('turn', 3, 1, 'up'), w('query', 3, 0, 'up', { statement: drop }),
+						w('turn', 4, 1, 'down'), w('turn', 4, 2, 'down'), w('reply', 4, 3, 'right')]
+					: [w('turn', 1, 1, 'down'), w('turn', 1, 2, 'down'), w('reply', 1, 3, 'right')])];
+		};
+		// Loads: SELECT from the cache. A hit goes down to the Reply. A failure leaves by the failed lift into a Router: what its
+		// rules send left goes on to SELECT from the database and UPSERT the row into the cache, then to the Reply; the rest
+		// goes straight down to the Reply with nothing to send. `fill` false leaves the UPSERT out.
+		const reader = (routes: RouteRules, fill = true) => {
+			const r = at('reader');
+			return [r('ethernet', 0, 3, 'up'), r('turn', 0, 2, 'up'), r('turn', 0, 1, 'up'), r('query', 0, 0, 'up', { statement: select }),
+				r('turn', 1, 1, 'down'), r('turn', 1, 2, 'down'), r('reply', 1, 3, 'right'),
+				r('router', 2, 1, 'down', { routes }), r('turn', 3, 1, 'up'), r('query', 3, 0, 'up', { statement: select }),
+				...(fill ? [r('turn', 4, 1, 'right'), r('turn', 5, 1, 'right'), r('query', 6, 1, 'right', { statement: keep }), r('turn', 5, 2, 'left')]
+					: [r('turn', 4, 1, 'down'), r('turn', 4, 2, 'left')]),
+				...(fill ? [r('turn', 4, 2, 'left')] : []), r('turn', 3, 2, 'left'), r('turn', 2, 2, 'left')];
+		};
+		// A plain reader that asks the database alone.
+		const direct = () => servingLayout('reader', 4, 4, select);
+		const start = (o: { invalidate?: boolean; routes?: RouteRules; fill?: boolean; plain?: boolean; trigger?: boolean; db?: number; entries?: number } = {}): FloorRecord => ({
+			buildings: [
+				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+				{ id: 'edge', type: 'router', at: { u: 5, v: 0 }, config: { routes: { rules: [{ when: [{ field: 'endpoint', op: '=', value: 'POST /notes' }], to: ['writer'] }], otherwise: ['reader'] } } },
+				{ id: 'writer', type: 'nodejs', at: { u: 10, v: -8 }, size: { tiles: 6, depth: 4 }, settings: { level: 4 }, modules: writer(o.invalidate ?? true) },
+				{ id: 'reader', type: 'nodejs', at: { u: 10, v: 2 }, size: o.plain ? { tiles: 4, depth: 4 } : { tiles: 7, depth: 4 }, settings: { level: 4 },
+					modules: o.plain ? direct() : reader(o.routes ?? missesOnly, o.fill ?? true) },
+				{ id: 'db', type: 'postgresql', at: { u: 24, v: -4 }, settings: { level: o.db ?? 4 } },
+				{ id: 'redis', type: 'redis', at: { u: 24, v: 6 }, settings: { level: 2, ...(o.entries ? { entries: o.entries } : {}) } },
+				...(o.trigger ? [{ id: 'cdc', type: 'trigger', at: { u: 30, v: 0 } }] : []),
+			],
+			cables: [
+				{ id: 'in', type: 'cable', from: 'modem', to: 'edge' },
+				{ id: 'to-writer', type: 'cable', from: 'edge', to: 'writer' }, { id: 'to-reader', type: 'cable', from: 'edge', to: 'reader' },
+				{ id: 'w-save', type: 'cable', from: 'writer', to: 'db', ports: { from: 'writer/0,0' } },
+				...(o.invalidate ?? true ? [{ id: 'w-drop', type: 'cable' as const, from: 'writer', to: 'redis', ports: { from: 'writer/3,0' } }] : []),
+				...(o.plain ? [{ id: 'r-db', type: 'cable' as const, from: 'reader', to: 'db', ports: { from: 'reader/0,0' } }] : [
+					{ id: 'r-look', type: 'cable' as const, from: 'reader', to: 'redis', ports: { from: 'reader/0,0' } },
+					{ id: 'r-db', type: 'cable' as const, from: 'reader', to: 'db', ports: { from: 'reader/3,0' } },
+					...(o.fill ?? true ? [{ id: 'r-keep', type: 'cable' as const, from: 'reader', to: 'redis', ports: { from: 'reader/6,1' } }] : [])]),
+				...(o.trigger ? [{ id: 'events', type: 'cable' as const, from: 'db', to: 'cdc' }, { id: 'apply', type: 'cable' as const, from: 'cdc', to: 'redis' }] : []),
+			],
+		});
+		const { board: _board, ...rest } = setup([{ meter: 'uptime', atLeast: 95 }]);
+		const notes = (o: Parameters<typeof start>[0] = {}, loads = 40, rows = 32): LiveFloorSetup => ({
+			...rest, start: start(o), timeline: { events: [] }, meters: { windowMs: 1000 },
+			classes: [
+				{ id: 'save', label: 'Saves', op: 'page', write: true, endpoint: 'POST /notes', table: 'notes', perSecond: 4, sizeMB: 0.1, hot: 0, keys: rows, promiseMs: 300 },
+				{ id: 'load', label: 'Loads', op: 'page', endpoint: 'GET /notes/:id', table: 'notes', perSecond: loads, sizeMB: 0.1, hot: 0, keys: rows, promiseMs: 300 },
+			],
+			tables: [{ name: 'notes', key: 'id', owner: 'author', rows, columns: [{ name: 'text', values: ['fuel', 'valve', 'nozzle', 'strut'] }] }],
+			users: { count: rows / 2, slots: 2 },
+		});
+		const run = (floor: LiveFloorSetup, until = 5000) => { const live = LiveFloor.open(floor); live.advanceTo(until); return live; };
+		const reads = (live: LiveFloor, id: string) => live.world.traffic.stays.filter(stay => stay.node === id).length;
+		const kinds = (live: LiveFloor) => {
+			const grid = live.world.board.nodes.find(n => n.id === 'reader')!.program!.grid;
+			return live.world.traffic.walks!.filter(w => w.node === 'reader' && w.trace.end < 4900).map(w => w.trace.steps.map(s => grid[s.index]!.kind).join(' '));
+		};
+
+		// Cache-aside built from modules: cold keys take the long way once, then the cache answers them. Every save drops the
+		// cached copy, so customers reading back their save get it.
+		const aside = run(notes());
+		expect(aside.world.meters.value('uptime')).toBeGreaterThan(95);
+		expect(aside.world.meters.value('wrong')).toBe(0);
+		const walks = kinds(aside);
+		expect(walks).toContain('ethernet turn turn query turn turn reply');
+		expect(walks).toContain('ethernet turn turn query router turn query turn turn query turn turn turn turn turn reply');
+		// Redis never asks the database: every database read came from a Query cabled to it.
+		expect(aside.world.traffic.legs.some(l => l.from === 'redis' && l.to === 'db')).toBe(false);
+
+		// Without the DELETE, a save leaves the old copy in the cache and a customer reading it back sees the old row.
+		const stale = run(notes({ invalidate: false }));
+		expect(stale.world.meters.value('wrong')).toBeGreaterThan(0);
+		// A trigger on the database's event cable UPSERTs each saved row into the cache instead, and the copy stays fresh.
+		const cdc = run(notes({ invalidate: false, trigger: true }));
+		expect(cdc.world.meters.value('wrong')).toBe(0);
+		expect(cdc.world.meters.value('uptime')).toBeGreaterThan(95);
+		// Without the UPSERT nothing is ever kept: every read misses and goes on to the database.
+		const forgetful = run(notes({ fill: false }));
+		expect(kinds(forgetful).some(w => w === 'ethernet turn turn query turn turn reply')).toBe(false);
+		expect(reads(forgetful, 'db')).toBeGreaterThan(reads(aside, 'db') * 3);
+
+		// While Redis is down its Query fails as `down`, not as a miss: a Router that sends misses only lets those reads fail,
+		// and one that sends every failure on to the database keeps them answered.
+		const outage = { events: [{ at: 2000, event: { kind: 'outage' as const, target: 'redis', forMs: 1500 } }] };
+		const strict = run({ ...notes({ invalidate: false }), timeline: outage }, 3200);
+		const fallback = run({ ...notes({ invalidate: false, routes: anyFailure }), timeline: outage }, 3200);
+		const failedReads = (live: LiveFloor) => live.world.snapshot().problems.filter(p => p.reason.startsWith('Reply has no receipt or copy.')).length;
+		expect(failedReads(strict)).toBeGreaterThan(0);
+		expect(failedReads(fallback)).toBe(0);
+
+		// The trade, both ways. A database at one tier cannot carry the reads on its own; the cache takes most of them off it.
+		const busy = (o: Parameters<typeof start>[0]) => run(notes({ ...o, db: 1 }, 90));
+		expect(busy({ plain: true }).world.meters.value('uptime')).toBeLessThan(80);
+		expect(busy({}).world.meters.value('uptime')).toBeGreaterThan(95);
+		// With far more rows than the cache holds, nearly every read misses and takes the long way: an idle database answers sooner alone.
+		const wide = (o: Parameters<typeof start>[0]) => run(notes({ ...o, entries: 8 }, 20, 256));
+		expect(wide({ plain: true }).world.meters.value('p95')!).toBeLessThan(wide({}).world.meters.value('p95')!);
+
+		// A cache's copies and a tray between two Queries are saved with the run.
+		const whole = notes();
+		const half = LiveFloor.restore(whole, JSON.parse(JSON.stringify(LiveFloor.replay(whole, [], 2203.5).checkpoint())));
+		half.advanceTo(5000);
+		expect(outcome(half.world)).toEqual(outcome(aside.world));
 	});
 
 	it('runs a cron: every few seconds it sends its statement to the databases it is cabled to', () => {

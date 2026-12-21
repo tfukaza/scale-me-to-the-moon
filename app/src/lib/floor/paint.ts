@@ -559,7 +559,7 @@ function queue(c: CanvasRenderingContext2D, p: Point, count: number) {
 }
 
 /** What a Query asks, as the request it answers reads it: GET a row, POST a new one, PUT one copied from elsewhere. */
-const verbTag = { select: 'GET', insert: 'POST', apply: 'PUT' } as const;
+const verbTag = { select: 'GET', insert: 'POST', apply: 'PUT', delete: 'DEL' } as const;
 
 /** A tag over each set Query of a platform, naming its verb, at the cell the deck painter draws it on. */
 function verbTags(c: CanvasRenderingContext2D, platform: Platform) {

@@ -55,8 +55,6 @@ export interface BuildingDef extends PlaceableDef {
 		readonly kind: EngineKind;
 		readonly price: number;
 		readonly tier: Tier;
-		/** For caches: whether a miss is fetched by the cache or by the caller. */
-		readonly cacheMode?: 'read-through' | 'cache-aside';
 	};
 	/** A single gauge or terminal on a small plinth rather than a machine. */
 	readonly instrument?: true;

@@ -3,7 +3,7 @@ import type { Connections } from '../service/connections';
 import type { DatabaseWindow } from '../service/database-window';
 import type { Processor } from '../service/machine-service';
 import type { Records, StoredRecord } from '../service/records';
-import type { BufferedWrite, Hop, RequestEquipment, RequestPath } from '../service/request-path';
+import type { RequestEquipment, RequestPath } from '../service/request-path';
 import type { Board, Machine } from '../service/topology';
 import type { Trace } from '../service/workload';
 import type { Faults } from './faults';
@@ -13,24 +13,6 @@ import type { LockReservations } from '../resources/locks';
 
 /** A cache's copies, keyed `dataset/key`, oldest first. */
 export type CacheItems = Map<string, { record: StoredRecord; dataset: string; expires: number }>;
-/** Edits a write-behind cache has acknowledged and not yet written, keyed like its copies (`dataset/key`). */
-export type WriteBuffer = Map<string, BufferedWrite>;
-/**
- * A fetch a cache has under way for one key, and the requests for that key that wait for it instead of each asking
- * the database. Plain data, saved with the run.
- */
-export interface Flight { leader: number; cache: string; waiting: { trace: Trace; hop: Hop; since: number }[] }
-/** Ends the fetch `id`: everyone who waited for it looks in the cache again at `at`. */
-export function landFlight(k: Pick<Kernel, 'flights' | 'schedule' | 'traffic'>, id: string, at: number) {
-	const flight = k.flights.get(id);
-	if (!flight) return;
-	k.flights.delete(id);
-	for (const { trace, hop, since } of flight.waiting) {
-		k.traffic?.stay(trace, flight.cache, since, since, at);
-		k.schedule(at, { kind: 'arrival', trace, hop });
-	}
-}
-
 /** One machine's processor and how many connections it refused this second. Plain data, saved with the run. */
 export interface ServiceState extends Processor {
 	/** New connections a database refused this second. */
@@ -64,8 +46,6 @@ export interface Floor extends RequestEquipment {
 	views?: ViewCounts;
 	/** Every database's row locks. */
 	locks: LockReservations;
-	/** The fetches caches have under way, by `cache|dataset/key`, where a cache makes one fetch serve every waiting request. */
-	flights: Map<string, Flight>;
 	/**
 	 * Splits a request in two: returns a second tray of it, a packet of its own for the same customer. The customer's
 	 * outcome is the first answer either brings back, or a failure once neither can.
@@ -89,13 +69,11 @@ export interface Floor extends RequestEquipment {
 	queued(id: string): number;
 }
 
-/** A floor that serves a publication: its records, caches and write buffers. */
+/** A floor that serves a publication: its records and caches. */
 export interface Host extends Floor {
 	records: Records;
 	cache(id: string): CacheItems;
 	lookup?(trace: Trace, hit: boolean, cache: string, at: number): void;
-	/** The write buffer of a write-behind cache. Without it, write-behind edits are refused. */
-	writeBuffer?(id: string): WriteBuffer;
 }
 
 /** What a station can reach: everything the model supplies, plus the request path every station sends on. */

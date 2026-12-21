@@ -6,7 +6,7 @@ import type { RequestClass } from '../game/service/workload';
 import type { LiveEvent } from '../game/live/timeline';
 import type { BuildingType } from '../game/placeables/catalog';
 import type { LiveChapter, LiveLevel } from './level';
-import { building, endpointPlatform, loadPort, savePort } from '../game/placeables/layouts';
+import { building, endpointPlatform, loadPort, savePort, servingLayout } from '../game/placeables/layouts';
 
 const cable = (id: string, from: string, to: string): CableRecord => ({ id, type: 'cable', from, to });
 
@@ -43,8 +43,12 @@ function catalogStore(n: number, back: readonly BuildingRecord[], to: readonly s
 
 const appIds = ['nodejs', 'nodejs-2', 'nodejs-3', 'nodejs-4', 'nodejs-5', 'nodejs-6'];
 /** The dock, NGINX and `n` server platforms behind it, each cabled to every id in `to`. */
-function store(n: number, back: readonly BuildingRecord[], to: readonly string[], extra: readonly CableRecord[] = []): FloorRecord {
-	const apps = appIds.slice(0, n).map((id, i) => building(id, 'nodejs', 11, -3 * (n - 1) + 6 * i));
+function store(n: number, back: readonly BuildingRecord[], to: readonly string[], extra: readonly CableRecord[] = [], cols?: number): FloorRecord {
+	const apps = appIds.slice(0, n).map((id, i) => {
+		const record = building(id, 'nodejs', 11, -3 * (n - 1) + 6 * i);
+		// A wider platform leaves room beside the serving modules to fit more.
+		return cols ? { ...record, size: { tiles: cols, depth: 4 }, modules: servingLayout(id, cols, 4) } : record;
+	});
 	let k = 0;
 	const next = () => 'cable-' + ++k;
 	return {
@@ -91,9 +95,10 @@ export const junior: LiveChapter = {
 		{
 			id: 'viral-product', title: 'The viral product',
 			brief: 'Every few seconds one part goes viral: traffic jumps two and a half times and nine in ten pages ask for the same product. PostgreSQL tops out at tier 4, about 240 queries a second, and the rush asks for 300. A cache answers a repeated question without asking the database.',
-			hints: ['Place Redis and cable every platform to it. The platforms check Redis first and ask PostgreSQL only on a miss.',
-				'Three platforms answer about 285 pages a second. The rush needs a fourth.'],
-			start: store(3, [building('postgresql', 'postgresql', 18, 0, 4)], ['postgresql']),
+			hints: ['Redis answers only what a Query asks it. Fit a Query that asks Redis first; its failed lift carries a miss on to a Router set to send misses aside, then to a Query on PostgreSQL and a Query that keeps the row in Redis, before a Reply.',
+				'A miss walks three Queries and is slower than asking PostgreSQL alone, so most pages must hit: give Redis room for every product in its settings.',
+				'The platforms do the work of every module a page crosses. The rush needs a fourth.'],
+			start: store(3, [building('postgresql', 'postgresql', 22, 0, 4)], ['postgresql'], [], 7),
 			palette: [...web, 'redis'],
 			workload: [pages(120, 0.2, 200)],
 			timeline: {

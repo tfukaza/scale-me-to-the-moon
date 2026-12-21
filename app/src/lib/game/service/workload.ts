@@ -1,5 +1,4 @@
 import type { Kind } from './topology';
-import type { CacheLookup } from './cache-policy';
 import type { InstalledHop } from './connections';
 import type { Row, Value } from '../resources/rows';
 import type { Statement } from '../resources/statement';
@@ -141,8 +140,14 @@ export interface Trace {
 	tableRows?: number;
 	/** Feeds a post is copied to. See `RequestClass.fanOut`. */
 	fanOut?: number;
-	/** The cache fetch this request leads, which others wait on. See `Flight`. */
-	flight?: string;
+	/**
+	 * How the last thing asked of a store went: `ok`, or why it failed. `miss`: the store holds no such key. `busy`: it
+	 * was too busy to take the request. `timeout`: it waited too long. `down`: it has no power. `refused`: it would
+	 * not do what was asked. A platform's Router reads it as the request's `result`.
+	 */
+	outcome?: Outcome;
+	/** Why the first Query that failed on the current platform failed, kept when the tray rides on from its failed lift. */
+	setback?: string;
 	/** The store that answered holds one shard of its table. */
 	shard?: boolean;
 	/** Rows the customer's page lists, when more than one. See `RequestClass.rows`. */
@@ -166,7 +171,6 @@ export interface Trace {
 	expectedDataset?: string;
 	acknowledgedVersions?: Readonly<Record<string, number>>;
 	stale?: boolean;
-	cacheLookup?: CacheLookup;
 	committed?: boolean;
 	status?: number;
 	version: number;
@@ -178,12 +182,17 @@ export interface Trace {
  * Whether the request is saving at the store it is on its way to. A Call with a statement decides by its verb; one
  * without does what the request asks.
  */
+/** What became of a request's last query: see `Trace.outcome`. */
+export const outcomes = ['ok', 'miss', 'busy', 'timeout', 'down', 'refused'] as const;
+export type Outcome = typeof outcomes[number];
+
 export const saving = (t: Pick<Trace, 'statement' | 'kind'>) => t.statement ? t.statement.verb !== 'select' : t.kind === 'edit';
 /** The fields of a request a Router's rules can test, by name. */
-export const requestFieldNames: readonly string[] = ['endpoint', 'verb', 'key', 'customer', 'loaded'];
+export const requestFieldNames: readonly string[] = ['endpoint', 'verb', 'key', 'customer', 'loaded', 'result'];
 /**
  * The value request `t` gives for `field`: the endpoint it names, the verb of the statement it carries (or a plain
- * save or read), its row's key, the customer it is for, whether it carries a row, or a value of that row.
+ * save or read), its row's key, the customer it is for, whether it carries a row, how its last query went (`outcome`),
+ * or a value of that row.
  */
 export function requestField(t: Trace, field: string): Value | undefined {
 	switch (field) {
@@ -192,6 +201,7 @@ export function requestField(t: Trace, field: string): Value | undefined {
 		case 'key': return t.key;
 		case 'customer': return t.user;
 		case 'loaded': return t.body !== undefined;
+		case 'result': return t.outcome;
 	}
 	return t.body?.[field];
 }

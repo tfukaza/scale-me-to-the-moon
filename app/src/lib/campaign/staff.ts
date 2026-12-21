@@ -6,7 +6,7 @@ import type { RequestClass } from '../game/service/workload';
 import type { BuildingType } from '../game/placeables/catalog';
 import type { LiveEvent } from '../game/live/timeline';
 import type { LiveChapter } from './level';
-import { building } from '../game/placeables/layouts';
+import { building, cacheAsideCables, cacheAsidePlatform } from '../game/placeables/layouts';
 
 const cable = (id: string, from: string, to: string): CableRecord => ({ id, type: 'cable', from, to });
 
@@ -15,15 +15,15 @@ const lookups = (perSecond: number): RequestClass =>
 	({ id: 'lookups', label: 'Schematic lookups', op: 'page', perSecond, sizeMB: 0.1, hot: 0.5, keys: 60, promiseMs: 200 });
 
 const appIds = ['nodejs', 'nodejs-2', 'nodejs-3', 'nodejs-4'];
-/** The dock, NGINX, `n` platforms and Redis in front of PostgreSQL at `pgTier`. */
+/** The dock, NGINX, `n` platforms that read through Redis (cache-aside, room for every schematic) and PostgreSQL at `pgTier`. */
 function fleet(n: number, pgTier: number): FloorRecord {
-	const apps = appIds.slice(0, n).map((id, i) => building(id, 'nodejs', 11, -3 * (n - 1) + 6 * i));
+	const apps = appIds.slice(0, n).map((id, i) => cacheAsidePlatform(id, 11, -3 * (n - 1) + 6 * i));
 	let k = 0;
 	const next = () => 'cable-' + ++k;
 	return {
 		buildings: [building('modem', 'modem', 0, 0), building('nginx', 'nginx', 5, 0), ...apps,
-			building('redis', 'redis', 18, -5), building('postgresql', 'postgresql', 18, 3, pgTier)],
-		cables: [cable(next(), 'modem', 'nginx'), ...apps.flatMap(a => [cable(next(), 'nginx', a.id), cable(next(), a.id, 'redis'), cable(next(), a.id, 'postgresql')])],
+			{ ...building('redis', 'redis', 22, -5), settings: { entries: 64, ttl: 60 } }, building('postgresql', 'postgresql', 22, 3, pgTier)],
+		cables: [cable(next(), 'modem', 'nginx'), ...apps.flatMap(a => [cable(next(), 'nginx', a.id), ...cacheAsideCables(a.id, 'redis', 'postgresql').map(c => ({ ...c, id: next() }))])],
 	};
 }
 

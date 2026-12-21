@@ -4,11 +4,13 @@
 	import type { TableDef } from '$lib/game/resources/statement';
 	import type { EventName } from '$lib/game/service/request-path';
 	import { requestFieldNames } from '$lib/game/service/workload';
+	import { defaultCachePolicy } from '$lib/game/service/cache-policy';
 	import ModuleSettings from './ModuleSettings.svelte';
 	import RouteRulesEditor from './RouteRulesEditor.svelte';
 
 	/**
-	 * The controls of a building that has any beyond its tier: whether a PostgreSQL takes saves, what a Trigger reacts
+	 * The controls of a building that has any beyond its tier: whether a PostgreSQL takes saves, how long a cache keeps
+	 * copies and how many it holds, what a Trigger reacts
 	 * to and sends, how often a Cron runs and what it sends, and where a Router building or a data router sends each
 	 * request or query.
 	 * It reports each change; the floor applies it.
@@ -27,9 +29,11 @@
 	const config = $derived(building.config);
 	const every = $derived(Math.max(1, building.setting('every', 1)));
 	const above = $derived(Math.max(1, building.setting('above', 10)));
+	const ttl = $derived(building.setting('ttl') || defaultCachePolicy.ttl);
+	const entries = $derived(building.setting('entries') || defaultCachePolicy.entries);
 
 	const events: readonly { on: 'change' | EventName | undefined; label: string; help: string }[] = [
-		{ on: undefined, label: 'Copy rows', help: 'Copies each changed row to the databases it is cabled to.' },
+		{ on: undefined, label: 'Copy rows', help: 'Copies each changed row to the databases and caches it is cabled to.' },
 		{ on: 'change', label: 'Row saved', help: 'A database it listens to saved a row.' },
 		{ on: 'down', label: 'Goes down', help: 'A building it listens to lost power.' },
 		{ on: 'up', label: 'Comes back', help: 'A building it listens to has power again.' },
@@ -57,6 +61,20 @@
 		</div>
 		<p>A read-only database answers reads and refuses saves. Only a Trigger's UPSERTs change its rows.</p>
 	</fieldset>
+{:else if kind === 'cache'}
+	<fieldset class="settings" data-ui="building.cache">
+		<legend>Keeps copies {ttl} s</legend>
+		<div class="row" role="group" aria-label="TTL">
+			<button type="button" disabled={ttl <= 1} onclick={() => onset('ttl', ttl - 1)}>− 1 s</button>
+			<button type="button" onclick={() => onset('ttl', ttl + 1)}>+ 1 s</button>
+		</div>
+		<p>Holds {entries} copies. When full, the least recently used goes.</p>
+		<div class="row" role="group" aria-label="Memory">
+			<button type="button" disabled={entries <= 8} onclick={() => onset('entries', entries / 2)}>÷ 2</button>
+			<button type="button" disabled={entries >= 1024} onclick={() => onset('entries', entries * 2)}>× 2</button>
+		</div>
+		<p>It never fetches anything itself. Queries fill it: SET after a miss, DELETE after a save, or a Trigger's UPSERT.</p>
+	</fieldset>
 {:else if kind === 'trigger'}
 	<fieldset class="settings" data-ui="building.trigger">
 		<legend>Reacts to</legend>
@@ -67,7 +85,7 @@
 		</div>
 		<p>Cable any building into the Trigger to hear its events.</p>
 		{#if config?.on === undefined}
-			<p>Sends an UPSERT of each changed row to each database it is cabled to.</p>
+			<p>Sends an UPSERT of each changed row to each database and cache it is cabled to.</p>
 			<div class="row" role="group" aria-label="Snapshot">
 				<button type="button" aria-pressed={!!building.setting('snapshot', 1)} onclick={() => onset('snapshot', 1)}>Copy existing rows first</button>
 				<button type="button" aria-pressed={!building.setting('snapshot', 1)} onclick={() => onset('snapshot', 0)}>Changes only</button>

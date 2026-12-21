@@ -75,7 +75,7 @@ export const buildings = {
 
 	// Caches, queues and pools
 	redis: building({ name: 'Redis', category: 'Storage', roles: ['cache'], footprint: small, art: 'redis', badge: 'redis',
-		inputs: ['query'], outputs: ['query'], shop: { kind: 'cache', price: 5, tier: 'New Grad', cacheMode: 'cache-aside' } }),
+		inputs: ['query'], outputs: ['query'], shop: { kind: 'cache', price: 5, tier: 'New Grad' } }),
 	pgbouncer: building({ name: 'PgBouncer', category: 'Storage', roles: ['app'], footprint: small, art: 'pgbouncer',
 		badge: 'pgbouncer', inputs: ['query'], outputs: ['query'], shop: { kind: 'pooler', price: 3, tier: 'New Grad' } }),
 	rabbitmq: building({ name: 'RabbitMQ', category: 'Compute', roles: ['queue'], footprint: small, art: 'rabbitmq',
@@ -127,7 +127,7 @@ export const modules = {
 	turn: { name: 'Belt / Turn', durationMs: 4 },
 	reply: { name: 'Reply', durationMs: 7 },
 	empty: { name: 'Empty reply', durationMs: 7 },
-	query: { name: 'Query', durationMs: 10 },
+	query: { name: 'Query', durationMs: 5 },
 	router: { name: 'Router', durationMs: 8 },
 	pack: { name: 'Pack / Assembler', durationMs: 8 },
 	splitter: { name: 'Splitter', durationMs: 8 },

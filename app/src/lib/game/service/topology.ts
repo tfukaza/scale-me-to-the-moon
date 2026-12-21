@@ -2,26 +2,6 @@ import { engineKinds, feeds, type EngineKind } from '../placeables/engine-kinds'
 import type { ServiceArt } from '../placeables/service-art';
 export const machines = engineKinds;
 export type Kind = EngineKind;
-export type CacheMode = 'read-through' | 'cache-aside';
-/**
- * What a cache does when a record it holds is edited:
- * - `around` (write-around): the edit goes to the database only and the cached copy stays until it expires.
- * - `invalidate`: after the commit, the writer deletes the cached copy, so the next read misses and refetches.
- * - `through` (write-through): the edit updates the database and the cached copy before it is acknowledged.
- * - `behind` (write-behind, write-back): the cache accepts the edit, acknowledges it at once and writes it to
- *   the database later, coalescing repeated edits. Edits not yet written are lost if the cache goes down.
- */
-/** What a cache does when its caller saves a record, in the order a building's `writes` setting counts them. */
-export const cacheWritePolicies = ['around', 'invalidate', 'through', 'behind'] as const;
-export type CacheWrites = typeof cacheWritePolicies[number];
-export const defaultFlushMs = 1000;
-export function cacheWrites(machine: Machine): CacheWrites {
-	return machine.kind === 'cache' ? machine.cacheWrites ?? 'around' : 'around';
-}
-/** Whether a cache fetches misses from the stores it is cabled to. See `Machine.cacheMode`. */
-export function readsThrough(machine: Machine) {
-	return machine.kind === 'cache' && machine.cacheMode !== 'cache-aside';
-}
 /**
  * A database connection pooler such as PgBouncer. It sits between callers and their database and passes
  * each query through on a pooled connection, so data lookups see through it to the stores behind it.
@@ -60,17 +40,8 @@ export interface Machine {
 	art?: ServiceArt;
 	writerId?: string;
 	fiberSlot?: number;
+	/** A cache's TTL in seconds, the copies it holds, and which it drops when full (least recently used by default). */
 	cachePolicy?: { ttl: number; entries: number; eviction?: 'fifo' | 'lru' };
-	/**
-	 * How a cache fills on a miss. `read-through` caches fetch from the store they are cabled to.
-	 * `cache-aside` caches (Redis) never talk to a database: the caller queries its own store on a miss,
-	 * so a cable from the cache to a store carries no traffic. Boards that predate this field read through.
-	 */
-	cacheMode?: CacheMode;
-	/** How edits treat this cache's copy of a record. Boards without it write around the cache. */
-	cacheWrites?: CacheWrites;
-	/** For write-behind caches: how often buffered edits are written to the database. */
-	flushMs?: number;
 	/** Connection pool a caller keeps per database: PgBouncer's server pool size and how long clients may wait. */
 	connections?: { pool: number; waitMs: number };
 	/** A job queue's lane: it takes only jobs of this lane. Unset, it takes every job. */
@@ -81,8 +52,6 @@ export interface Machine {
 	slots?: number;
 	/** PostgreSQL `max_connections`: open connections the database accepts before it refuses new ones. */
 	maxConnections?: number;
-	/** A cache that fetches its own misses makes one fetch per key and has later requests for it wait for that one. */
-	coalesce?: boolean;
 	/** A public fiber's share of new DNS answers beside the floor's other fibers. 0 takes it out of the answers. */
 	weight?: number;
 	/** The table a database holds, by name, on a floor that declares its tables (`Board.tables`). */

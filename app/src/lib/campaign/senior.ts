@@ -8,7 +8,7 @@ import type { BuildingType } from '../game/placeables/catalog';
 import type { LiveEvent } from '../game/live/timeline';
 import type { LiveChapter } from './level';
 import type { TableDef } from '../game/resources/statement';
-import { building } from '../game/placeables/layouts';
+import { building, cacheAsideCables, cacheAsidePlatform } from '../game/placeables/layouts';
 
 const wire = (from: string, to: string): Omit<CableRecord, 'id'> => ({ type: 'cable', from, to });
 function floor(buildings: readonly BuildingRecord[], cables: readonly Omit<CableRecord, 'id'>[]): FloorRecord {
@@ -44,11 +44,11 @@ const firstCables = [wire('modem', 'nodejs'), wire('nodejs', 'postgresql'), wire
 const pipeline = [building('rabbitmq', 'rabbitmq', 11, 10), building('ffmpeg', 'ffmpeg', 16, 11), building('ffmpeg-2', 'ffmpeg', 19, 11)];
 const pipelineCables = [wire('nodejs', 'rabbitmq'), wire('rabbitmq', 'ffmpeg'), wire('rabbitmq', 'ffmpeg-2'), wire('ffmpeg', 's3'), wire('ffmpeg-2', 's3')];
 
-/** The viral design: Cloudflare in front, NGINX over two platforms, Redis for the hot page. */
-const viralDesign = [...firstDesign, ...pipeline, building('cloudflare', 'cloudflare', 3, -5), building('nginx', 'nginx', 3, 4),
-	building('redis', 'redis', 11, -10), building('nodejs-2', 'nodejs', 5, 10)];
-const viralCables = [wire('modem', 'cloudflare'), wire('cloudflare', 'nginx'), wire('nginx', 'nodejs'), wire('nginx', 'nodejs-2'),
-	...['nodejs', 'nodejs-2'].flatMap(a => [wire(a, 'postgresql'), wire(a, 's3'), wire(a, 'redis'), wire(a, 'rabbitmq')]),
+/** The viral design: Cloudflare in front, NGINX over three platforms that read watch pages through Redis (cache-aside). */
+const viralDesign = [modem, cacheAsidePlatform('nodejs', 7, 0), postgres, s3, ...pipeline, building('cloudflare', 'cloudflare', 3, -5), building('nginx', 'nginx', 3, 4),
+	building('redis', 'redis', 11, -10), cacheAsidePlatform('nodejs-2', 2, 10), cacheAsidePlatform('nodejs-3', 2, 15)];
+const viralCables = [wire('modem', 'cloudflare'), wire('cloudflare', 'nginx'), ...['nodejs', 'nodejs-2', 'nodejs-3'].flatMap(a => [wire('nginx', a),
+	...cacheAsideCables(a, 'redis', 'postgresql'), wire(a, 's3'), wire(a, 'rabbitmq')]),
 	...pipelineCables.filter(c => c.from !== 'nodejs')];
 
 const web: BuildingType[] = ['nodejs', 'nginx', 'postgresql', 's3'];
@@ -66,12 +66,11 @@ const regional = [
 ];
 /** In the drill the database holds the videos table and the platforms' Query modules select from it. */
 const videos: TableDef = { name: 'videos', key: 'id', rows: 256, columns: [{ name: 'title', values: ['Bread', 'Stock', 'Knife skills', 'Dumplings', 'Pie crust'] }, { name: 'minutes', range: [2, 20] }] };
-const selectVideo = { verb: 'select', table: 'videos' } as const;
-const inSiteA = [building('nodejs', 'nodejs', 15, -7, undefined, selectVideo), building('nodejs-2', 'nodejs', 15, -13, undefined, selectVideo), building('postgresql', 'postgresql', 22, -7),
-	building('redis', 'redis', 22, -13)];
+const inSiteA = [cacheAsidePlatform('nodejs', 15, -7, undefined, videos.name), cacheAsidePlatform('nodejs-2', 15, -13, undefined, videos.name), building('postgresql', 'postgresql', 23, -7),
+	building('redis', 'redis', 23, -13)];
 const drillCables = [
 	wire('modem', 'cloudflare'), wire('cloudflare', 'nginx'), wire('nginx', 'nodejs'), wire('nginx', 'nodejs-2'),
-	...['nodejs', 'nodejs-2'].flatMap(a => ['postgresql', 'redis', 's3', 'rabbitmq', 'kafka'].map(t => wire(a, t))),
+	...['nodejs', 'nodejs-2'].flatMap(a => [...cacheAsideCables(a, 'redis', 'postgresql'), ...['s3', 'rabbitmq', 'kafka'].map(t => wire(a, t))]),
 	wire('rabbitmq', 'ffmpeg'), wire('rabbitmq', 'ffmpeg-2'), wire('ffmpeg', 's3'), wire('ffmpeg-2', 's3'), wire('kafka', 'clickhouse'),
 ];
 
@@ -108,7 +107,8 @@ export const senior: LiveChapter = {
 			id: 'video-goes-viral', title: 'A video goes viral',
 			brief: 'A ten-minute bread video is everywhere. Five times as many viewers arrive in waves, and four in five want that one video. A CDN keeps copies of popular files near viewers and passes the rest to the origin; Redis keeps the hot watch page. Stay within $70 an hour.',
 			hints: ['Put Cloudflare between the dock and the rest of the site: cable the dock to Cloudflare and Cloudflare to the server platform.',
-				'Cable the platform to Redis for the watch page. A second platform behind NGINX covers the misses.'],
+				'Redis only answers what it is asked. On the platform, a Query asks Redis first; a miss leaves by its failed lift, so send it on to a Query on PostgreSQL and then to a Query that keeps the row in Redis, before the Reply.',
+				'A miss takes three Queries on the platform, and the platform does the work of each. More platforms behind NGINX share it.'],
 			start: floor([...firstDesign, ...pipeline], [...firstCables, ...pipelineCables]),
 			palette: edge,
 			workload: [watchPage(90, 0.8), segment(140, 0.8), upload(2.5, 120, 1000)],
@@ -133,8 +133,8 @@ export const senior: LiveChapter = {
 		{
 			id: 'zone-drill', title: 'Zone drill',
 			brief: 'The cloud provider runs a drill: Site A loses power, then Site B. Every platform, database and cache stands in Site A, so the first blackout takes the whole site down. The load balancer, CDN and managed services span both sites. Requests in flight on a machine that loses power are lost, so keep 90% on time and stay within $120 an hour.',
-			hints: ['Build in Site B: a server platform behind NGINX, a second PostgreSQL and Redis. Nobody edits watch pages here, so the second database already holds the same videos table.',
-				'Cable the new platform to that PostgreSQL, Redis, S3, RabbitMQ and Kafka, and set its Query to SELECT from videos. It answers watch pages while Site A is dark.',
+			hints: ['Build in Site B: a server platform behind NGINX, a second PostgreSQL and a second Redis. Nobody edits watch pages here, so the second database already holds the same videos table.',
+				'Fit the new platform like the Site A ones: a Query asks its Redis first, and a miss goes on to a Query on its PostgreSQL and one that keeps the row in Redis. Cable it to S3, RabbitMQ and Kafka too. It answers watch pages while Site A is dark.',
 				'While Site A is dark, the Site B platform carries every request alone: size its tier for the whole load.',
 				'Moving everything to Site B fails when Site B goes dark.'],
 			start: floor([...regional, ...inSiteA], drillCables),

@@ -2,7 +2,7 @@ import type { InstalledHop } from '../service/connections';
 import type { Hop } from '../service/request-path';
 import type { Machine } from '../service/topology';
 import type { Trace } from '../service/workload';
-import { cacheIsLive } from '../service/cache-policy';
+import { live as cacheIsLive } from '../resources/cache';
 import type { Capacity, Kernel } from '../engine/kernel';
 import type { ReplyContext, Station } from '../engine/station';
 import { serveInTurn } from './processor';
