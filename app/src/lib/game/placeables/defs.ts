@@ -72,8 +72,10 @@ export interface DeckDef {
 }
 
 export interface ModuleDef extends PlaceableDef {
-	/** Packets cross a module in this many simulated milliseconds. */
-	readonly durationMs: number;
+	/** How long a tray takes to travel onto the module from the one before, in simulated ms at CPU speed 1. */
+	readonly moveMs: number;
+	/** How long the module works on a tray once it is there, in simulated ms at CPU speed 1. */
+	readonly workMs: number;
 }
 
 export interface CableDef extends PlaceableDef {

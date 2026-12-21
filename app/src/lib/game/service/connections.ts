@@ -90,6 +90,8 @@ export class Connections {
 		}
 	}
 	machine(id: string) { return this.machines.get(id); }
+	/** Every installed machine. */
+	get nodes() { return this.machines.values(); }
 	wire(a: string,b: string) { return this.cables.get(a + '>' + b); }
 	repliesBlocked(from: string, to: string) { return this.blockedReplies.has(from + '>' + to); }
 	hop(from: string, to: string): InstalledHop {

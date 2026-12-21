@@ -28,6 +28,8 @@ export interface MachineState extends ServiceState {
 	runs?: number;
 	/** For a trigger, what it last saw of each building it listens to: 1 when up, plus 2 when busy. */
 	seen?: Record<string, number>;
+	/** For a server platform, the trays on its modules and waiting for them. */
+	deck?: import('../stations/trays').PlatformDeck;
 }
 
 /**
@@ -65,7 +67,7 @@ export interface Floor extends RequestEquipment {
 	lostAt(id: string, from: number, until: number): number | undefined;
 	/** What machine `id` remembers between events: plain data saved with the run. */
 	memory(id: string): MachineState;
-	/** Requests waiting at machine `id` for its processor right now. */
+	/** Requests waiting at machine `id` for its processor, or in a platform's Ethernet buffers, right now. */
 	queued(id: string): number;
 }
 

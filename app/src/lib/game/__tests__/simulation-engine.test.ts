@@ -1202,16 +1202,20 @@ describe('live service', () => {
 			],
 			cables: [{ id: 'in', type: 'cable', from: 'modem', to: 'app' }, { id: 'query', type: 'cable', from: 'app', to: 'db' }],
 		});
-		const joined = run(gather('merge'));
+		// A Merge seats one request at a time: it is kept for the second tray while the database answers, so it carries fewer requests than a belt.
+		const fewer = rest.classes.map(c => ({ ...c, perSecond: 12 }));
+		const joined = run(gather('merge'), fewer);
 		expect(joined.uptime).toBeGreaterThan(90);
-		const waited = joined.trays.find(t => t.steps.at(-1)?.merge && !t.mergeInputs)!;
-		const one = joined.trays.find(t => t.mergeInputs)!;
-		expect(joined.kinds(waited.steps)).toBe('splitter merge');
-		expect(waited.parkedAtMerge).toBe(false);
+		// The empty tray waits in its seat, the answered one joins it, and their two records end where the one tray's begins.
+		const first = joined.trays.find(t => t.steps.at(-1)?.merge?.lane !== undefined)!;
+		const seated = joined.trays.filter(t => t.end === first.end && t.steps.at(-1)?.merge?.lane !== undefined);
+		const one = joined.trays.find(t => t.at === first.end && t.steps[0]?.merge?.received === 2)!;
+		expect(seated.map(t => joined.kinds(t.steps)).sort()).toEqual(['splitter merge', 'splitter turn query turn merge']);
 		expect(joined.kinds(one.steps)).toBe('merge turn reply');
-		expect(one.mergeInputs!.map(t => joined.kinds(t.steps))).toEqual(['splitter merge', 'splitter turn query turn merge']);
+		expect(new Set(seated.map(t => t.steps.at(-1)!.merge!.lane)).size).toBe(2);
+		expect(one.initial).toBeDefined();
 		// A belt in the Merge's place lets the empty tray through first: it reaches the Reply with nothing and stops there.
-		expect(run(gather('turn')).trays.some(t => t.stop === 'no-value')).toBe(true);
+		expect(run(gather('turn'), fewer).trays.some(t => t.stop === 'no-value')).toBe(true);
 
 		// A page of two stores' records needs a Call on each. With one Call it is turned away.
 		const two = (second: boolean): FloorRecord => ({
@@ -1235,7 +1239,7 @@ describe('live service', () => {
 		expect(run(two(false), both).uptime).toBe(0);
 
 		// Trays saved apart, one of them waiting in the Merge, meet again after a restore.
-		const whole: LiveFloorSetup = { ...feed, start: gather('merge') };
+		const whole: LiveFloorSetup = { ...feed, classes: fewer, start: gather('merge') };
 		for (const stop of [1203.5, 1850.25]) {
 			const half = LiveFloor.replay(whole, [], stop);
 			const resumed = LiveFloor.restore(whole, JSON.parse(JSON.stringify(half.checkpoint())));
@@ -1749,6 +1753,118 @@ describe('live service', () => {
 		expect(outcome(resumed.world)).toEqual(outcome(all.world));
 	});
 
+	it('runs a platform as a factory: a tray takes the travel and work of each module in turn, one tray to a module, and CPU speed quickens the deck alone', () => {
+		const at = (type: string, col: number, row: number) => ({ id: 'app/' + col + ',' + row, type, cell: { col, row }, direction: 'right' as const });
+		// An Ethernet, `belts` belts and a Reply in a row.
+		const row = (belts: number) => [at('ethernet', 0, 1), ...Array.from({ length: belts }, (_, i) => at('turn', i + 1, 1)), at('empty', belts + 1, 1)];
+		const { board: _board, ...rest } = setup();
+		const floor = (belts: number, perSecond: number, o: { level?: number; far?: boolean } = {}): LiveFloorSetup => ({
+			...rest, timeline: { events: [] }, classes: [{ ...rest.classes[0], perSecond }],
+			start: {
+				buildings: [
+					{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+					{ id: 'app', type: 'nodejs', at: o.far ? { u: 30, v: -14 } : { u: 8, v: 0 }, size: { tiles: belts + 2, depth: 3 }, modules: row(belts),
+						...(o.level ? { settings: { level: o.level } } : {}) },
+				],
+				cables: [{ id: 'in', type: 'cable', from: 'modem', to: 'app' }],
+			},
+		});
+		const play = (setup: LiveFloorSetup, until: number) => {
+			const live = LiveFloor.open(setup);
+			live.advanceTo(until);
+			return live;
+		};
+		const trays = (live: LiveFloor) => live.world.traffic.walks!.map(w => w.trace).filter(t => Number.isFinite(t.end));
+		const times = (live: LiveFloor) => trays(live).map(t => t.steps.map(s => [s.index, s.arrive, s.start, s.moved, s.worked, s.end]));
+		const hop = (live: LiveFloor) => { const leg = live.world.traffic.legs.find(l => l.cable === 'modem>app' && !l.reply)!; return leg.t1 - leg.t0; };
+		// A tray nothing was in the way of: every module took it the moment it asked.
+		const clear = (live: LiveFloor) => trays(live).find(t => t.steps.every(s => s.start === s.arrive))!;
+		const crossing = (live: LiveFloor) => { const t = clear(live); return t.steps.at(-1)!.worked - t.steps[0].start; };
+
+		// The Ethernet lifts the tray (4 ms), each belt carries it one tile (4 ms), and the Reply takes it in and lowers it (4 + 4 ms).
+		const three = play(floor(3, 5), 1500), six = play(floor(6, 5), 1500);
+		expect(crossing(three)).toBeCloseTo(4 + 3 * 4 + 8, 6);
+		// A longer belt takes longer: three more tiles, 12 ms more.
+		expect(crossing(six) - crossing(three)).toBeCloseTo(12, 6);
+		const belt = clear(three).steps[2];
+		expect([belt.moved - belt.start, belt.worked - belt.moved]).toEqual([4, 0]);
+
+		// CPU speed 2 halves every time on the platform, and the cable to it takes as long as before.
+		const fast = play(floor(3, 5, { level: 2 }), 1500);
+		expect(crossing(fast)).toBeCloseTo(crossing(three) / 2, 6);
+		expect(hop(fast)).toBe(hop(three));
+
+		// More requests than the Reply can lower: trays follow one another a module apart and back up to the Ethernet's buffer.
+		const busy = play(floor(3, 400), 4000);
+		const stays = new Map<number, { start: number; end: number }[]>();
+		for (const t of trays(busy)) for (const s of t.steps) {
+			// A tray turned away from the buffer was never on the Ethernet.
+			if (s.end === s.start) continue;
+			const list = stays.get(s.index) ?? [];
+			list.push({ start: s.start, end: s.end });
+			stays.set(s.index, list);
+		}
+		let together = 0;
+		for (const list of stays.values()) {
+			list.sort((a, b) => a.start - b.start);
+			// No module ever holds two trays: each takes its next tray as the last one leaves.
+			for (let i = 1; i < list.length; i++) expect(list[i].start).toBeGreaterThanOrEqual(list[i - 1].end);
+		}
+		const order = trays(busy).sort((a, b) => a.steps[0].start - b.steps[0].start);
+		for (let i = 1; i < order.length; i++) if (order[i].steps[0].start < order[i - 1].end) together++;
+		expect(together).toBeGreaterThan(100);
+		// A Query takes longer over a tray than the Ethernet takes to raise the next: trays rest on the belts behind it.
+		const asks: LiveFloorSetup = { ...floor(0, 150), start: {
+			buildings: [
+				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+				{ id: 'app', type: 'nodejs', at: { u: 8, v: 0 }, size: { tiles: 4, depth: 4 }, modules: [
+					{ ...at('ethernet', 0, 3), direction: 'up' }, { ...at('turn', 0, 2), direction: 'up' }, { ...at('turn', 0, 1), direction: 'up' },
+					{ ...at('query', 0, 0), direction: 'up' }, { ...at('turn', 1, 1), direction: 'down' }, at('reply', 1, 2)] },
+				{ id: 'db', type: 'postgresql', at: { u: 18, v: 0 }, settings: { level: 4 } },
+			],
+			cables: [{ id: 'in', type: 'cable', from: 'modem', to: 'app' }, { id: 'ask', type: 'cable', from: 'app', to: 'db' }],
+		} };
+		const jam = play(asks, 1500);
+		const belts = jam.world.board.nodes.find(n => n.id === 'app')!.program!.grid;
+		expect(trays(jam).some(t => t.steps.some(s => belts[s.index]?.kind === 'turn' && s.end > s.worked + 1))).toBe(true);
+		const app = busy.world.board.nodes.find(n => n.id === 'app')!;
+		expect(busy.world.engine.queue(app)).toBeGreaterThan(10);
+		expect(busy.world.engine.utilization('app')).toBe(1);
+		// One that waits in the buffer past its patience is turned away.
+		expect(busy.world.snapshot().problems.some(p => p.reason.endsWith('queue is full.'))).toBe(true);
+		expect(three.world.snapshot().problems.some(p => p.reason.endsWith('queue is full.'))).toBe(false);
+
+		// Where the platform stands on the floor changes nothing: the same trays cross at the same moments.
+		expect(times(play(floor(3, 400, { far: true }), 4000))).toEqual(times(busy));
+
+		// A platform that loses power drops the trays on it, and carries trays again once it is back.
+		const reasons = (live: LiveFloor) => live.world.snapshot().problems.map(p => p.reason);
+		const cut = LiveFloor.open({ ...floor(3, 60), timeline: { events: [{ at: 1500, event: { kind: 'outage', target: 'app', forMs: 300 } }] } });
+		cut.advanceTo(1510);
+		expect(reasons(cut)).toContain('Server platform was offline during signal loss.');
+		cut.advanceTo(1700);
+		expect(cut.world.engine.utilization('app')).toBe(0);
+		cut.advanceTo(2500);
+		expect(trays(cut).some(t => t.steps[0].start > 1800 && !t.stop)).toBe(true);
+		// So does one whose modules are moved under them, or that is taken off the floor.
+		const moved = play(floor(3, 60), 1500.5);
+		expect(moved.run({ kind: 'move', id: 'app/2,1', host: 'app', cell: { col: 2, row: 0 }, direction: 'right' })).toBeUndefined();
+		moved.advanceTo(1520);
+		expect(reasons(moved)).toContain('The modules under this tray were changed while it crossed the platform.');
+		const lifted = play(floor(3, 60), 1500.5);
+		const held = lifted.world.engine.utilization('app');
+		expect(held).toBeGreaterThan(0);
+		expect(lifted.run({ kind: 'remove', id: 'app' })).toBeUndefined();
+		lifted.advanceTo(1510);
+		expect(reasons(lifted)).toContain('Server platform was offline during signal loss.');
+
+		// Trays saved on their modules and in the buffer go on from where they stood.
+		const whole = floor(3, 400);
+		const resumed = LiveFloor.restore(whole, JSON.parse(JSON.stringify(LiveFloor.replay(whole, [], 1203.5).checkpoint())));
+		resumed.advanceTo(4000);
+		expect(outcome(resumed.world)).toEqual(outcome(busy.world));
+	});
+
 	it('starts each request at the Ethernet module its cable plugs into, and stops a tray at a Query with no cable', () => {
 		const at = (type: string, col: number, row: number, direction: 'up' | 'right' | 'down' | 'left') =>
 			({ id: 'app/' + col + ',' + row, type, cell: { col, row }, direction });
@@ -1795,7 +1911,7 @@ describe('live service', () => {
 		// A Query with no cable asks no machine: the tray stops at it.
 		const unasked = LiveFloor.open(floorSetup(false, [at('ethernet', 1, 3, 'up'), at('turn', 1, 2, 'up'), at('turn', 1, 1, 'up'), at('query', 1, 0, 'up')], 'app/1,3'));
 		unasked.advanceTo(2000);
-		const stops = new Set(unasked.world.traffic.walks!.map(w => w.trace.stop));
+		const stops = new Set(unasked.world.traffic.walks!.filter(w => Number.isFinite(w.trace.end)).map(w => w.trace.stop));
 		expect([...stops]).toEqual(['no-source']);
 	});
 });

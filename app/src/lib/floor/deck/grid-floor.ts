@@ -3,9 +3,8 @@ import { aperture } from '../buildings/cargo';
 import { settledQueueShutter } from '../buildings/vault';
 import { WorkshopCamera, halfTile } from '$lib/floor/camera/workshop-camera';
 import { Platform } from '../../game/placeables/entities';
-import { type QueryOptions, claimStaging, spillDrop, commitLamps, coupled, departureStaging, followStaging, gridDrives, inBelt, ethernetInlet, liftDepth, mergeTrays, outBelt, packRack, packTrays, refusedPackMotion, trainMotion, type Drive, type GridMotion } from './grid-motion';
-import { elapsedFrames } from '../../ui/animation-frames';
-import { gridCargo as cargo, gridLoad, kitFrame, pipeFrame } from './grid-cargo';
+import { type QueryOptions, spillDrop, filedRow, inBelt, ethernetInlet, liftDepth, mergesMeeting, outBelt, trayAt, trayDrives, type Drive, type GridMotion } from './grid-motion';
+import { gridCargo as cargo, gridLoad, kitFrame } from './grid-cargo';
 import frames from './module-grid.json';
 
 export { kitFrame };
@@ -58,10 +57,6 @@ export function paintPackHatch(ctx: Pen, image: CanvasImageSource | undefined, f
 	if (!image || opening <= 0) return;
 	const row = sill ? 4 : Math.min(3, Math.ceil(opening * 4) - 1);
 	ctx.drawImage(image, facing * 56, row * 56, 56, 56, x - 28, y - 34, 56, 56);
-}
-
-function paintPackRefusal(ctx: Pen, image: CanvasImageSource | undefined, facing: Direction, x: number, y: number) {
-	if (image) ctx.drawImage(image, facing * 56, 5 * 56, 56, 56, x - 28, y - 34, 56, 56);
 }
 
 function selector(block: Block | null, key: string, query?: QueryOptions) {
@@ -163,12 +158,6 @@ export function housingOf(grid: Grid, width: number, index: number) {
 	return frame && { frame, outward };
 }
 
-/** Paints the housing of the connector on cell `index`, if it has one, with the cell's center at `x`, `y`. */
-export function paintHousing(ctx: Pen, art: Pick<Art, 'atlas'>, grid: Grid, width: number, index: number, x: number, y: number) {
-	const housing = housingOf(grid, width, index);
-	if (housing) stamp(ctx, art, housing.frame, 0, x, y);
-}
-
 /** Paints the housings that reach out of the far walls (`near` false), behind the rear rim, or the near walls, over the
  * rim: of every connector, or of those on the cells `only` holds. */
 export function paintHousings(ctx: Pen, art: Pick<Art, 'atlas'>, layout: ReturnType<typeof gridLayout>, grid: Grid, near: boolean, x = 0, y = 0,
@@ -256,10 +245,6 @@ export function registerMachine(block: Block | null, inputs: number, query?: Que
 }
 
 const beltDirections = [[1, 1], [-1, 1], [-1, -1], [1, -1]] as const;
-export function conveyorPhase(screenMs: number, reduced: boolean) {
-	return reduced || screenMs <= 0 ? -1 : Math.floor(elapsedFrames(screenMs) / 3) % 4;
-}
-
 export function paintBeltJoint(ctx: Pen, art: Pick<Art, 'atlas'>, x: number, y: number,
 	direction: Direction, connected: boolean) {
 	const [dx, dy] = beltDirections[direction];
@@ -284,25 +269,6 @@ export function paintCasting(ctx: Pen, art: Pick<Art, 'atlas'> & Partial<Pick<Ar
 export function paintEthernetShutters(ctx: Pen, art: Art['shutters'] | undefined, mount: typeof shutterMounts[number],
 	x: number, y: number, pose: number) {
 	if (art) ctx.drawImage(art, mount.column * 56, pose * 64, 56, 64, x - 28, y - 42, 56, 64);
-}
-
-// A short steel coupling on the near rail. Offset across the deck so
-// the cone on the front car doesn't obscure the whole link.
-function drawbar(ctx: Pen, x: number, y: number, u: number, v: number) {
-	const span = Math.abs(u - x);
-	const dir = Math.sign(u - x);
-	x -= 4 * dir;
-	y += 2;
-	v += 2;
-	for (let i = 4; i <= span - 4; i++) {
-		const px = x + dir * i, py = y + Math.round((v - y) * i / span);
-		ctx.fillStyle = '#0c1823';
-		ctx.fillRect(px, py - 2, 1, 5);
-		ctx.fillStyle = '#4c888b';
-		ctx.fillRect(px, py, 1, 2);
-		ctx.fillStyle = '#a5ffe1';
-		ctx.fillRect(px, py - 1, 1, 2);
-	}
 }
 
 /** Resolve the shared belt joints and all three seats of each Query once
@@ -353,24 +319,25 @@ export function gridCastings(grid: Grid, width: number, query?: QueryOptions) {
 	return { cells, inputs, owners, outlets, belts };
 }
 
+/**
+ * Paints one platform's deck into `canvas`: its modules, then the trays of `traces` at the playhead and the parts
+ * they move. `belt` is the pose of every belt's tread (`beltPhase`), or -1 while the belts stand still.
+ */
 export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnType<typeof gridLayout>,
-	grid: Grid, traces: readonly Trace[], kit = false, broker = false,
-	query?: QueryOptions, paired = false, skirting = true) {
+	grid: Grid, traces: readonly Trace[], skirting = true) {
 	const ctx = canvas.getContext('2d')!;
 	const { w, h, centers, order, width } = layout;
 	const { images } = art;
-	const { cells, inputs, owners, outlets, belts } = gridCastings(grid, width, query);
-	const lamps = paired && grid.map((b, i) => b?.kind === 'query' ? {
-		strip: atlas[casting(b) + ':proof'], signal: commitLamps(i, b.source === 'paired', traces),
-	} : undefined);
-	const racks = grid.map((b, i) => b?.kind === 'pack' ? packRack(i, traces, grid).sample : undefined);
+	const { cells, owners, outlets, belts } = gridCastings(grid, width);
+	const packs = grid.some(b => b?.kind === 'pack');
+	/** By Pack: the rows filed in its die, and when the latest of them was. */
 	const sheets = new Uint8Array(grid.length);
+	const filedAt = new Float64Array(grid.length);
 	const jawPoses = new Int8Array(grid.length);
 	const hatches = new Float64Array(grid.length);
-	const refusing = new Uint8Array(grid.length);
+	const meeting = new Float64Array(grid.length);
 	const hatchArt = images[packHatchArt];
 	const intakeWaiting = new Uint8Array(grid.length);
-	const buffered = new Set<number>();
 	const registers = cells.flatMap(({ mount }, index) => {
 		if (!mount) return [];
 		const { x, y } = centers[index];
@@ -380,74 +347,51 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 		paintEthernetShutters(ctx, art.shutters, mount, x, y, settledQueueShutter(intakeWaiting[index]));
 	const drives: Drive[] = [];
 	const loads: GridMotion[] = [];
-	const holding = new Map<number, GridMotion>();
-	const trailing = new Map<number, GridMotion>();
-	const adjacent: (GridMotion | undefined)[] = new Array(grid.length);
 	const depth = (p: GridMotion) => centers[p.index].y + p.y;
 	const backToFront = (a: GridMotion, b: GridMotion) => depth(a) - depth(b) || a.index - b.index;
 
 	return (now: number, reduced = false, tracking?: number, failed = false, outline = -1, focus?: Trace,
-		blockedBy?: number, edges?: number[], trail?: number[], belt = conveyorPhase(now, reduced), ghost?: DeckGhost) => {
+		belt = -1, ghost?: DeckGhost) => {
 		// Resizing the backing raster resets the context flags.
 		ctx.imageSmoothingEnabled = false;
 		ctx.clearRect(0, 0, w, h);
-		// Rebuild each frame from the measured spans, including on seeks.
-		// Several packets may drive different parts of the same machine.
+		// Rebuilt each frame from the record alone, so a seek or a pause shows the same picture as playing through.
+		// Each module holds one tray. Only a part swinging back behind one tray can meet the next tray's stroke, and the
+		// further of the two shows.
 		loads.length = drives.length = 0;
-		holding.clear();
-		trailing.clear();
 		hatches.fill(0);
-		refusing.fill(0);
 		intakeWaiting.fill(0);
-		buffered.clear();
-		let followed: GridMotion | undefined;
-		for (const trace of traces) {
-			if (trace.packRefusal) {
-				const clearance = refusedPackMotion(trace, now, layout.stride, grid, width);
-				if (clearance) {
-					refusing[clearance.index] = 1;
-					if (!reduced) {
-						hatches[clearance.index] = clearance.opening;
-						const pallet = clearance.pallet;
-						if (pallet) {
-							loads.push(pallet);
-							if (trace === focus) followed = pallet;
-						}
-					}
-				}
-				continue;
-			}
-			// A tray is gone once its trace ends: delivered, or burst where it stopped. Only one parked at a Pack or a Merge waits on.
-			if (now < trace.at || (now > trace.end && !trace.parkedAtPack && !trace.parkedAtMerge)) continue;
-			const waiting = waitingEthernet(grid, trace, now);
-			if (waiting !== undefined && intakeWaiting[waiting] < 3 && !buffered.has(trace.id)) {
-				intakeWaiting[waiting]++;
-				buffered.add(trace.id);
-			}
-			packTrays(trace, now, layout.stride, loads);
-			const { pallet } = gridDrives(trace, now, layout.stride, grid, drives, layout.width);
-			mergeTrays(trace, now, layout.stride, grid, pallet, loads);
-			const car = trainMotion(trace, now, layout.stride, grid, width, loads, drives);
-			if (trace === focus && car) followed = car;
-			if (pallet) {
-				if (pallet.filing !== undefined) {
-					if (reduced) pallet.lift = 0;
-					else hatches[pallet.index] = Math.min(1, 4 * pallet.filing);
-				}
-				if (pallet.staging || departureStaging(pallet, trace, grid, width))
-					claimStaging(holding, pallet, width, grid.length, trailing);
-				else loads.push(pallet);
-				if (trace === focus) followed = pallet;
+		mergesMeeting(traces, now, meeting);
+		if (packs) {
+			sheets.fill(0);
+			filedAt.fill(-Infinity);
+			// The die holds the rows filed so far, until the press closes them into a page.
+			for (const trace of traces) for (const step of trace.steps) {
+				if (!step.pack) continue;
+				const filed = filedRow(step), at = filed ? step.worked : (step.moved + step.worked) / 2;
+				if (at > now || at <= filedAt[step.index]) continue;
+				filedAt[step.index] = at;
+				sheets[step.index] = filed ? Math.min(folios.length - 1, filed.received) : 0;
 			}
 		}
-		for (const pallet of holding.values()) loads.push(pallet);
-		for (const [joint, pallet] of trailing)
-			if (followStaging(holding.get(joint)!, pallet, centers, layout.stride, loads)) loads.push(pallet);
+		let followed: GridMotion | undefined;
+		for (const trace of traces) {
+			if (now < trace.at) continue;
+			const waiting = waitingEthernet(grid, trace, now);
+			if (waiting !== undefined && intakeWaiting[waiting] < 3) intakeWaiting[waiting]++;
+			if (!reduced) trayDrives(trace, now, grid, drives);
+			// A tray is gone once its record ends: delivered, joined with another, or burst where it stopped.
+			if (now > trace.end) continue;
+			const pallet = trayAt(trace, now, layout.stride, grid, width, meeting);
+			if (!pallet) continue;
+			if (pallet.filing !== undefined) hatches[pallet.index] = pallet.filing;
+			loads.push(pallet);
+			if (trace === focus) followed = pallet;
+		}
 		if (!reduced && belt >= 0) for (const layer of belts) layer.pose = belt;
 		for (const { index, part, pose } of drives) {
 			const layer = cells[index].controls.get(part);
-			if (layer && !(reduced && (part === 'inlet' || part.startsWith('belt') || part.startsWith('out'))))
-				layer.pose = part === 'tool' && grid[index]?.kind === 'merge' ? Math.max(0, layer.pose) | pose : pose;
+			if (layer) layer.pose = part === 'tool' && grid[index]?.kind === 'merge' ? Math.max(0, layer.pose) | pose : Math.max(layer.pose, pose);
 		}
 		if (skirting) paintDeckEdge(ctx, art, layout, 'skirt');
 		paintHousings(ctx, art, layout, grid, false);
@@ -464,23 +408,9 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 				paintCasting(ctx, art, shade, x, y, null);
 				ctx.globalAlpha = alpha;
 			}
-			const lamp = lamps && lamps[index];
-			if (lamp) stamp(ctx, art, lamp.strip, lamp.signal(now), x, y);
-			const rack = racks[index];
-			if (rack) {
-				const state = rack(now);
-				const filed = Math.min(folios.length - 1, state.sheets);
-				const drop = reduced ? 0 : state.drop;
-				const opening = hatches[index] = Math.max(hatches[index], drop);
-				const facing = grid[index]!.direction;
-				paintPackHatch(ctx, hatchArt, facing, opening, x, y);
-				sheets[index] = drop ? filed - 1 : filed;
+			if (grid[index]?.kind === 'pack') {
+				paintPackHatch(ctx, hatchArt, grid[index]!.direction, hatches[index], x, y);
 				if (sheets[index]) gridLoad(ctx, art.cargo, folios[sheets[index]].frame, x, y - 11);
-				if (drop) {
-					drawLoad(ctx, art.cargo, folios[filed].frame, x, y - 11, -24 * drop, false);
-					paintPackHatch(ctx, hatchArt, facing, opening, x, y, true);
-				}
-				if (refusing[index]) paintPackRefusal(ctx, hatchArt, facing, x, y);
 			}
 			if (jaw) jawPoses[index] = controls.get('tool')?.pose ?? -1;
 			for (const layer of layers) layer.pose = -1;
@@ -495,8 +425,6 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 		}
 		// The illuminated edge is part of the deck raster. A CSS polygon
 		// would smooth diagonals across the machine's physical pixel grid.
-		if (edges) for (const i of edges) rim(ctx, centers[i], layout.stride, false, '#75d7cf');
-		if (trail) for (const i of trail) rim(ctx, centers[i], layout.stride, false, '#8bf1b6');
 		if (centers[outline]) {
 			if (owners[outline] !== outline || grid[outline]?.kind === 'merge')
 				rim(ctx, centers[outline], layout.stride, true, '#f2c276');
@@ -508,31 +436,19 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 			const marker = followed && owners[followed.index] === tracking ? followed.index : tracking;
 			rim(ctx, centers[marker], layout.stride, true, failed ? '#ff9b91' : '#ffe08b');
 		}
-		// The next socket owns the wait. Light its sill separately from
-		// the machine holding the selected cargo until the handoff.
-		if (blockedBy !== undefined && centers[blockedBy])
-			rim(ctx, centers[blockedBy], layout.stride, true, '#ff8561');
 		loads.sort(backToFront);
-		adjacent.fill(undefined);
 		let register = 0;
 		for (const pallet of loads) {
 			while (register < registers.length && registers[register].depth < depth(pallet))
 				paintRegister(registers[register++]);
 			const center = centers[pallet.index];
 			const x = center.x + Math.round(pallet.x);
+			// A tray rolling onto a Pack rides up onto the rows already filed in its die.
 			const filed = sheets[pallet.index];
-			const rise = filed ? folios[filed].height * Math.max(0, (pallet.progress ?? 1) * 3 - 2) : 0;
-			const filing = pallet.filing !== undefined && !reduced;
-			const y = center.y + Math.round(pallet.y - (filing ? 0 : rise)) - 11;
-			if (pallet.stream && pallet.from !== undefined) {
-				const previous = adjacent[pallet.from];
-				if (previous && coupled(previous, pallet)) {
-					const a = centers[previous.index];
-					drawbar(ctx, a.x + Math.round(previous.x), a.y + Math.round(previous.y) - 14, x, y - 3);
-				}
-				adjacent[pallet.from] = pallet;
-			}
-			const frame = kit ? kitFrame(pallet.value, pallet.receipt, broker, pallet.stamp) : pipeFrame(pallet.value) ?? 0;
+			const filing = pallet.filing !== undefined;
+			const rise = filed && !filing ? folios[filed].height * Math.max(0, (pallet.progress ?? 1) * 3 - 2) : 0;
+			const y = center.y + Math.round(pallet.y - rise) - 11;
+			const frame = kitFrame(pallet.value, pallet.receipt);
 			if (pallet.spilling === 'fall') {
 				// Off the belt's end there is no well to sink into: the tray tips over the edge and drops in the open.
 				const alpha = ctx.globalAlpha;
@@ -542,7 +458,7 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 			} else if (pallet.spilling === 'stall') {
 				// Jammed against a module that will not take it: the tray judders in place.
 				gridLoad(ctx, art.cargo, frame, x + (Math.floor(now / 0.6) % 2 ? 1 : -1), y, false);
-			} else drawLoad(ctx, art.cargo, frame, x, y, pallet.lift + (filing ? rise : 0), pallet === followed);
+			} else drawLoad(ctx, art.cargo, frame, x, y, pallet.lift, pallet === followed);
 			if (filing)
 				paintPackHatch(ctx, hatchArt, grid[pallet.index]!.direction, hatches[pallet.index], center.x, center.y, true);
 			const jaw = cells[pallet.index].jaw, pose = jawPoses[pallet.index];

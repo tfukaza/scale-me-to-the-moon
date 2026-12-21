@@ -1,5 +1,5 @@
 
-import { modules, type ModuleType } from '../placeables/catalog';
+import { modules, returnLiftMs, type ModuleType } from '../placeables/catalog';
 import type { RowBinding } from './row-binding';
 import type { Value } from './rows';
 import type { Statement } from './statement';
@@ -27,7 +27,6 @@ export type Block = {
 	to?: readonly string[];
 	/** Store the supplied related component alongside the written row. */
 	copyRelated?: true;
-	target?: string;
 	/** Match the selected ticket fields before limiting rows. Zero requests every match. */
 	query?: { field: string; readonly and?: string; limit: number };
 	/** Keyed reads can stamp a field from the ticket or a returned row. */
@@ -70,41 +69,7 @@ export const stopText: Record<Stop, string> = {
 	'already-saved': 'Already saved. Send the receipt to Reply.',
 };
 
-export interface CallRefusal {
-	readonly detail: string;
-	readonly pool?: string;
-}
-export interface TrainCar {
-	readonly row: number;
-	readonly packet: number;
-	readonly value: string;
-	readonly cargo?: string;
-	/** A successful zero-row response crosses the wire without adding a row. */
-	readonly empty?: true;
-	readonly depart: number;
-	wireDropped?: true;
-	arrived?: number;
-	deckAt?: number;
-	raisedAt?: number;
-	beltEnd?: number;
-}
-export interface TrainTrace {
-	readonly id: number;
-	readonly total: number;
-	readonly at: number;
-	readonly cars: TrainCar[];
-	port?: number;
-	direction?: Direction;
-	end?: number;
-	failed?: boolean;
-}
 export interface Call {
-	revision?: number;
-	lookup?: RowBinding & { value?: Value; keys?: Value[]; input?: (Value | null)[]; matches?: number; examined?: number;
-		queries?: number; packets?: number; received?: number; receivedKeys?: Value[]; page?: true; embedded?: true };
-	refusal?: CallRefusal;
-	timeout?: { readonly ms: number; readonly target: string };
-	target?: string;
 	id: number;
 	source: string;
 	depart: number;
@@ -123,13 +88,6 @@ export interface Call {
 	rejected?: boolean;
 	/** Position within this Query's result stream. Scalar replies have no position. */
 	row?: number;
-	/** When the departing pallet clears the lift for another response. */
-	cleared?: number;
-	train?: TrainTrace;
-}
-export interface BeltMove {
-	readonly start: number;
-	readonly end: number;
 }
 /** One receiver admission. Only the row completing an assembly consumes
  * its strokes. A finished object or receipt needs none. */
@@ -145,19 +103,18 @@ export interface Step {
 	index: number;
 	/** Another row in the same response, with no second inbound trip. */
 	returnOnly?: boolean;
+	/** When the tray asked for the module. Until the module takes it, the tray stays where it was. */
 	arrive: number;
+	/** When the module took it: the tray leaves the module before and travels in. Infinity while it still waits. */
 	start: number;
+	/** When it reached the module's centre, and the module's work on it began. */
+	moved: number;
+	/** When that work ended. From then the tray rests on the module until the next one takes it. */
+	worked: number;
+	/** When it left. Infinity while it is still there. */
 	end: number;
-	/** CPU work has finished but the next conveyor is occupied. */
-	blockedAt?: number;
 	out?: Direction;
 	call?: Call;
-	/** A remote accepted the outbound leg, but no pallet came back. */
-	unanswered?: Pick<Call, 'source' | 'depart' | 'arrive' | 'lookup' | 'train'>;
-	/** Repeated key probes can return more than one train through this Query. */
-	trains?: TrainTrace[];
-	/** Travel between the return lift and the receiving machine. */
-	belt?: BeltMove[];
 	/** The completed output replaces the last input under the closed jaws. */
 	packed?: string;
 	pack?: PackVisit;
@@ -168,8 +125,6 @@ export interface Trace {
 	initial?: string;
 	/** Catalog cargo shown on the incoming pallet. Routing uses initial. */
 	initialCargo?: string;
-	/** A routing stamp on the envelope is independent of its payload. */
-	stamp?: string;
 	id: number;
 	key: string;
 	at: number;
@@ -178,39 +133,25 @@ export interface Trace {
 	value?: string;
 	empty?: boolean;
 	stop?: Stop;
-	replyTrain?: TrainTrace;
-	/** The lane of the Merge this tray is heading for, when another tray of its request waits there. */
-	mergeLane?: 0 | 1;
-	/** The tray waits in a Merge for the other tray of its request. */
-	parkedAtMerge?: boolean;
-	/** The two trays a Merge joined into this one, the waiting one first. */
-	mergeInputs?: readonly Trace[];
-	/** The tray is held at a Pack with the others it will be packed with. */
-	parkedAtPack?: boolean;
-	/** The trays a Pack made into this one. */
-	packInputs?: readonly Trace[];
-	/** A refused tray stays on the deck only while the Pack clears it. */
-	packRefusal?: { readonly clearAt: number; readonly until: number };
-	/** A write kept in two places: when the local copy committed, and when the far copy's acknowledgement came back. */
-	pair?: { readonly local?: number; readonly ack?: number };
-	/** When the request's result was settled, if before the walk's end. */
-	outcome?: { readonly at: number };
 }
 export const clockwise = [1, 2, 3, 0] as const;
 export const opposite = [2, 3, 0, 1] as const;
-const resumeMs = 5;
-/** One half-tile pallet fits between adjacent tile centers. */
-export const beltPitch = 1 / 2;
 
-export function moduleDuration(kind: Block['kind'], speed = 1): number {
-	return modules[kind].durationMs / speed;
+/** How long a tray takes to travel onto a module of `kind` from the one before, on a platform of CPU speed `speed`. */
+export function moduleMove(kind: Block['kind'], speed = 1): number {
+	return modules[kind].moveMs / speed;
+}
+/** How long a module of `kind` works on a tray that has reached it. */
+export function moduleWork(kind: Block['kind'], speed = 1): number {
+	return modules[kind].workMs / speed;
 }
 
 /** How long a stopped tray rides on past its last module before it falls or stalls and bursts. Only the picture. */
 export const spillMs = 6;
 
+/** How long a Query's return lift takes to raise an answer onto the deck. */
 export function returnDuration(speed = 1): number {
-	return resumeMs / speed;
+	return returnLiftMs / speed;
 }
 
 // Resolve the local outlet from this ticket as it arrives. Mid-stroke
@@ -430,7 +371,7 @@ export function walkModules(grid: Grid, width: number, visited: readonly number[
 				}
 				out = exitFor(block, outlet === (block.segment ?? 0));
 			} else {
-				const step = { index, arrive: 0, start: 0, end: 0 } as Step;
+				const step: Step = { index, arrive: 0, start: 0, moved: 0, worked: 0, end: 0 };
 				routeStep(step, block);
 				out = step.out ?? (packs ? block.direction : undefined);
 			}

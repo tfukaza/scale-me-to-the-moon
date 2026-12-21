@@ -1,5 +1,4 @@
 import { busyLanes, queuedTasks } from './machine-service';
-import { abandonWalk } from '../stations/modules';
 import { DatabaseWindow, type DatabaseActivity } from './database-window';
 import type { WebEvent } from './request-path';
 import type { Capacity, MachineState } from '../engine/kernel';
@@ -167,11 +166,17 @@ export class Factory {
 	utilization(id: string) {
 		const p = this.states.get(id), now = this.engine.now;
 		// A job worker is as busy as its slots are full.
-		if (this.graph?.machine(id)?.kind === 'encoder') return this.jobs.load(id, now);
+		const n = this.graph?.machine(id);
+		if (n?.kind === 'encoder') return this.jobs.load(id, now);
+		// A server platform is as busy as its modules are full.
+		const load = n && this.web?.load(n);
+		if (load) return load.busy;
 		if (!p) return 0;
 		return p.lanes?.length ? busyLanes(p, now) / p.lanes.length : p.free > now ? 1 : 0;
 	}
 	queue(n: Machine) {
+		const load = this.web?.load(n);
+		if (load) return load.waiting;
 		return queuedTasks(this.states.get(n.id), serviceCapacity(n), this.engine.now);
 	}
 	/** Reader hits and misses at a cache over the last few seconds, or undefined before its first lookup. */
@@ -326,7 +331,7 @@ export class Factory {
 		this.forks.delete(root);
 		for (const waiting of Object.values(fork.parked)) {
 			this.traffic.end(waiting.id, at, fork.answerer === undefined);
-			if (waiting.walk) abandonWalk(waiting.walk, at);
+			this.web.abandoned(waiting, at);
 		}
 	}
 	private finish(t: Trace, at: number, ok = true) {
@@ -455,7 +460,10 @@ export class Factory {
 	}
 	/** Reads the installed board into the routes in force. */
 	private route() {
+		const before = this.graph;
 		this.graph = new Connections(this.board);
+		// A machine taken off the floor keeps nothing it held: the requests on it end there.
+		if (before && this.web) for (const n of before.nodes) if (!this.graph.machine(n.id)) this.web.powerLost(n, this.engine.now);
 		this.outageGraphs.clear();
 	}
 	/** The routes in force while `outage`'s site is down, read once per routing change. */

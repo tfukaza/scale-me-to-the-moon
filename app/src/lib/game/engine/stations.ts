@@ -54,8 +54,11 @@ export class Stations<F extends Floor = Host, C extends Service = Capacity> {
 			// The refusal goes back to the caller, which may try something else: a platform's Query sends it out of its failed lift.
 			k.traffic?.stay(trace, node.id, at, at, at, { rejected: true });
 			trace.steps.push({ name: node.label, node: node.id, kind: node.kind, wait: granted.wait, rejected: true });
-			return k.path.reject(trace, at, granted.failure, granted.outcome ?? 'busy');
+			// A machine without power refuses the connection, and its caller hears so without a reply crossing the cable.
+			return granted.outcome === 'down' ? k.path.refuse(trace, at, granted.failure) : k.path.reject(trace, at, granted.failure, granted.outcome ?? 'busy');
 		}
+		// The machine keeps the request and records its own work on it.
+		if ('held' in granted) return;
 		const { start, end } = granted;
 		const lostAt = capacity.faults.lostAt(node.id, at, end);
 		if (lostAt !== undefined && lostAt <= at) {
@@ -90,6 +93,17 @@ export class Stations<F extends Floor = Host, C extends Service = Capacity> {
 
 	powerLost(node: Machine, at: number) {
 		this.stationOf(node).powerLost?.(node, at, this.kernel);
+	}
+
+	/** A request ended while the machine its walk is on kept a place for it. */
+	abandoned(trace: Trace, at: number) {
+		const node = trace.walk && this.kernel.graph.machine(trace.walk.node);
+		if (node) this.stationOf(node).abandoned?.(trace, node, at, this.kernel);
+	}
+
+	/** How busy `node` says it is, for a machine whose processor does not say. */
+	load(node: Machine) {
+		return this.stationOf(node).load?.(node, this.kernel);
 	}
 
 	private deliver(message: Message, at: number) {

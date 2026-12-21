@@ -1,6 +1,6 @@
 import { exitFor, sharedLift, returnTile, tileOwners, type Grid, type Trace } from '../../game/resources/module-grid';
 import { spillMotion } from './grid-motion';
-import { conveyorPhase, gridLayout, gridPainter, ethernetShutterArt, moduleArt, packHatchArt, paintDeckEdge, paintDeckLoadWindow, paintGhostHousings, paintHousings, type DeckGhost } from './grid-floor';
+import { gridLayout, gridPainter, ethernetShutterArt, moduleArt, packHatchArt, paintDeckEdge, paintDeckLoadWindow, paintGhostHousings, paintHousings, type DeckGhost } from './grid-floor';
 import { serviceDeckRise } from '../camera/deck-grid';
 import { gridCargo } from './grid-cargo';
 import { halfTile } from '$lib/floor/camera/workshop-camera';
@@ -76,9 +76,7 @@ function fittedDeck(art: DeckArt, grid: Grid, mount: MountedDeck['mount']) {
 	raster.width = layout.w;
 	raster.height = layout.h;
 	const tickets: Trace[] = [];
-	const rack = grid.some(block => block?.kind === 'pack');
-	const renderer = () => gridPainter(raster, art, layout, grid, tickets, true, false, undefined, false, false);
-	let paint = renderer();
+	const paint = gridPainter(raster, art, layout, grid, tickets, false);
 	let shadowLayer: { canvas: HTMLCanvasElement; pen: CanvasRenderingContext2D; mask: HTMLCanvasElement } | undefined;
 	let idle = false;
 	let phase = -1;
@@ -96,12 +94,8 @@ function fittedDeck(art: DeckArt, grid: Grid, mount: MountedDeck['mount']) {
 				tickets.push(trace);
 				if (trace.id === focus) ticket = trace;
 			}
-			// The workshop's Pack rack indexes the recorded sheet changes at
-			// fit time. The other tools read the live list on each draw.
-			if (rack && (!idle || !resting)) paint = renderer();
-			const step = ticket && now <= ticket.end ? ticket.steps.findLast(s => s.arrive <= now) : undefined;
-			occupied = paint(now, still, step?.index, !!ticket?.stop && now >= ticket.end,
-				selected ?? -1, ticket, undefined, undefined, undefined, belt, ghost);
+			const step = ticket && now <= ticket.end ? ticket.steps.findLast(s => s.start <= now) : undefined;
+			occupied = paint(now, still, step?.index, !!ticket?.stop && now >= ticket.end, selected ?? -1, ticket, belt, ghost);
 			rasterVersion++;
 			idle = resting;
 			phase = belt;
@@ -140,7 +134,7 @@ export function deckRenderer(image: (url: string) => HTMLImageElement | undefine
 	let art: DeckArt | undefined;
 	const fittings = new WeakMap<Grid, ReturnType<typeof fittedDeck>>();
 	return (ctx: CanvasRenderingContext2D, x: number, y: number, now: number, still: boolean,
-		program: DeckProgram, open?: MountedDeck, belt = conveyorPhase(now, still), offline = false, spills?: TraySpill[], ghost?: DeckGhost) => {
+		program: DeckProgram, open?: MountedDeck, belt = -1, offline = false, spills?: TraySpill[], ghost?: DeckGhost) => {
 		if (!art) {
 			const atlas = image(moduleArt), cargo = image(gridCargo), shutters = image(ethernetShutterArt), hatch = image(packHatchArt);
 			if (!atlas || !cargo || !shutters || !hatch) return false;

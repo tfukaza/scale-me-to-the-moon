@@ -121,19 +121,26 @@ export const buildings = {
 } satisfies Record<string, BuildingDef>;
 export type BuildingType = keyof typeof buildings;
 
-/** Modules on a server platform. A packet spends `durationMs` in each one. */
+/**
+ * Modules on a server platform, at CPU speed 1. A tray takes `moveMs` to travel onto a module from the one before and
+ * `workMs` for what the module does with it there; a platform's CPU speed divides both. A belt tile is 4 ms, the same
+ * as a cable hop. An Ethernet raises a tray in 4 ms and is free again once the tray has rolled off it, so it lets one
+ * onto the deck every 8 ms. A Query takes 10 ms a tray, the slowest module: trays back up behind it first.
+ */
 export const modules = {
-	ethernet: { name: 'Ethernet', durationMs: 7 },
-	turn: { name: 'Belt / Turn', durationMs: 4 },
-	reply: { name: 'Reply', durationMs: 7 },
-	empty: { name: 'Empty reply', durationMs: 7 },
-	query: { name: 'Query', durationMs: 5 },
-	router: { name: 'Router', durationMs: 8 },
-	pack: { name: 'Pack / Assembler', durationMs: 8 },
-	splitter: { name: 'Splitter', durationMs: 8 },
-	merge: { name: 'Merge', durationMs: 0 },
+	ethernet: { name: 'Ethernet', moveMs: 0, workMs: 4 },
+	turn: { name: 'Belt / Turn', moveMs: 4, workMs: 0 },
+	reply: { name: 'Reply', moveMs: 4, workMs: 4 },
+	empty: { name: 'Empty reply', moveMs: 4, workMs: 4 },
+	query: { name: 'Query', moveMs: 4, workMs: 6 },
+	router: { name: 'Router', moveMs: 4, workMs: 4 },
+	pack: { name: 'Pack / Assembler', moveMs: 4, workMs: 4 },
+	splitter: { name: 'Splitter', moveMs: 4, workMs: 4 },
+	merge: { name: 'Merge', moveMs: 4, workMs: 4 },
 } satisfies Record<string, ModuleDef>;
 export type ModuleType = keyof typeof modules;
+/** How long a Query's return lift takes to raise an answer onto the deck, at CPU speed 1. */
+export const returnLiftMs = 4;
 
 export const cables = {
 	cable: { name: 'Cable', lease: 0 },

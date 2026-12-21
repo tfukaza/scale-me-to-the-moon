@@ -64,6 +64,8 @@ const trafficRetentionMs = 2500;
 const entryCap = 12000;
 /** Platform walks kept for playback. */
 const walkCap = 400;
+/** However many trays wait for their platforms, the record holds no more walks than this. */
+const walkLimit = 4000;
 
 export class Traffic implements TrafficView {
 	readonly legs: TrafficLeg[] = [];
@@ -161,12 +163,18 @@ export class Traffic implements TrafficView {
 		if (!this.queued.has(packet.id)) this.queued.set(packet.id, this.stay(packet, node, at, Infinity, Infinity));
 	}
 
-	/** The queued packet left its queue at `at`, e.g. taken by a worker. */
+	/** The machine starts on the queued packet at `at`, and holds it until `dequeue`. */
+	serve(id: number, at: number) {
+		const stay = this.queued.get(id);
+		if (stay && stay.start > at) stay.start = Math.max(stay.arrive, at);
+	}
+
+	/** The queued packet left the machine at `at`: taken from its queue by a worker, or done with after `serve`. */
 	dequeue(id: number, at: number) {
 		const stay = this.queued.get(id);
 		if (!stay) return;
 		this.queued.delete(id);
-		this.settle(stay, at);
+		this.settle(stay, Math.min(stay.start, at), at);
 	}
 
 	isQueued(id: number) { return this.queued.has(id); }
@@ -264,13 +272,30 @@ export class Traffic implements TrafficView {
 		this.restoreMessageIds(counting?.background);
 	}
 
-	/** A request starts across a platform's modules. Its trace is filled in as the walk goes on. */
+	/**
+	 * A request reaches a platform and will cross its modules. Its trace is filled in as the walk goes on. Past the cap
+	 * the oldest finished trays are forgotten first: one still on its platform, or waiting for it, stays on record.
+	 */
 	walk(node: string, trace: TrafficWalk['trace']) {
 		const before = this.now - this.retainMs;
-		let write = 0;
-		for (const w of this.walks) if (w.trace.end >= before) this.walks[write++] = w;
+		let write = 0, finished = 0;
+		for (const w of this.walks) {
+			if (w.trace.end < before) continue;
+			if (w.trace.end <= this.now) finished++;
+			this.walks[write++] = w;
+		}
 		this.walks.length = write;
-		if (this.walks.length >= walkCap) this.walks.splice(0, this.walks.length - walkCap + 1);
+		let drop = Math.max(finished - walkCap, 0);
+		if (drop || write >= walkLimit) {
+			const hard = Math.max(write - walkLimit + 1, 0);
+			write = 0;
+			for (let read = 0; read < this.walks.length; read++) {
+				const w = this.walks[read];
+				if (read < hard || (drop && w.trace.end <= this.now && drop--)) continue;
+				this.walks[write++] = w;
+			}
+			this.walks.length = write;
+		}
 		this.walks.push({ node, trace });
 	}
 

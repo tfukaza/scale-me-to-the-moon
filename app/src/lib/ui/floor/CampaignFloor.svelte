@@ -745,7 +745,7 @@
 		const rent = kind ? machines[kind].price : 0;
 		const cost = kind ? live.world.price(kind) : 0;
 		return { id: type, type, name: def.name, group: def.category,
-			description: (cost ? '$' + cost + ' to build · ' : '') + '$' + rent + '/hr rent' + (kind ? ' · ' + machines[kind].capacity + ' req/s per tier' : '') };
+			description: (cost ? '$' + cost + ' to build · ' : '') + '$' + rent + '/hr rent' + (kind === 'app' ? ' · each tier adds 1× CPU speed' : kind ? ' · ' + machines[kind].capacity + ' req/s per tier' : '') };
 	}));
 
 	const inspected = $derived.by(() => {
@@ -837,7 +837,7 @@
 				onconfigure={config => configure(undefined, inspected.building.id, inspected.building.config, config)} />
 			<p class="facts">
 				{#if inspected.kind}
-					Tier {inspected.tier} · {inspected.capacity} req/s · ${inspected.rent}/hr
+					Tier {inspected.tier} · {inspected.kind === 'app' ? 'CPU speed ' + inspected.tier + '×' : inspected.capacity + ' req/s'} · ${inspected.rent}/hr
 				{:else}
 					Carries no requests.
 				{/if}

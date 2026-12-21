@@ -26,7 +26,8 @@ import { WorkshopCamera } from '$lib/floor/camera/workshop-camera';
 import type { Point } from '../game/polyline';
 import { cablePath, cableSeats, distanceTo, fiberFor, jackets, legCable, paintCable, type CableSeats, type CraneLead } from './cable/cable';
 import { light } from './deck/flight-light';
-import { conveyorPhase, gridCastings, registerMachine, type DeckGhost } from './deck/grid-floor';
+import { gridCastings, registerMachine, type DeckGhost } from './deck/grid-floor';
+import { beltPhase } from './deck/grid-motion';
 import type { Trace as GridTrace } from '../game/resources/module-grid';
 import { messageHopMs, type TrafficLeg } from '../game/traffic';
 
@@ -171,8 +172,9 @@ function body(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string, a
 		let draw = deckPainters.get(sheets);
 		if (!draw) deckPainters.set(sheets, draw = deckRenderer(url => sheets.get(url)));
 		const program = programOf(platform.id, platform.cols, platform.rows, platform.entity);
+		// The belts run with the service at the platform's CPU speed, and stand still while it has no power.
 		return draw(c, p.x, p.y - groundOffset, walks?.now ?? 0, still, walks?.traces.length ? { ...program, traces: walks.traces } : program,
-			undefined, conveyorPhase(stage, still), state === 2, walks?.spills, ghost);
+			undefined, walks && state !== 2 ? beltPhase(walks.now, level, still) : -1, state === 2, walks?.spills, ghost);
 	}
 	if (def.art === 'postgresql') {
 		const art = sheets.get(vaultArt), cargo = sheets.get(gridCargo);

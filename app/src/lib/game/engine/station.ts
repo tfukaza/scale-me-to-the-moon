@@ -14,7 +14,11 @@ export interface Rejection {
 	/** The kind of failure the caller is told of. Unset, the machine was too busy to take it. */
 	readonly outcome?: Outcome;
 }
-export type Admission = Granted | Rejection;
+/** The machine keeps the request and moves it on by its own clock, with `due` events: a server platform's modules. */
+export interface Held {
+	readonly held: true;
+}
+export type Admission = Granted | Rejection | Held;
 
 export type ReplyContext = Pick<ReplyEvent, 'miss'>;
 /** What one machine sends another outside a request and its reply: a changed row, an event. */
@@ -37,6 +41,10 @@ export interface Station<K extends Kernel<Floor> = Kernel, C extends Service = C
 	due?(node: Machine, at: number, k: K): void;
 	/** The clock reaches a whole second, for machines with timed work such as a health check. */
 	wake?(node: Machine, at: number, k: K): void;
-	/** The machine is without power at `at`, and keeps nothing it held in memory. */
+	/** The machine is without power at `at`, or was taken off the floor, and keeps nothing it held in memory. */
 	powerLost?(node: Machine, at: number, k: K): void;
+	/** A request this machine was keeping a place for ended somewhere else. */
+	abandoned?(trace: Trace, node: Machine, at: number, k: K): void;
+	/** How busy the machine is right now, from 0 to 1, and how many requests wait for it, when its processor does not say. */
+	load?(node: Machine, k: K): { readonly busy: number; readonly waiting: number } | undefined;
 }
