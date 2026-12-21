@@ -1,4 +1,4 @@
-import { DnsCache } from '../../factory/dns-cache';
+import { DnsCache } from '../service/dns-cache';
 import type { Fault, Infrastructure, Wan } from './plan';
 
 /** A local crossing is independent of floor coordinates and cable routing. */

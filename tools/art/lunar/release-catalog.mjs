@@ -1,4 +1,4 @@
-import familiesData from '../../../app/src/lib/factory/machine-families.json' with { type: 'json' };
+import familiesData from '../../../app/src/lib/floor/buildings/machine-families.json' with { type: 'json' };
 // Keep these names in the same order as the rows in MachineBadge.
 export const base = ['client', 'app', 'cache', 'primary', 'replica', 'router', 'balance'];
 export const services = [

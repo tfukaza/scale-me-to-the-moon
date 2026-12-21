@@ -8,7 +8,7 @@ import { outlineCargo } from './cargo-outline.mjs';
 
 process.chdir(import.meta.dirname);
 const file = '../../../app/static/machines/grid-cargo.png';
-const manifest = '../../../app/src/lib/pallet/works/grid-cargo.json';
+const manifest = '../../../app/src/lib/floor/deck/grid-cargo.json';
 const loads = [
 	'ticket', 'purple', 'green', 'orange', 'nozzle', 'fins', 'receipt', 'saved kit',
 	'teal cone', 'purple cone', 'orange-red cone', 'rocket', 'tank', 'engine',
@@ -43,7 +43,7 @@ try {
 		assert(plate.data.equals(reversed.data), 'Order-dependent pallet depth');
 	}
 	const bed = raster(plate, scale, 'Open carrier bed');
-	const { frames } = JSON.parse(readFileSync('../../../app/src/lib/pallet/kit-cargo.json', 'utf8'));
+	const { frames } = JSON.parse(readFileSync('./kit-cargo.json', 'utf8'));
 	const kits = PNG.sync.read(readFileSync('../../../app/static/machines/kit-cargo.png'));
 	for (const [j, part] of inserts.entries()) {
 		const [u, v, w, h, dx, dy] = frames[2 * part];

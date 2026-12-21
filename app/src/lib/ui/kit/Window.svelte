@@ -2,7 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
 	import { MediaQuery } from 'svelte/reactivity';
-	import type { Glyph } from '$lib/factory/pixel-glyphs';
+	import type { Glyph } from '$lib/ui/kit/pixel-glyphs';
 	import TitleBar from './TitleBar.svelte';
 	import { dragWindow } from './drag-window';
 

@@ -23,5 +23,3 @@ Most scripts take `--verify`, which renders the sheet again and fails if it diff
 | `bake-scenarios.mjs` | Menu thumbnails |
 
 A sheet stands with its base's ground center on the building's deck point: column 68, 38 px above the frame's bottom edge (`sheetFoot` in the app's sprite registry). Keep that when adding a tier, so cables still plug into the visible base.
-
-The `record-*.mjs` scripts capture the running game for review and need the dev server at `localhost:5173`.

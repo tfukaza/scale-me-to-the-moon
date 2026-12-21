@@ -1,10 +1,10 @@
 import { fill, lookup } from '../resources/cache';
-import { cacheIsLive, cacheLookup, defaultCachePolicy } from '../../factory/cache-policy';
-import type { InstalledHop } from '../../factory/connections';
-import { datasetFor, machineDataset, writerFor, type StoredRecord } from '../../factory/records';
-import type { Hop } from '../../factory/request-path';
-import { cacheWrites, defaultFlushMs, type Machine } from '../../factory/topology';
-import type { Trace } from '../../factory/workload';
+import { cacheIsLive, cacheLookup, defaultCachePolicy } from '../service/cache-policy';
+import type { InstalledHop } from '../service/connections';
+import { datasetFor, machineDataset, writerFor, type StoredRecord } from '../service/records';
+import type { Hop } from '../service/request-path';
+import { cacheWrites, defaultFlushMs, type Machine } from '../service/topology';
+import type { Trace } from '../service/workload';
 import { landFlight, type Capacity, type Kernel } from '../engine/kernel';
 import type { Message, ReplyContext, Station } from '../engine/station';
 import { serveInTurn } from './processor';

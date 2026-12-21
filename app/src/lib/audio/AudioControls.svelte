@@ -1,5 +1,5 @@
 <script lang="ts">
-	import PixelIcon from '$lib/factory/PixelIcon.svelte';
+	import PixelIcon from '$lib/ui/kit/PixelIcon.svelte';
 	import { audioSettings, toggleChannel } from './mixer';
 	import { playCue } from './cues';
 </script>

@@ -7,7 +7,7 @@ import { cableLive } from '../placeables/ports';
 import type { CableType, ModuleType } from '../placeables/catalog';
 import type { CableRecord, FloorRecord, Footprint, ModuleRecord, PlaneRecord, Role } from '../placeables/defs';
 import { boardOf, machineOf, requestDirection } from './floor-board';
-import type { CopyTiming } from '../../factory/records';
+import type { CopyTiming } from '../service/records';
 import { LiveWorld, type LiveSave, type LiveSetup } from './world';
 
 /** A live attempt's data: the level's setup with its starting floor in place of a board. */

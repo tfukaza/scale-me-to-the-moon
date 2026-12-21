@@ -1,5 +1,5 @@
-import { connectionEfficiency, coresPerLevel } from '../../factory/connection-pool';
-import { machines } from '../../factory/topology';
+import { connectionEfficiency, coresPerLevel } from '../service/connection-pool';
+import { machines } from '../service/topology';
 import type { Packet } from '../traffic';
 import { ClusterController, type Instance, type Group } from './controller';
 import { serveProcessor } from '../stations/processor';

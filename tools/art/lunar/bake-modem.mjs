@@ -6,7 +6,7 @@ import { YardSheet } from './yard-sheet.mjs';
 import { raster } from './raster.mjs';
 import assert from 'node:assert/strict';
 process.chdir(import.meta.dirname);
-const manifest = '../../../app/src/lib/pallet/works/modem.json';
+const manifest = '../../../app/src/lib/floor/buildings/modem.json';
 const sprite = '../../../app/static/machines/pallet-modem.png';
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 const atlas = new YardSheet();

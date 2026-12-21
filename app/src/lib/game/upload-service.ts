@@ -1,8 +1,8 @@
 import { ms, uploadReadings } from './upload-readings';
-import { serviceCapacity, type Board, type Machine } from '../factory/topology';
-import type { Trace } from '../factory/workload';
-import { ConnectionPool } from '../factory/connection-pool';
-import { busyLanes, queuedTasks, setLanes } from '../factory/machine-service';
+import { serviceCapacity, type Board, type Machine } from './service/topology';
+import type { Trace } from './service/workload';
+import { ConnectionPool } from './service/connection-pool';
+import { busyLanes, queuedTasks, setLanes } from './service/machine-service';
 import { Engine } from './engine/engine';
 import type { ServiceState } from './engine/kernel';
 import { steadyService } from './engine/service';

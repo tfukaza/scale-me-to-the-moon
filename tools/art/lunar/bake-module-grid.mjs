@@ -6,11 +6,11 @@ import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import { artStudio } from './studio.mjs';
 import { raster } from './raster.mjs';
-import { serviceDeckRise } from '../../../app/src/lib/factory/deck-grid.ts';
+import { serviceDeckRise } from '../../../app/src/lib/floor/camera/deck-grid.ts';
 
 process.chdir(import.meta.dirname);
 const path = '../../../app/static/machines/module-grid.webp';
-const manifest = '../../../app/src/lib/pallet/works/module-grid.json';
+const manifest = '../../../app/src/lib/floor/deck/module-grid.json';
 const width = 104, height = 80, columns = 39;
 const exits = [0, 1, 3];
 const rows = [];

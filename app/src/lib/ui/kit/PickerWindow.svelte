@@ -14,7 +14,7 @@
 <script lang="ts" generics="Item extends PickerItem">
 	import type { Snippet } from 'svelte';
 	import Window from './Window.svelte';
-	import type { Glyph } from '$lib/factory/pixel-glyphs';
+	import type { Glyph } from '$lib/ui/kit/pixel-glyphs';
 
 
 	/**

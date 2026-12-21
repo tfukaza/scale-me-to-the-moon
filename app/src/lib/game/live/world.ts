@@ -1,8 +1,8 @@
-import { PublicIngress } from '../../factory/public-ingress';
-import { Factory } from '../../factory/engine';
-import { copyBoard, hourly, link, machines, place, spotPrice, uninstall, type Board, type Kind, type Machine, tileSize } from '../../factory/topology';
+import { PublicIngress } from '../service/public-ingress';
+import { Factory } from '../service/engine';
+import { copyBoard, hourly, link, machines, place, spotPrice, uninstall, type Board, type Kind, type Machine, tileSize } from '../service/topology';
 import { requestDirection } from './floor-board';
-import type { RequestClass } from '../../factory/workload';
+import type { RequestClass } from '../service/workload';
 import type { SiteOutage } from '../engine/faults';
 import { Meters, meterIds, type Economy, type MeterId, type MeterProfile, type MeterSave } from './meters';
 import { Schedule, describe, type Occurrence, type Timeline, inZone, type Zone } from './timeline';

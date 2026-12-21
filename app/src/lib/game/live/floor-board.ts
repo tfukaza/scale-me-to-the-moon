@@ -6,8 +6,8 @@ import type { Floor } from '../placeables/floor';
 import { Platform, type Building, type Cable, type Module } from '../placeables/entities';
 import type { Role } from '../placeables/defs';
 import { cableLive, portOf } from '../placeables/ports';
-import { cacheWritePolicies, identifyInstallations, tileSize, compatible, type Board, type Kind, type Machine } from '../../factory/topology';
-import { defaultCachePolicy } from '../../factory/cache-policy';
+import { cacheWritePolicies, identifyInstallations, tileSize, compatible, type Board, type Kind, type Machine } from '../service/topology';
+import { defaultCachePolicy } from '../service/cache-policy';
 import type { Block, Direction, Grid } from '../resources/module-grid';
 
 /** The engine kind of a building that its catalog entry does not sell: what its role does on a request path. */

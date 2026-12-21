@@ -1,7 +1,7 @@
-import { flushMs } from '../../factory/view-counts';
-import type { Hop } from '../../factory/request-path';
-import type { Machine } from '../../factory/topology';
-import type { Trace } from '../../factory/workload';
+import { flushMs } from '../service/view-counts';
+import type { Hop } from '../service/request-path';
+import type { Machine } from '../service/topology';
+import type { Trace } from '../service/workload';
 import type { Capacity, Kernel } from '../engine/kernel';
 import type { Station } from '../engine/station';
 import { serveInTurn } from './processor';

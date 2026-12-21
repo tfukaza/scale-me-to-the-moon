@@ -1,8 +1,8 @@
-import type { InstalledHop } from '../../factory/connections';
-import type { ServiceSlot } from '../../factory/machine-service';
-import type { Hop, ReplyEvent, WebEvent } from '../../factory/request-path';
-import type { Machine } from '../../factory/topology';
-import type { Trace } from '../../factory/workload';
+import type { InstalledHop } from '../service/connections';
+import type { ServiceSlot } from '../service/machine-service';
+import type { Hop, ReplyEvent, WebEvent } from '../service/request-path';
+import type { Machine } from '../service/topology';
+import type { Trace } from '../service/workload';
 import type { Capacity, Floor, Kernel, Service } from './kernel';
 
 /** Service a machine granted a request. `waitsAt` names the machine whose connection the request waited for. */

@@ -1,9 +1,9 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { HTMLButtonAttributes } from 'svelte/elements';
-	import HelpTip from '../HelpTip.svelte';
-	import PixelIcon from '$lib/factory/PixelIcon.svelte';
-	import type { Glyph } from '$lib/factory/pixel-glyphs';
+	import HelpTip from './HelpTip.svelte';
+	import PixelIcon from '$lib/ui/kit/PixelIcon.svelte';
+	import type { Glyph } from '$lib/ui/kit/pixel-glyphs';
 
 	/**
 	 * One square toolbar key. Every key is exactly `--ui-tool-size` on both

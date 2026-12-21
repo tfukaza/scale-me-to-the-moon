@@ -7,7 +7,7 @@ import { artStudio } from './studio.mjs';
 import { families } from './release-catalog.mjs';
 
 const out = '../../../app/static/lunar/';
-const cells = JSON.parse(readFileSync('../../../app/src/lib/factory/scenario-cells.json'));
+const cells = JSON.parse(readFileSync('../../../app/src/lib/ui/menu/scenario-cells.json'));
 const sizes = [[90, 105, 'scenarios-large.png'], [48, 56, 'scenarios.png'], [36, 42, 'scenarios-small.png']];
 const columns = 8, rows = 5;
 

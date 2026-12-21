@@ -1,6 +1,6 @@
-import { RequestPath, type Hop, type WebEvent } from '../../factory/request-path';
-import type { Machine } from '../../factory/topology';
-import type { Trace } from '../../factory/workload';
+import { RequestPath, type Hop, type WebEvent } from '../service/request-path';
+import type { Machine } from '../service/topology';
+import type { Trace } from '../service/workload';
 import type { Capacity, Floor, Host, Kernel, Service } from './kernel';
 import type { Admission, Message, Station } from './station';
 

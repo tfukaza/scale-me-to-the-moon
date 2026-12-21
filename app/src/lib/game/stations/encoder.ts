@@ -1,7 +1,7 @@
-import { jobMs, type MediaJob } from '../../factory/media-jobs';
-import type { Hop } from '../../factory/request-path';
-import type { Machine } from '../../factory/topology';
-import type { Trace } from '../../factory/workload';
+import { jobMs, type MediaJob } from '../service/media-jobs';
+import type { Hop } from '../service/request-path';
+import type { Machine } from '../service/topology';
+import type { Trace } from '../service/workload';
 import type { Capacity, Kernel } from '../engine/kernel';
 import type { Station } from '../engine/station';
 import { queueFull } from './processor';

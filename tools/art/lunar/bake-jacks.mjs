@@ -130,7 +130,7 @@ try {
 		}
 	}
 	const loom = await bakeLoom(page);
-	writeFileSync('../../../app/src/lib/factory/ethernet-loom.json',
+	writeFileSync('../../../app/src/lib/floor/cable/ethernet-loom.json',
 		JSON.stringify({ origin, urls, contacts, ...loom }, null, '\t') + '\n');
 
 	const fiberScale = 8;

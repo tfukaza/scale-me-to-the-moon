@@ -1,8 +1,8 @@
-import type { InstalledHop } from '../../factory/connections';
-import type { Hop } from '../../factory/request-path';
-import type { Machine } from '../../factory/topology';
-import type { Trace } from '../../factory/workload';
-import { cacheIsLive } from '../../factory/cache-policy';
+import type { InstalledHop } from '../service/connections';
+import type { Hop } from '../service/request-path';
+import type { Machine } from '../service/topology';
+import type { Trace } from '../service/workload';
+import { cacheIsLive } from '../service/cache-policy';
 import type { Capacity, Kernel } from '../engine/kernel';
 import type { ReplyContext, Station } from '../engine/station';
 import { serveInTurn } from './processor';

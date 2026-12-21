@@ -1,6 +1,6 @@
-import type { InstalledHop } from '../../factory/connections';
-import { isPooler, readsThrough, type Machine } from '../../factory/topology';
-import type { Trace } from '../../factory/workload';
+import type { InstalledHop } from '../service/connections';
+import { isPooler, readsThrough, type Machine } from '../service/topology';
+import type { Trace } from '../service/workload';
 import type { Kernel } from '../engine/kernel';
 import type { Message } from '../engine/station';
 

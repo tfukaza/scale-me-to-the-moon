@@ -1,5 +1,5 @@
 import { missedDeadline } from '../resources/deadline';
-import type { RequestClass, Trace } from '../../factory/workload';
+import type { RequestClass, Trace } from '../service/workload';
 
 /** The live readings a level can promise. Each is measured the same way on every level. */
 export const meterInfo = {

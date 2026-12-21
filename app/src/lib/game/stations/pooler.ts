@@ -1,6 +1,6 @@
-import type { Hop } from '../../factory/request-path';
-import type { Machine } from '../../factory/topology';
-import type { Trace } from '../../factory/workload';
+import type { Hop } from '../service/request-path';
+import type { Machine } from '../service/topology';
+import type { Trace } from '../service/workload';
 import type { Kernel } from '../engine/kernel';
 import type { Message, Station } from '../engine/station';
 import { send, targets, towards } from './routing';

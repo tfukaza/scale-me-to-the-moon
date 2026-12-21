@@ -1,5 +1,5 @@
 <script lang="ts">
-	import LiveWorks from '$lib/pallet/live/LiveWorks.svelte';
+	import LiveWorks from '$lib/ui/floor/CampaignFloor.svelte';
 </script>
 
 <LiveWorks />

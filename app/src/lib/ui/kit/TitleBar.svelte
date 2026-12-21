@@ -1,8 +1,8 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
-	import PixelIcon from '$lib/factory/PixelIcon.svelte';
-	import type { Glyph } from '$lib/factory/pixel-glyphs';
+	import PixelIcon from '$lib/ui/kit/PixelIcon.svelte';
+	import type { Glyph } from '$lib/ui/kit/pixel-glyphs';
 
 	let {
 		title = '', icon, onclose, closeLabel = 'Close', closeClass = '', level = 2, id, heading, children, class: className = '', ...rest

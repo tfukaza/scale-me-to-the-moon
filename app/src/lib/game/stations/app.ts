@@ -1,8 +1,8 @@
-import type { InstalledHop } from '../../factory/connections';
-import { cacheFor, datasetFor } from '../../factory/records';
-import type { Hop } from '../../factory/request-path';
-import { cacheWrites, type Machine } from '../../factory/topology';
-import type { Trace } from '../../factory/workload';
+import type { InstalledHop } from '../service/connections';
+import { cacheFor, datasetFor } from '../service/records';
+import type { Hop } from '../service/request-path';
+import { cacheWrites, type Machine } from '../service/topology';
+import type { Trace } from '../service/workload';
 import type { Capacity, Kernel } from '../engine/kernel';
 import type { ReplyContext, Station } from '../engine/station';
 

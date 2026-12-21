@@ -9,7 +9,7 @@ import { LiveWorld, type JournalEntry, type LiveSetup } from '../live/world';
 import { Schedule } from '../live/timeline';
 import { Streak } from '../live/streak';
 import { LiveFloor, type FloorJournalEntry, type LiveFloorSetup } from '../live/live-floor';
-import { hourly, starter } from '../../factory/topology';
+import { hourly, starter } from '../service/topology';
 import { Floor } from '../placeables/floor';
 import { Platform } from '../placeables/entities';
 import { buildings } from '../placeables/catalog';

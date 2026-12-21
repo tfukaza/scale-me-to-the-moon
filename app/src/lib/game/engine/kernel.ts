@@ -1,14 +1,14 @@
-import type { ConnectionPool } from '../../factory/connection-pool';
-import type { Connections } from '../../factory/connections';
-import type { DatabaseWindow } from '../../factory/database-window';
-import type { Processor } from '../../factory/machine-service';
-import type { Records, StoredRecord } from '../../factory/records';
-import type { BufferedWrite, Hop, RequestEquipment, RequestPath } from '../../factory/request-path';
-import type { Board, Machine } from '../../factory/topology';
-import type { Trace } from '../../factory/workload';
+import type { ConnectionPool } from '../service/connection-pool';
+import type { Connections } from '../service/connections';
+import type { DatabaseWindow } from '../service/database-window';
+import type { Processor } from '../service/machine-service';
+import type { Records, StoredRecord } from '../service/records';
+import type { BufferedWrite, Hop, RequestEquipment, RequestPath } from '../service/request-path';
+import type { Board, Machine } from '../service/topology';
+import type { Trace } from '../service/workload';
 import type { Faults } from './faults';
-import type { MediaJobs } from '../../factory/media-jobs';
-import type { ViewCounts } from '../../factory/view-counts';
+import type { MediaJobs } from '../service/media-jobs';
+import type { ViewCounts } from '../service/view-counts';
 import type { LockReservations } from '../resources/locks';
 
 /** A cache's copies, keyed `dataset/key`, oldest first. */

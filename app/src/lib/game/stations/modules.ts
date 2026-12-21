@@ -1,7 +1,7 @@
 import { mergeLane, moduleDuration, opposite, returnDuration, returnTile, spillMs, stopText, walkModules, type Direction, type Grid,
 	type Step, type Trace as GridTrace, type WalkEnd } from '../resources/module-grid';
-import type { Machine } from '../../factory/topology';
-import type { Trace } from '../../factory/workload';
+import type { Machine } from '../service/topology';
+import type { Trace } from '../service/workload';
 
 /**
  * A request crossing a server platform's modules. The platform's processor does the modules' work; a Call hands the

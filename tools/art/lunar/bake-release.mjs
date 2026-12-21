@@ -28,14 +28,6 @@ function badge(src) {
 	return raster(cell, step, 'badge');
 }
 function pack() {
-	const anchors = Object.assign({}, ...Object.keys(families).map((f) => JSON.parse(readFileSync(cache + f + '.json'))));
-	writeFileSync(
-		'../../../app/src/lib/factory/machine-vents.json',
-		JSON.stringify(anchors, null, '\t').replace(
-			/\[\s+([\s,\d-]+)\]/g,
-			(_, v) => '[' + v.trim().replace(/,\s+/g, ', ') + ']'
-		) + '\n'
-	);
 	for (const [rows, cols, file] of [
 		[base, 4, 'control-atlas'],
 		[services, 1, 'service-atlas'],

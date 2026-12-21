@@ -9,7 +9,7 @@ import { artStudio } from './studio.mjs';
 process.chdir(import.meta.dirname);
 const verify = process.argv.includes('--verify');
 const path = '../../../app/static/machines/kit-cargo.png';
-const manifest = '../../../app/src/lib/pallet/kit-cargo.json';
+const manifest = './kit-cargo.json';
 const w = 28, h = 32;
 const sheet = new PNG({ width: 7 * w, height: 2 * h });
 const frames = [];
@@ -53,7 +53,7 @@ if (verify) {
 // for the kit. Only solid stock counts, not the two-pixel contact ink.
 function checkFixtures() {
 	const machine = id => PNG.sync.read(readFileSync('../../../app/static/machines/pallet-' + id + '.png'));
-	const load = id => JSON.parse(readFileSync('../../../app/src/lib/pallet/' + id + '.json'));
+	const load = id => JSON.parse(readFileSync('../../../app/src/lib/floor/buildings/' + id + '.json'));
 	const vault = machine('vault'), mount = load('vault');
 	const { receiver, positions, pockets, attachments, lintel, magazine } = mount;
 	const solid = (img, x, y) => img.data[4 * (y * img.width + x) + 3] === 255;

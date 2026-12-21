@@ -1,8 +1,8 @@
-import { ConnectionPool, coresPerLevel, appPoolSize } from '../../factory/connection-pool';
-import type { Processor } from '../../factory/machine-service';
-import type { MediaJob } from '../../factory/media-jobs';
-import { Records, newStorage, streamedCopies } from '../../factory/records';
-import type { Board, Machine } from '../../factory/topology';
+import { ConnectionPool, coresPerLevel, appPoolSize } from '../service/connection-pool';
+import type { Processor } from '../service/machine-service';
+import type { MediaJob } from '../service/media-jobs';
+import { Records, newStorage, streamedCopies } from '../service/records';
+import type { Board, Machine } from '../service/topology';
 import { InfrastructureLedger, NodeCapacity, unitsOf, excluded, placementRank } from './capacity';
 import { host, type Infrastructure, type WorkloadPlan, type Demand } from './plan';
 import { RegionalNetwork } from './regions';

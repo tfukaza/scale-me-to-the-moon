@@ -1,13 +1,13 @@
 <script lang="ts">
-	import { loadCampaign } from '$lib/pallet/live/live-save';
+	import { loadCampaign } from '$lib/ui/floor/save';
 	import { releaseLabel } from '$lib/release';
 	import AudioControls from '$lib/audio/AudioControls.svelte';
-	import OrbitalTraffic from '$lib/factory/OrbitalTraffic.svelte';
-	import { pixelDensity } from '$lib/factory/pixel-density';
+	import OrbitalTraffic from '$lib/ui/menu/OrbitalTraffic.svelte';
+	import { pixelDensity } from '$lib/floor/camera/pixel-density';
 	import { onMount } from 'svelte';
-	import PixelIcon from '$lib/factory/PixelIcon.svelte';
+	import PixelIcon from '$lib/ui/kit/PixelIcon.svelte';
 	import Window from '$lib/ui/kit/Window.svelte';
-	import FullscreenButton from '$lib/factory/FullscreenButton.svelte';
+	import FullscreenButton from '$lib/ui/kit/FullscreenButton.svelte';
 	import { goto } from '$app/navigation';
 	import { asset } from '$app/paths';
 	import { page } from '$app/state';
@@ -82,7 +82,7 @@
 		<Window open={campaignsOpen} modal title="Campaigns" icon="Campaign" size="wide" height="min(560px, 86svh)" closeLabel="Close campaigns"
 			onclose={closeDesk} onclosed={() => campaignLink?.focus({ preventScroll: true })}>
 			{#if campaignsOpen}
-				{#await import('$lib/pallet/live/CampaignBrowser.svelte') then { default: CampaignBrowser }}
+				{#await import('$lib/ui/floor/CampaignBrowser.svelte') then { default: CampaignBrowser }}
 					<CampaignBrowser />
 				{/await}
 			{/if}

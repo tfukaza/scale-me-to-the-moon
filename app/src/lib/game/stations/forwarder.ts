@@ -1,6 +1,6 @@
-import type { Hop } from '../../factory/request-path';
-import type { Machine } from '../../factory/topology';
-import type { Trace } from '../../factory/workload';
+import type { Hop } from '../service/request-path';
+import type { Machine } from '../service/topology';
+import type { Trace } from '../service/workload';
 import type { Floor, Kernel, Service } from '../engine/kernel';
 import type { Station } from '../engine/station';
 import { serveInTurn } from './processor';

@@ -1,9 +1,9 @@
-import { appPoolSize, appPoolWaitMs, connectionEfficiency, coresPerLevel, defaultMaxConnections, defaultPooler } from '../../factory/connection-pool';
-import { reserveService, setLanes } from '../../factory/machine-service';
-import { machineDataset, type StoredRecord } from '../../factory/records';
-import type { Hop } from '../../factory/request-path';
-import { isPooler, type Machine } from '../../factory/topology';
-import type { Trace } from '../../factory/workload';
+import { appPoolSize, appPoolWaitMs, connectionEfficiency, coresPerLevel, defaultMaxConnections, defaultPooler } from '../service/connection-pool';
+import { reserveService, setLanes } from '../service/machine-service';
+import { machineDataset, type StoredRecord } from '../service/records';
+import type { Hop } from '../service/request-path';
+import { isPooler, type Machine } from '../service/topology';
+import type { Trace } from '../service/workload';
 import type { Capacity, Kernel } from '../engine/kernel';
 import type { Admission, Message, Station } from '../engine/station';
 import { rowLockMs } from '../resources/locks';

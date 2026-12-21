@@ -1,7 +1,7 @@
 import type { TrafficStay } from '../traffic';
 import { live } from '../resources/cache';
 import { missedDeadline } from '../resources/deadline';
-import { coresPerLevel } from '../../factory/connection-pool';
+import { coresPerLevel } from '../service/connection-pool';
 import type { Disk, Instance, PodCopy } from './controller';
 import type { NodeCapacity } from './capacity';
 import { host, workload, type Demand, type Infrastructure } from './plan';

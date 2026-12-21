@@ -11,7 +11,7 @@ const atlas = new YardSheet();
 const poses = [];
 const drives = [];
 const path = '../../../app/static/machines/pallet-vault.png';
-const manifest = '../../../app/src/lib/pallet/vault.json';
+const manifest = '../../../app/src/lib/floor/buildings/vault.json';
 // Only solid paint counts towards clearances. The soft rim can cross a lip.
 const cargo = PNG.sync.read(readFileSync('../../../app/static/machines/pallet-yard.png'));
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });

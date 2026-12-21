@@ -1,0 +1,341 @@
+import { engineKinds, feeds, type EngineKind } from '../placeables/engine-kinds';
+import type { ServiceArt } from '../placeables/service-art';
+export const machines = engineKinds;
+export type Kind = EngineKind;
+export type CacheMode = 'read-through' | 'cache-aside';
+/**
+ * What a cache does when a record it holds is edited:
+ * - `around` (write-around): the edit goes to the database only and the cached copy stays until it expires.
+ * - `invalidate`: after the commit, the writer deletes the cached copy, so the next read misses and refetches.
+ * - `through` (write-through): the edit updates the database and the cached copy before it is acknowledged.
+ * - `behind` (write-behind, write-back): the cache accepts the edit, acknowledges it at once and writes it to
+ *   the database later, coalescing repeated edits. Edits not yet written are lost if the cache goes down.
+ */
+/** What a cache does when its caller saves a record, in the order a building's `writes` setting counts them. */
+export const cacheWritePolicies = ['around', 'invalidate', 'through', 'behind'] as const;
+export type CacheWrites = typeof cacheWritePolicies[number];
+export const defaultFlushMs = 1000;
+export function cacheWrites(machine: Machine): CacheWrites {
+	return machine.kind === 'cache' ? machine.cacheWrites ?? 'around' : 'around';
+}
+/** Whether a cache fetches misses from the stores it is cabled to. See `Machine.cacheMode`. */
+export function readsThrough(machine: Machine) {
+	return machine.kind === 'cache' && machine.cacheMode !== 'cache-aside';
+}
+/**
+ * A database connection pooler such as PgBouncer. It sits between callers and their database and passes
+ * each query through on a pooled connection, so data lookups see through it to the stores behind it.
+ */
+export function isPooler(machine: Machine) {
+	return machine.kind === 'pooler';
+}
+/** Service completions per simulated second at the installed level. */
+export function serviceCapacity(machine: Machine) {
+	return machines[machine.kind].capacity * machine.level;
+}
+export interface Machine {
+	/** The mounted deck dimensions in board units. */
+	span?: { width: number; height: number };
+	/** An installed handler can be inspected without replacing the machine. */
+	program?: {
+		readonly grid: import('../resources/module-grid').Grid;
+		readonly width: number;
+		readonly traces: readonly import('../resources/module-grid').Trace[];
+		readonly storeys?: number;
+		readonly floorStates?: readonly { ready: boolean; traces: readonly import('../resources/module-grid').Trace[] }[];
+	};
+	id: string;
+	kind: Kind;
+	label: string;
+	x: number;
+	y: number;
+	level: number;
+	/** Lets the live service move `level` between `min` and `max` with demand; a tier it adds is ready `warmMs` after it is asked for. */
+	autoscale?: { readonly min: number; readonly max: number; readonly warmMs: number };
+	art?: ServiceArt;
+	writerId?: string;
+	sourceId?: string;
+	replicationCable?: boolean;
+	fiberSlot?: number;
+	cachePolicy?: { ttl: number; entries: number; eviction?: 'fifo' | 'lru' };
+	/**
+	 * How a cache fills on a miss. `read-through` caches fetch from the store they are cabled to.
+	 * `cache-aside` caches (Redis) never talk to a database: the caller queries its own store on a miss,
+	 * so a cable from the cache to a store carries no traffic. Boards that predate this field read through.
+	 */
+	cacheMode?: CacheMode;
+	/** How edits treat this cache's copy of a record. Boards without it write around the cache. */
+	cacheWrites?: CacheWrites;
+	/** For write-behind caches: how often buffered edits are written to the database. */
+	flushMs?: number;
+	/** Connection pool a caller keeps per database: PgBouncer's server pool size and how long clients may wait. */
+	connections?: { pool: number; waitMs: number };
+	/** A job queue's lane: it takes only jobs of this lane. Unset, it takes every job. */
+	lane?: string;
+	/** A worker's preferred lane: its slots check a queue of this lane before the other queues cabled to it. */
+	first?: string;
+	/** Job slots a worker runs per capacity level. Unset, a worker runs `slotsPerLevel` (an FFmpeg runs one per core). */
+	slots?: number;
+	/** PostgreSQL `max_connections`: open connections the database accepts before it refuses new ones. */
+	maxConnections?: number;
+	/** A cache that fetches its own misses makes one fetch per key and has later requests for it wait for that one. */
+	coalesce?: boolean;
+	/** A public fiber's share of new DNS answers beside the floor's other fibers. 0 takes it out of the answers. */
+	weight?: number;
+	/** Columns a database keeps an index on. A read by an indexed column seeks; every index costs each write. */
+	indexes?: readonly string[];
+	/** A primary that holds one shard of its table: among the shards a caller reaches, each key has one owner. */
+	shard?: boolean;
+	/** Rented as spot capacity: cheaper, and the provider may take it back (a `reclaim` event). */
+	spot?: boolean;
+	/** A job queue's delivery rules, where they differ from the defaults in `media-jobs.ts`. */
+	queue?: { readonly capacity?: number; readonly deliveries?: number; readonly retryMs?: number };
+}
+// The first two fields preserve the endpoint-pair format of earlier blueprints.
+export interface RimPort {
+	side: 'left' | 'right' | 'top' | 'bottom';
+	offset: number;
+}
+export type CableRims = Partial<Record<string, RimPort>>;
+export type Connection = [from: string, to: string, installation?: string, replyPolicy?: 'block', rims?: CableRims];
+export const machineArt = (kind: Kind) =>
+	kind === 'counter' || kind === 'encoder' ? 'app' : kind === 'report' || kind === 'object' ? 'primary'
+		: kind === 'pooler' || kind === 'broker' || kind === 'stream' ? 'balance' : kind === 'edge' ? 'cache'
+		: kind === 'olap' ? 'primary' : kind;
+export interface PlatformBounds {x:number; y:number; width:number; height:number}
+export interface Board {
+	platforms?: PlatformBounds[];
+	squareDeck?: boolean;
+	deckLength?: number;
+	nodes: Machine[];
+	links: Connection[];
+	nextDevice?: Partial<Record<Kind, number>>;
+	nextLink?: number;
+	authorPrimary: boolean;
+	replicaShare: number;
+	/** How a database's copies trail it: how long a new replica prepares and how old the changes it receives are. Two seconds each when unset. */
+	copies?: import('./records').CopyTiming;
+}
+export const fiberMount = { x: 0, y: 177.5 } as const;
+const fiberSockets = [0, 112, -112] as const;
+function fiberSocket(slot = 0) {
+	return { x: fiberMount.x, y: fiberMount.y + (fiberSockets[slot] ?? 0) };
+}
+
+export const tileSize = 32;
+export const machineRadius = 1.5 * tileSize;
+const platformRadius = 2 * tileSize;
+export function footprintRadius(kind: Kind, art?: string) {
+	if (art === 'nodejs' || art === 'app' || (!art && kind === 'app')) return platformRadius;
+	return kind === 'client' && (!art || art === 'client') ? tileSize / 2 : machineRadius;
+}
+// Legacy installations store free positions. Resolve the displayed footprint,
+// input targets and routing against the same tile centers, without moving saves.
+// The edge intake occupies the first cell. Its two outer rows cantilever west.
+export function gridMachine<T extends Machine>(node: T, deck: { x: number; y: number }): T {
+	const radius = footprintRadius(node.kind, node.art);
+	const x = tileCenter(node.x, deck.x, node.span ? node.span.width / 2 : radius);
+	const y = tileCenter(node.y, deck.y, node.span ? node.span.height / 2 : radius);
+	return x === node.x && y === node.y ? node : { ...node, x, y };
+}
+
+export function platformAt<T extends PlatformBounds>(platforms: readonly T[] | undefined, p: { x: number; y: number }) {
+	return platforms?.find(d => p.x >= d.x && p.x < d.x + d.width && p.y >= d.y && p.y < d.y + d.height);
+}
+
+export function machineGrid(board: Board) {
+	const deck = deckBounds(board);
+	return board.nodes.map(n => gridMachine(n, platformAt(board.platforms, n) ?? deck));
+}
+
+export function occupiedAt(nodes: readonly Machine[], target: { x: number; y: number }, except?: string, radius: number | NonNullable<Machine['span']> = machineRadius) {
+	const width = typeof radius === 'number' ? radius * 2 : radius.width;
+	const height = typeof radius === 'number' ? radius * 2 : radius.height;
+	return nodes.some(n => {
+		const span = n.span ?? squareSpan(footprintRadius(n.kind, n.art));
+		return n.id !== except && Math.abs(n.x - target.x) * 2 < span.width + width &&
+			Math.abs(n.y - target.y) * 2 < span.height + height;
+	});
+}
+
+export const squareSpan = (radius: number) => ({ width: radius * 2, height: radius * 2 });
+
+// Tile centers are measured from the deck edge, before isometric projection.
+export function tileCenter(value: number, edge = 0, radius = machineRadius) {
+	// Even-width decks straddle an intersection. Odd-width equipment
+	// straddles a tile centre. Both have their walls on grid lines.
+	if (radius % tileSize === 0) return edge + Math.round((value - edge) / tileSize) * tileSize;
+	return edge + (Math.floor((value - edge) / tileSize) + 0.5) * tileSize;
+}
+
+const extensionLength = 160;
+const squareDeckSide = 576;
+export function deckBounds(board: Board) {
+	if (board.squareDeck) {
+		// Square decks grow on both axes around the fiber mount. Growing in 64-unit steps keeps
+		// the half-height a whole number of tiles, so the tile grid stays aligned with machines.
+		const length = board.deckLength;
+		const side = length && Number.isSafeInteger(length) && length > squareDeckSide
+			? squareDeckSide + Math.ceil((length - squareDeckSide) / (2 * tileSize)) * 2 * tileSize
+			: squareDeckSide;
+		return { x: 0, y: fiberMount.y - side / 2, width: side, height: side, base: squareDeckSide };
+	}
+	const height = 355;
+	const base = 1000;
+	const length = board.deckLength;
+	const width = length && Number.isSafeInteger(length) && length > base ? length : base;
+	return { x: 0, y: fiberMount.y - height / 2, width, height, base };
+}
+
+export function restoreBoardLayout(board: Board) {
+	const top = deckBounds(board).y;
+	for (const node of board.nodes) {
+		if (node.kind === 'client') {
+			Object.assign(node, fiberSocket(node.fiberSlot));
+			if (node.label === 'Clients' || node.label === 'Fiber handoff') node.label = machines.client.name;
+		} else moveMachine(node, node.x, node.y, top);
+	}
+	const byId = new Map(board.nodes.map((node) => [node.id, node]));
+	const connected = new Set(board.links.map(([from, to]) => from + '>' + to));
+	board.links = board.links.filter((cable) => {
+		const [from, to] = cable;
+		const machine = byId.get(from), fiber = byId.get(to);
+		if (fiber?.kind !== 'client' || !machine || cableDirection(machine, fiber)[0] !== fiber) return true;
+		const key = to + '>' + from;
+		if (connected.has(key)) return false;
+		connected.add(key);
+		cable[0] = to;
+		cable[1] = from;
+		return true;
+	});
+}
+
+export function starter(ingress: 'disconnected' | 'connected' = 'disconnected'): Board {
+	const board: Board = {
+		nodes: [
+			{ id: 'clients', kind: 'client', label: machines.client.name, ...fiberMount, level: 1 },
+			{ id: 'lb1', kind: 'balance', label: 'Load balancer', x: 325, y: 185, level: 1 },
+			{ id: 'app1', kind: 'app', label: 'App server 01', x: 570, y: 96, level: 1 },
+			{ id: 'app2', kind: 'app', label: 'App server 02', x: 570, y: 278, level: 1 },
+			{ id: 'db1', kind: 'primary', label: 'Primary database', x: 862, y: 185, level: 1 },
+		],
+		links: [
+			['lb1', 'app1'],
+			['lb1', 'app2'],
+			['app1', 'db1'],
+			['app2', 'db1'],
+		],
+		authorPrimary: true,
+		replicaShare: 50,
+	};
+	if (ingress === 'connected') board.links.unshift(['clients', 'lb1']);
+	restoreBoardLayout(board);
+	identifyInstallations(board);
+	return board;
+}
+
+export const copyBoard = (b: Board): Board => JSON.parse(JSON.stringify(b));
+/** What spot capacity costs beside the same machine rented outright. */
+export const spotPrice = 0.4;
+export const hourly = (b: Board) =>
+	b.nodes.reduce((sum, n) => sum + machines[n.kind].price * n.level * (n.spot ? spotPrice : 1), 0);
+export const compatible = feeds;
+
+// The fiber is the public traffic source regardless of which handle starts the drag.
+function cableDirection(from: Machine, to: Machine): [Machine, Machine] {
+	return to.kind === 'client' && compatible(to.kind, from.kind) ? [to, from] : [from, to];
+}
+
+export function cableMismatch(a: Machine, b: Machine) {
+	if (compatible(a.kind, b.kind)) return '';
+	if (a.kind === 'client' || a.kind === 'balance' || a.kind === 'router')
+		return b.label + ' cannot accept web requests from ' + a.label + '. ' +
+			(b.kind === 'cache' ? 'Cache accepts key lookups.' : b.kind === 'primary' || b.kind === 'replica' ? 'Database accepts queries.' : '');
+	return a.label + ' has no operation that uses ' + b.label + ' on this cable.';
+}
+
+// Replication and reporting delivery are one-way workloads. Web, cache and query calls expect replies.
+
+export function link(b: Board, a: Machine, c: Machine, replace?: Connection, rims?: CableRims) {
+	const [source, destination] = cableDirection(a, c);
+	if (source.id === destination.id) return false;
+	const existing = b.links.find(([from, to]) => from === source.id && to === destination.id);
+	if (existing) {
+		if (!replace || existing[2] !== replace[2] || existing[0] !== replace[0] || existing[1] !== replace[1] || !rims) return false;
+		existing[4] = rims;
+		return true;
+	}
+	const index = replace
+		? b.links.findIndex(([from, to, id]) => from === replace[0] && to === replace[1] && id === replace[2])
+		: b.links.length;
+	if (index === -1) return false;
+	if (source.kind === 'primary' && destination.kind === 'replica') {
+		if (!destination.replicationCable) destination.sourceId = source.id;
+		destination.replicationCable = true;
+	}
+	if ((source.kind === 'app' || source.kind === 'cache') && destination.kind === 'primary' && !source.writerId)
+		source.writerId = b.links.find(([from, to]) => from === source.id && b.nodes.some(n => n.id === to && n.kind === 'primary'))?.[1] ?? destination.id;
+	const wire: Connection = [source.id, destination.id, nextLinkId(b)];
+	if (rims) wire[4] = rims;
+	b.links[index] = wire;
+	return true;
+}
+export function place(b: Board, kind: Kind, x: number, y: number) {
+	if (kind === 'client') return null;
+
+	b.nextDevice ??= {};
+	let i = b.nextDevice[kind] ?? 1;
+	while (b.nodes.some((n) => n.id === kind + i)) i++;
+	b.nextDevice[kind] = i + 1;
+	const n: Machine = {
+		id: kind + i,
+		kind,
+		label: machines[kind].name + ' ' + String(i).padStart(2, '0'),
+		x: tileCenter(x, 0, footprintRadius(kind)),
+		y: tileCenter(y, deckBounds(b).y, footprintRadius(kind)),
+		level: 1,
+	};
+	if (kind === 'replica') n.sourceId = b.nodes.find(m => m.kind === 'primary')?.id;
+	b.nodes.push(n);
+	growDeckFor(b, n.x);
+	return n;
+}
+
+function growDeckFor(board: Board, x: number) {
+	if (board.platforms?.length) return;
+	const { width } = deckBounds(board);
+	if (x > width) board.deckLength = width + Math.ceil((x - width + machineRadius) / extensionLength) * extensionLength;
+}
+
+function nextLinkId(board: Board) {
+	board.nextLink = (board.nextLink ?? 0) + 1;
+	return 'wire-' + board.nextLink;
+}
+export function identifyInstallations(board: Board) {
+	board.nextDevice ??= {};
+	for (const node of board.nodes) {
+		const serial = Number(node.id.match(/\d+$/)?.[0] ?? 0);
+		board.nextDevice[node.kind] = Math.max(board.nextDevice[node.kind] ?? 1, serial + 1);
+	}
+	for (const wire of board.links) {
+		wire[2] ??= nextLinkId(board);
+		const from = board.nodes.find(n => n.id === wire[0]);
+		if (from && (from.kind === 'app' || from.kind === 'cache') && board.nodes.some(n => n.id === wire[1] && n.kind === 'primary'))
+			from.writerId ??= wire[1];
+	}
+	for (const reader of board.nodes) if (reader.kind === 'replica')
+		reader.sourceId ??= board.nodes.find(n => n.kind === 'primary')?.id;
+}
+function moveMachine(node: Machine, x: number, y: number, top = 0) {
+	if (node.kind === 'client') return;
+	const radius = footprintRadius(node.kind, node.art);
+	node.x = tileCenter(x, 0, radius);
+	node.y = tileCenter(y, top, radius);
+}
+
+export function uninstall(board: Board, id: string) {
+	if (board.nodes.find((n) => n.id === id)?.kind === 'client') return false;
+	board.nodes = board.nodes.filter((n) => n.id !== id);
+	board.links = board.links.filter(([a, b]) => a !== id && b !== id);
+	return true;
+}

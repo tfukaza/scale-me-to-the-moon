@@ -167,11 +167,6 @@ function saveSheet(file, sheet) {
 	}
 }
 
-const motionFile = '../../../app/src/lib/pallet/works/chamber-motion.json';
-const json = JSON.stringify(cutaways.motion) + '\n';
-if (process.argv.includes('--verify')) assert.equal(readFileSync(motionFile, 'utf8'), json);
-else if (!existsSync(motionFile) || readFileSync(motionFile, 'utf8') !== json) writeFileSync(motionFile, json);
-
 // Opaque maintenance masks keep the floor from showing through stacked
 // sprites. Only the resting layers need the dim lighting treatment.
 function dim(sx, sy, w, h, dx, dy, sheet = atlas) {

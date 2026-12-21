@@ -3,7 +3,7 @@ import type { TrafficLeg, TrafficStay } from '../traffic';
 import { BrokerQueue } from '../resources/broker';
 import { fill, lookup } from '../resources/cache';
 import { fifo } from '../work-queue';
-import { jobMs, type MediaJob } from '../../factory/media-jobs';
+import { jobMs, type MediaJob } from '../service/media-jobs';
 import { RegionalNetwork, type AddressLookup, type Transit } from './regions';
 import { ClusterController, type Instance, type PodCopy } from './controller';
 import { admit, ServiceDirectory, stepTime, type RecordWork, type RefusalProbe, type Visit } from './services';

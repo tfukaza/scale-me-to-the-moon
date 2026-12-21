@@ -1,6 +1,6 @@
-import { reserveService, type Processor } from '../../factory/machine-service';
-import { serviceCapacity, type Machine } from '../../factory/topology';
-import type { Trace } from '../../factory/workload';
+import { reserveService, type Processor } from '../service/machine-service';
+import { serviceCapacity, type Machine } from '../service/topology';
+import type { Trace } from '../service/workload';
 import type { Service } from '../engine/kernel';
 import type { Admission, Rejection } from '../engine/station';
 

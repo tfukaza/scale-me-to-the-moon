@@ -1,4 +1,4 @@
-import type { Kind, Machine } from '../../factory/topology';
+import type { Kind, Machine } from '../service/topology';
 import type { Station } from '../engine/station';
 import { AppStation } from './app';
 import { CacheStation } from './cache';

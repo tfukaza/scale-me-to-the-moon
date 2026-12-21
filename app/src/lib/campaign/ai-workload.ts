@@ -3,8 +3,8 @@ import { Engine } from '../game/engine/engine';
 import { Reservations } from '../game/resources/reservations';
 import { fill, lookup } from '../game/resources/cache';
 import { messageHopMs as hop, type Packet, type TrafficLeg } from '../game/traffic';
-import { defaultCachePolicy } from '../factory/cache-policy';
-import type { FloorState } from '../factory/floor-state';
+import { defaultCachePolicy } from '../game/service/cache-policy';
+import type { FloorState } from '../game/service/floor-state';
 
 export type Work = 'search' | 'inference';
 interface Source {
