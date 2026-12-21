@@ -2,7 +2,7 @@ import { busyLanes, queuedTasks } from './machine-service';
 import { abandonWalk } from '../game/stations/modules';
 import { DatabaseWindow, type DatabaseActivity } from './database-window';
 import type { WebEvent, Hop, BufferedWrite } from './request-path';
-import type { Capacity, CacheMeter, MachineState, WriteBuffer, WriteReceipt } from '../game/engine/kernel';
+import { landFlight, type Capacity, type CacheMeter, type Flight, type MachineState, type WriteBuffer, type WriteReceipt } from '../game/engine/kernel';
 import { Faults, type SiteOutage } from '../game/engine/faults';
 import { Stations } from '../game/engine/stations';
 import { stationsFor, webStation } from './web-application';
@@ -170,7 +170,7 @@ export class Factory {
 	private dbPeaks = new Map<string, ConnectionReading>();
 
 	/** The outage and slowdown in force: the surge's incident, and any public fiber that is down. */
-	private readonly faults = new Faults(() => this.incident, (id, at) => !!this.ingress?.offline(id, at),
+	private readonly faults = new Faults(() => this.incident, undefined,
 		() => this.workload?.outages ?? noOutages);
 	/** What stations reserve service on. Surge counters are fed from here, so stations never see the surge. */
 	private readonly capacity: Capacity = {
@@ -257,6 +257,7 @@ export class Factory {
 			lastDeadlineRead: this.lastDeadlineRead,
 			surges: this.surges.checkpoint(),
 			forks: [...this.forks],
+			flights: [...this.flights],
 			jobs: this.jobs.save(),
 			views: this.views.save(),
 			locks: this.locks.save(clock.now),
@@ -332,6 +333,7 @@ export class Factory {
 		}
 		this.surges.restore(data.surges);
 		this.forks = new Map(data.forks ?? []);
+		this.flights = new Map(data.flights ?? []);
 		this.jobs.restore(data.jobs);
 		this.views.restore(data.views);
 		this.locks.restore(data.locks);
@@ -652,6 +654,8 @@ export class Factory {
 	}
 	private finish(t: Trace, at: number, ok = true) {
 		if (t.root !== undefined && !this.settle(t, at, ok)) return;
+		// A fetch that ended without passing back through its cache still lets its waiters look again.
+		if (t.flight && this.flights.get(t.flight)?.leader === t.id) landFlight({ flights: this.flights, schedule: (due, event) => this.engine.schedule(due, event), traffic: this.traffic }, t.flight, at);
 		// A batch of views that never reached its store carries them no further.
 		if (t.op === 'count' && !ok) this.views.counted(t);
 		t.finishedAt = at;
@@ -824,6 +828,8 @@ export class Factory {
 		this.engine.linkLoss.clear(named);
 	}
 	private readonly jobs = new MediaJobs(() => this.engine.allocateId(), (job, slot, at) => this.workloadPickup?.(job, slot, at));
+	/** The fetches caches have under way and who waits on each. */
+	private flights = new Map<string, Flight>();
 	/** The row locks of every database: when each row is next free. */
 	private readonly locks = new LockReservations();
 	/** View counters: the batches event logs hold, for floors that count views. */
@@ -892,7 +898,7 @@ export class Factory {
 		if (this.service.phase === 'offline') return this.finish(t, at, false);
 		if (this.ingress) {
 			const line = this.ingress.admit(at);
-			if (!line) return this.fail(t, at, 'DNS unresolved or public fiber saturated or offline.');
+			if (!line) return this.fail(t, at, 'No public fiber took the request: the address its resolver holds is down or full.');
 			t.ingressId = line.id;
 			const ingress = this.graph.machine(line.id);
 			t.steps.push({ name: ingress?.label ?? line.id, node: line.id, kind: ingress?.kind, wait: Math.round(line.arrival - at) });
@@ -973,7 +979,7 @@ export class Factory {
 		this.route();
 		this.prunePools();
 		const sec = this.time;
-		this.ingress?.begin(this.board, node => this.graph.from(node.id).length > 0, sec);
+		this.ingress?.begin(this.board, node => this.graph.from(node.id).length > 0 && !this.faults.down(node.id, sec * 1000), sec);
 		const event = this.incident;
 		if (event?.target && sec === event.start)
 			this.note('INCIDENT', event.label + (event.kind === 'disk-pressure'
@@ -1071,6 +1077,7 @@ export class Factory {
 			trayId: () => this.engine.allocateId(),
 			lostAt: (id, from, until) => this.faults.lostAt(id, from, until),
 			locks: this.locks,
+			flights: this.flights,
 			finish: (trace, at, ok) => {
 				this.finish(trace, at, ok);
 				if (trace.committed && trace.ok) this.engine.schedule(at + 4, { kind: 'start', op: 'author', key: trace.key,

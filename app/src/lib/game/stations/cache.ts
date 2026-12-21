@@ -5,7 +5,7 @@ import { datasetFor, machineDataset, writerFor, type StoredRecord } from '../../
 import type { Hop } from '../../factory/request-path';
 import { cacheWrites, defaultFlushMs, type Machine } from '../../factory/topology';
 import type { Trace } from '../../factory/workload';
-import type { Capacity, Kernel } from '../engine/kernel';
+import { landFlight, type Capacity, type Kernel } from '../engine/kernel';
 import type { Message, ReplyContext, Station } from '../engine/station';
 import { serveInTurn } from './processor';
 import { routeStore, selfFetching, send, stores, towards } from './routing';
@@ -70,8 +70,19 @@ export class CacheStation implements Station {
 			t.steps.at(-1)!.operation = t.cacheLookup.outcome === 'expired'
 				? 'Cache miss · expired key ' + t.key : 'Cache miss · key ' + t.key;
 			k.lookup?.(t, false, cache.id, at);
-			if (source === app) k.path.reply(t, at, undefined, true);
-			else routeStore(k, t, cache, at, cache.id);
+			if (source === app) return k.path.reply(t, at, undefined, true);
+			if (cache.coalesce) {
+				// One fetch per key: whoever misses while it is under way waits for it and looks again.
+				const flight = cache.id + '|' + key, under = k.flights.get(flight);
+				if (under) {
+					t.steps.at(-1)!.operation = 'Wait for the fetch of key ' + t.key + ' under way';
+					under.waiting.push({ trace: t, hop, since: at });
+					return;
+				}
+				k.flights.set(flight, { leader: t.id, cache: cache.id, waiting: [] });
+				t.flight = flight;
+			}
+			routeStore(k, t, cache, at, cache.id);
 		}
 	}
 
@@ -79,6 +90,7 @@ export class CacheStation implements Station {
 	returned(t: Trace, cache: Machine, at: number, reply: ReplyContext, link: InstalledHop, k: Kernel) {
 		const fill = reply.fill;
 		if (fill && !t.failure && fill.cache === link.from) this.keep(cache, fill.dataset, fill.key, fill.record, at, k);
+		if (t.flight) landFlight(k, t.flight, at);
 		return false;
 	}
 
@@ -125,6 +137,7 @@ export class CacheStation implements Station {
 	/** Its copies are gone, and so are the edits it accepted but had not written. */
 	powerLost(cache: Machine, at: number, k: Kernel) {
 		k.cache(cache.id).clear();
+		for (const [id, flight] of [...k.flights]) if (flight.cache === cache.id) landFlight(k, id, at);
 		const buffer = k.writeBuffer?.(cache.id);
 		if (!buffer?.size) return;
 		const lost = [...buffer.values()];

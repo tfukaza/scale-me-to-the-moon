@@ -3,23 +3,23 @@ import { DnsCache } from './dns-cache';
 
 const cohortCount = 60;
 const lineBuffer = 16;
-export const fiberLease = 5;
 
 interface Line {
 	id: string;
-	ip: string;
 	weight: number;
-	downUntil: number;
 	freeAt: number;
 	capacity: number;
 	connected: boolean;
 	assigned: number;
 	served: number;
 	dropped: number;
-	peakQueue: number;
 }
 
-/** Stub resolvers hold their address until TTL. Each line owns its own finite input queue. */
+/**
+ * The public names of a floor with several public fibers. Customers' resolvers each hold the address they were
+ * given until its TTL runs out, so a fiber that goes down keeps being sent to by those who still hold it. A new
+ * answer is one of the fibers that are up, in proportion to their weights. Each fiber has a finite input queue.
+ */
 export class PublicIngress {
 	private readonly lines = new Map<string, Line>();
 	private readonly dns = new DnsCache(cohortCount);
@@ -28,24 +28,23 @@ export class PublicIngress {
 	private totalWeight = 0;
 	private second = 0;
 	unresolved = 0;
-	lastRejectedLine = '';
-	lastRejection: 'dns' | 'offline' | 'queue' | null = null;
 
+	/** @param ttl seconds a resolver keeps an address */
 	constructor(public ttl = 4) {}
 
-	begin(board: Board, wired: (node: Machine) => boolean, second: number) {
+	/** Starts second `second`: `up` says which fibers are cabled and have power, and so may be handed out. */
+	begin(board: Board, up: (node: Machine) => boolean, second: number) {
 		this.second = second;
 		for (const line of this.lines.values()) line.connected = false;
 		for (const node of board.nodes) {
 			if (node.kind !== 'client') continue;
 			let line = this.lines.get(node.id);
 			if (!line) {
-				line = { id: node.id, ip: '192.0.2.' + (10 + (node.fiberSlot ?? 0)), weight: 1,
-					downUntil: 0, freeAt: 0, capacity: 0, connected: false, assigned: 0, served: 0,
-					dropped: 0, peakQueue: 0 };
+				line = { id: node.id, weight: 1, freeAt: 0, capacity: 0, connected: false, assigned: 0, served: 0, dropped: 0 };
 				this.lines.set(node.id, line);
 			}
-			line.connected = wired(node);
+			line.connected = up(node);
+			line.weight = node.weight ?? 1;
 			line.capacity = machines.client.capacity * node.level;
 		}
 		this.updateEligible();
@@ -55,29 +54,12 @@ export class PublicIngress {
 		this.eligible.length = 0;
 		this.totalWeight = 0;
 		for (const line of this.lines.values()) {
-			if (!line.connected || line.downUntil > this.second || line.weight === 0) continue;
+			if (!line.connected || line.weight === 0) continue;
 			this.eligible.push(line);
 			this.totalWeight += line.weight;
 		}
 	}
 
-	setWeight(id: string, weight: number) {
-		const line = this.lines.get(id);
-		if (line) line.weight = weight;
-	}
-
-	cut(id: string, second: number, duration = 8) {
-		const line = this.lines.get(id);
-		if (line) {
-			line.downUntil = second + duration;
-			line.freeAt = 0;
-		}
-	}
-
-	offline(id: string, at: number) {
-		const line = this.lines.get(id);
-		return !!line && line.downUntil * 1000 > at;
-	}
 	private resolve = () => {
 		if (!this.totalWeight) return undefined;
 		let slot = this.lookup++ % this.totalWeight;
@@ -88,24 +70,18 @@ export class PublicIngress {
 	};
 
 	admit(at: number): { id: string; arrival: number } | null {
-		this.lastRejectedLine = '';
-		this.lastRejection = null;
 		const address = this.dns.lookup(at, this.ttl * 1000, this.resolve, 1e-8);
 		if (address === undefined) {
 			this.unresolved++;
-			this.lastRejection = 'dns';
 			return null;
 		}
 		const line = this.lines.get(address)!;
 		line.assigned++;
 		const waiting = Math.max(0, Math.ceil((line.freeAt - at) * line.capacity / 1000 - 1e-8));
-		if (!line.connected || this.offline(line.id, at) || waiting >= lineBuffer) {
+		if (!line.connected || waiting >= lineBuffer) {
 			line.dropped++;
-			this.lastRejectedLine = line.id;
-			this.lastRejection = !line.connected || this.offline(line.id, at) ? 'offline' : 'queue';
 			return null;
 		}
-		line.peakQueue = Math.max(line.peakQueue, waiting);
 		line.freeAt = Math.max(at, line.freeAt) + 1000 / line.capacity;
 		return { id: line.id, arrival: line.freeAt };
 	}
@@ -133,13 +109,5 @@ export class PublicIngress {
 		this.ttl = state.ttl;
 		this.unresolved = state.unresolved;
 		this.updateEligible();
-	}
-
-	snapshot(second = this.second) {
-		return [...this.lines.values()].map(({ freeAt, downUntil, ...line }) => ({
-			...line,
-			offline: downUntil > second,
-			remaining: Math.max(0, downUntil - second),
-		}));
 	}
 }

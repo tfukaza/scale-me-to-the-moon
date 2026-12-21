@@ -95,6 +95,10 @@ export interface Machine {
 	slots?: number;
 	/** PostgreSQL `max_connections`: open connections the database accepts before it refuses new ones. */
 	maxConnections?: number;
+	/** A cache that fetches its own misses makes one fetch per key and has later requests for it wait for that one. */
+	coalesce?: boolean;
+	/** A public fiber's share of new DNS answers beside the floor's other fibers. 0 takes it out of the answers. */
+	weight?: number;
 	/** Columns a database keeps an index on. A read by an indexed column seeks; every index costs each write. */
 	indexes?: readonly string[];
 	/** A primary that holds one shard of its table: among the shards a caller reaches, each key has one owner. */

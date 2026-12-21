@@ -28,7 +28,6 @@ const pending = [
 	'src/lib/factory/components/storage-recovery.ts',
 	'src/lib/factory/feed-service.ts',
 	'src/lib/factory/floor-state.ts',
-	'src/lib/factory/public-ingress.ts',
 	'src/lib/factory/scaling.ts',
 	'src/lib/factory/world-events.ts',
 	'src/lib/game/engine/service.ts',

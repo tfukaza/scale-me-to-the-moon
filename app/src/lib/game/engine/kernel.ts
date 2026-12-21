@@ -3,7 +3,7 @@ import type { Connections } from '../../factory/connections';
 import type { DatabaseWindow } from '../../factory/database-window';
 import type { Processor } from '../../factory/machine-service';
 import type { Records, StoredRecord } from '../../factory/records';
-import type { BufferedWrite, RequestEquipment, RequestPath } from '../../factory/request-path';
+import type { BufferedWrite, Hop, RequestEquipment, RequestPath } from '../../factory/request-path';
 import type { Board, Machine } from '../../factory/topology';
 import type { Trace } from '../../factory/workload';
 import type { Faults } from './faults';
@@ -16,6 +16,21 @@ export type CacheItems = Map<string, { record: StoredRecord; dataset: string; ex
 export type CacheMeter = { hits: number; misses: number; expired: number; evicted: number; invalidated?: number };
 /** Edits a write-behind cache has acknowledged and not yet written, keyed like its copies (`dataset/key`). */
 export type WriteBuffer = Map<string, BufferedWrite>;
+/**
+ * A fetch a cache has under way for one key, and the requests for that key that wait for it instead of each asking
+ * the database. Plain data, saved with the run.
+ */
+export interface Flight { leader: number; cache: string; waiting: { trace: Trace; hop: Hop; since: number }[] }
+/** Ends the fetch `id`: everyone who waited for it looks in the cache again at `at`. */
+export function landFlight(k: Pick<Kernel, 'flights' | 'schedule' | 'traffic'>, id: string, at: number) {
+	const flight = k.flights.get(id);
+	if (!flight) return;
+	k.flights.delete(id);
+	for (const { trace, hop, since } of flight.waiting) {
+		k.traffic?.stay(trace, flight.cache, since, since, at);
+		k.schedule(at, { kind: 'arrival', trace, hop });
+	}
+}
 export type WriteReceipt = { dataset: string; key: number; record: StoredRecord };
 
 /** One machine's processor and how many requests it turned away this second. Plain data, saved with the run. */
@@ -53,6 +68,8 @@ export interface Floor extends RequestEquipment {
 	views?: ViewCounts;
 	/** Every database's row locks. */
 	locks: LockReservations;
+	/** The fetches caches have under way, by `cache|dataset/key`, where a cache makes one fetch serve every waiting request. */
+	flights: Map<string, Flight>;
 	/**
 	 * Splits a request in two: returns a second tray of it, a packet of its own for the same customer. The customer's
 	 * outcome is the first answer either brings back, or a failure once neither can.

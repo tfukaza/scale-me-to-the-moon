@@ -981,6 +981,72 @@ describe('live service', () => {
 		const most = stale(grown, 4000);
 		expect(most).toBeGreaterThan(0);
 	});
+	it('answers by name over several public fibers, and makes one cache fetch serve everyone waiting for the same key', () => {
+		const wire = (pairs: string[][]) => pairs.map(([from, to], i) => ({ id: 'c' + i, type: 'cable' as const, from, to }));
+		const { board: _board, ...rest } = setup();
+		const quiet = { ...rest, timeline: { events: [] }, goals: [{ meter: 'uptime' as const, atLeast: 95 }] };
+		const resumes = (config: LiveFloorSetup, at: number, until: number, whole: LiveFloor) => {
+			const again = LiveFloor.restore(config, JSON.parse(JSON.stringify(LiveFloor.replay(config, [], at).checkpoint())));
+			again.advanceTo(until);
+			expect(outcome(again.world)).toEqual(outcome(whole.world));
+		};
+
+		// Two fibers share the customers. When one goes down, those whose resolvers hold its address keep failing
+		// until the address runs out: a short TTL moves them to the other fiber sooner.
+		const named = (ttlMs: number, weight = 1): LiveFloorSetup => ({ ...quiet, dns: { ttlMs },
+			classes: [{ id: 'page', label: 'Pages', op: 'page', perSecond: 40, sizeMB: 0.1, hot: 0, keys: 20, promiseMs: 400 }],
+			timeline: { events: [{ at: 2000, event: { kind: 'outage', target: 'modem', forMs: 3000 } }] },
+			start: {
+				buildings: [
+					{ id: 'modem', type: 'modem', at: { u: 0, v: 0 }, settings: { weight } },
+					{ id: 'modem-2', type: 'modem', at: { u: 0, v: 8 } },
+					{ id: 'app', type: 'nodejs', at: { u: 8, v: 0 }, settings: { level: 4 }, modules: servingLayout('app', 4, 4) },
+					{ id: 'app-2', type: 'nodejs', at: { u: 8, v: 8 }, settings: { level: 4 }, modules: servingLayout('app-2', 4, 4) },
+					{ id: 'db', type: 'postgresql', at: { u: 16, v: 4 }, settings: { level: 4 } },
+				],
+				cables: wire([['modem', 'app'], ['modem-2', 'app-2'], ['app', 'db'], ['app-2', 'db']]),
+			} });
+		const through = (id: string, live: LiveFloor, from = 0, until = Infinity) =>
+			live.world.traffic.stays.filter(stay => stay.node === id && stay.arrive >= from && stay.arrive < until).length;
+		const failedBy = (live: LiveFloor, until: number) => {
+			let failed = 0;
+			for (let t = live.now + 100; t <= until; t += 100) { live.advanceTo(t); failed = Math.max(failed, live.world.meters.value('failed') ?? 0); }
+			return failed;
+		};
+		const long = LiveFloor.open(named(4000)), short = LiveFloor.open(named(500));
+		long.advanceTo(1900);
+		expect(through('app', long) / (through('app', long) + through('app-2', long))).toBeGreaterThan(0.4);
+		expect(through('app', long) / (through('app', long) + through('app-2', long))).toBeLessThan(0.6);
+		const lostLong = failedBy(long, 5000), lostShort = failedBy(short, 5000);
+		expect(lostShort).toBeGreaterThan(0);
+		expect(lostLong).toBeGreaterThan(lostShort * 2);
+		resumes(named(4000), 2777.5, 5000, long);
+		// A fiber with no weight is handed to nobody.
+		const drained = LiveFloor.open(named(500, 0));
+		drained.advanceTo(1900);
+		expect(through('app', drained)).toBe(0);
+		expect(through('app-2', drained)).toBeGreaterThan(50);
+
+		// Everyone asks for one key whose query is slow. A cache that fetches for itself sends each miss to the
+		// database; told to make one fetch per key, it sends one and the rest wait for it.
+		const stampede = (coalesce: number): LiveFloorSetup => ({ ...quiet,
+			classes: [{ id: 'feed', label: 'Feed', op: 'page', perSecond: 80, sizeMB: 0.1, hot: 1, keys: 300, promiseMs: 800, column: 'tag' }],
+			start: {
+				buildings: [
+					{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+					{ id: 'app', type: 'nodejs', at: { u: 8, v: 0 }, settings: { level: 4 }, modules: servingLayout('app', 4, 4) },
+					{ id: 'redis', type: 'redis', at: { u: 16, v: 0 }, settings: { level: 4, readThrough: 1, coalesce, ttl: 1 } },
+					{ id: 'db', type: 'postgresql', at: { u: 24, v: 0 }, settings: { level: 1 } },
+				],
+				cables: wire([['modem', 'app'], ['app', 'redis'], ['redis', 'db']]),
+			} });
+		const herd = LiveFloor.open(stampede(0)), calm = LiveFloor.open(stampede(1));
+		herd.advanceTo(4000); calm.advanceTo(4000);
+		expect(through('db', calm)).toBeLessThan(through('db', herd) / 2);
+		expect(calm.world.engine.traces.some(t => t.steps.some(step => /^Wait for the fetch of key/.test(step.operation ?? '')))).toBe(true);
+		expect(calm.world.meters.value('uptime')).toBeGreaterThan(95);
+		resumes(stampede(1), 1234.5, 4000, calm);
+	});
 	it('lets modules express a cache-aside read: each Call asks only the machine it is cabled to and leaves by found or miss', () => {
 		const at = (type: string, col: number, row: number, direction: 'up' | 'right' | 'down' | 'left') =>
 			({ id: 'app/' + col + ',' + row, type, cell: { col, row }, direction });

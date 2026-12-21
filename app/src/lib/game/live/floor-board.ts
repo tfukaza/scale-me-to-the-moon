@@ -51,6 +51,7 @@ export function machineOf(building: Building, scaleWarmMs = defaultScaleWarmMs):
 	const max = building.setting('autoscale', 0);
 	if (max > machine.level) machine.autoscale = { min: machine.level, max, warmMs: scaleWarmMs };
 	if (building.setting('spot')) machine.spot = true;
+	if (kind === 'client' && building.settings.has('weight')) machine.weight = building.setting('weight');
 	if (kind === 'broker') {
 		const capacity = building.setting('capacity'), deliveries = building.setting('deliveries'), retryMs = building.setting('retryMs');
 		if (capacity || deliveries || retryMs) machine.queue = {
@@ -65,10 +66,12 @@ export function machineOf(building: Building, scaleWarmMs = defaultScaleWarmMs):
 		if (kind === 'primary' && building.setting('shard')) machine.shard = true;
 	}
 	const cacheMode = building.def.shop?.cacheMode;
-	if (cacheMode) machine.cacheMode = cacheMode;
+	// A cache set to read through fetches its own misses from the database it is cabled to.
+	if (cacheMode && !(kind === 'cache' && building.setting('readThrough'))) machine.cacheMode = cacheMode;
 	// What a cache does when its caller saves a record: the `writes` setting counts along `cacheWritePolicies`.
 	const writes = kind === 'cache' ? cacheWritePolicies[building.setting('writes')] : undefined;
 	if (writes && writes !== 'around') machine.cacheWrites = writes;
+	if (kind === 'cache' && building.setting('coalesce')) machine.coalesce = true;
 	const ttl = kind === 'cache' ? building.setting('ttl') : 0;
 	if (ttl) machine.cachePolicy = { ...defaultCachePolicy, ttl };
 	// A server platform always runs its modules, so one with none has no In and serves nothing.

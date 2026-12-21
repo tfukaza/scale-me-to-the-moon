@@ -143,6 +143,8 @@ export interface Trace {
 	lockMs?: number;
 	column?: string;
 	tableRows?: number;
+	/** The cache fetch this request leads, which others wait on. See `Flight`. */
+	flight?: string;
 	/** The store that answered holds one shard of its table. */
 	shard?: boolean;
 	/** Rows the customer's page lists, when more than one. See `RequestClass.rows`. */

@@ -1,3 +1,4 @@
+import { PublicIngress } from '../../factory/public-ingress';
 import { Factory } from '../../factory/engine';
 import { newService } from '../../factory/service';
 import { copyBoard, hourly, link, machines, place, spotPrice, uninstall, type Board, type Kind, type Machine, type Offer, tileSize } from '../../factory/topology';
@@ -35,6 +36,11 @@ export interface LiveSetup {
 	readonly meters?: MeterProfile;
 	/** Sites on the deck that an outage can take down whole. */
 	readonly zones?: readonly Zone[];
+	/**
+	 * The floor answers by name: it may have several public fibers, and each customer's resolver keeps the fiber
+	 * it was given for `ttlMs`. Unset, the floor has the one fiber and everyone reaches it.
+	 */
+	readonly dns?: { readonly ttlMs: number };
 }
 
 /** A change the player makes while the service runs. It takes effect at the moment it is made. */
@@ -134,7 +140,7 @@ export class LiveWorld {
 			readsPerSecond: () => 0, hot: 0,
 			get classes() { return live.classesNow; },
 			get outages() { return live.outagesNow; },
-		});
+		}, setup.dns && new PublicIngress(setup.dns.ttlMs / 1000));
 		this.factory.workloadReplyObserved = trace => this.meters.observe(trace);
 		this.factory.setLinkLoss(this.lossesNow);
 	}
@@ -300,7 +306,8 @@ export class LiveWorld {
 			if (edit.kind === 'place') {
 				if (!place(b, edit.type, edit.x, edit.y)) return 'Cannot place that here';
 			} else {
-				if (edit.machine.kind === 'client' || b.nodes.some(n => n.id === edit.machine.id)) return 'Cannot place that here';
+				// Only a floor that answers by name can use a second public fiber.
+				if ((edit.machine.kind === 'client' && !this.setup.dns) || b.nodes.some(n => n.id === edit.machine.id)) return 'Cannot place that here';
 				b.nodes.push(structuredClone(edit.machine));
 			}
 			this.meters.balance -= cost;
