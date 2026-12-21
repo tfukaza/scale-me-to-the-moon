@@ -12,6 +12,7 @@ export const meterInfo = {
 	p95: { label: 'p95 reply', unit: 'ms' },
 	failed: { label: 'Failed', unit: '' },
 	stale: { label: 'Stale replies', unit: '' },
+	wrong: { label: 'Wrong replies', unit: '' },
 	costRate: { label: 'Lease', unit: '$/hr' },
 	backlog: { label: 'Jobs waiting', unit: '' },
 	lag: { label: 'Oldest waiting work', unit: 'ms' },
@@ -42,27 +43,41 @@ const moodDrop = 0.12, moodRise = 0.04, moodStart = 80;
 const defaultWindowMs = 100;
 /** Reply times kept per sample for the percentile, so a flood never grows the record without bound. */
 const latencyCap = 512;
+/** Distinct reasons for a broken promise kept per sample. */
+const reasonCap = 6;
+const lateReason = 'Answered too late.', staleReason = 'The reply was older than what was saved.';
 
 interface Bucket {
 	resolved: number;
 	onTime: number;
 	failed: number;
 	stale: number;
+	wrong: number;
+	/** Why promises broke in this sample: per request class and reason, how many. Keyed by class index and reason. */
+	reasons: Record<string, number>;
 	revenue: number;
 	rent: number;
 	/** Jobs a queue set aside for good. */
 	dead: number;
 	latencies: number[];
 }
-const bucket = (): Bucket => ({ resolved: 0, onTime: 0, failed: 0, stale: 0, revenue: 0, rent: 0, dead: 0, latencies: [] });
+const bucket = (): Bucket => ({ resolved: 0, onTime: 0, failed: 0, stale: 0, wrong: 0, reasons: {}, revenue: 0, rent: 0, dead: 0, latencies: [] });
 function clear(b: Bucket) {
-	b.resolved = b.onTime = b.failed = b.stale = b.revenue = b.rent = b.dead = 0;
+	b.resolved = b.onTime = b.failed = b.stale = b.wrong = b.revenue = b.rent = b.dead = 0;
+	b.reasons = {};
 	b.latencies.length = 0;
 }
 
-/** Whether a finished request kept its promise: it succeeded, was fresh, and replied in time. */
+/** Whether a finished request kept its promise: it succeeded, was fresh, was what its customer asked for, and replied in time. */
 export function keptPromise(t: Trace, promiseMs: number) {
-	return !!t.ok && !t.stale && !missedDeadline(t.start + t.ms, t.start + promiseMs);
+	return !!t.ok && !t.stale && !t.wrong && !missedDeadline(t.start + t.ms, t.start + promiseMs);
+}
+
+/** One reason promises broke in the window: which requests, why, and how many. */
+export interface Problem {
+	readonly label: string;
+	readonly reason: string;
+	readonly count: number;
 }
 
 export interface MeterSave {
@@ -120,6 +135,12 @@ export class Meters {
 		if (!t.ok) b.failed++;
 		else if (b.latencies.length < latencyCap) b.latencies.push(t.ms);
 		if (t.stale) b.stale++;
+		if (t.wrong) b.wrong++;
+		if (!kept) {
+			const key = ci + '|' + (t.failure ?? t.wrong ?? (t.stale ? staleReason : lateReason));
+			if (key in b.reasons) b.reasons[key]++;
+			else if (Object.keys(b.reasons).length < reasonCap) b.reasons[key] = 1;
+		}
 		const outcome = this.groupOutcomes[ci];
 		outcome[0] += kept ? 1 : 0;
 		outcome[1]++;
@@ -150,11 +171,11 @@ export class Meters {
 	}
 
 	private read(leasePerHour: number) {
-		let resolved = 0, onTime = 0, failed = 0, stale = 0, revenue = 0, rent = 0, dead = 0;
+		let resolved = 0, onTime = 0, failed = 0, stale = 0, wrong = 0, revenue = 0, rent = 0, dead = 0;
 		const sorted = this.sorted;
 		sorted.length = 0;
 		for (const b of this.buckets) {
-			resolved += b.resolved; onTime += b.onTime; failed += b.failed; stale += b.stale;
+			resolved += b.resolved; onTime += b.onTime; failed += b.failed; stale += b.stale; wrong += b.wrong ?? 0;
 			revenue += b.revenue; rent += b.rent; dead += b.dead ?? 0;
 			for (const ms of b.latencies) sorted.push(ms);
 		}
@@ -168,6 +189,7 @@ export class Meters {
 		v.p95 = sorted.length ? sorted[Math.ceil(sorted.length * 0.95) - 1] : (v.p95 ?? null);
 		v.failed = failed;
 		v.stale = stale;
+		v.wrong = wrong;
 		v.deadLetters = dead;
 		v.balance = this.economy ? this.balance : null;
 		v.revenueRate = this.economy ? revenue / seconds : null;
@@ -184,6 +206,16 @@ export class Meters {
 	/** The reading of meter `id` at the last closed sample, or null while it has nothing to read. */
 	value(id: MeterId): number | null {
 		return this.values[id] ?? null;
+	}
+	/** Why promises broke in the window, commonest first, at most `limit` reasons. */
+	problems(limit = 3): Problem[] {
+		const total = new Map<string, number>();
+		for (const b of this.buckets)
+			for (const key in b.reasons) total.set(key, (total.get(key) ?? 0) + b.reasons[key]);
+		return [...total].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, limit).map(([key, count]) => {
+			const cut = key.indexOf('|'), c = this.classes[Number(key.slice(0, cut))];
+			return { label: c.endpoint ?? c.label, reason: key.slice(cut + 1), count };
+		});
 	}
 	/** Mood per request class, for the customers window. */
 	groups() {

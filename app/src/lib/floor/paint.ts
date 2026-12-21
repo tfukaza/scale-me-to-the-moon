@@ -152,7 +152,7 @@ function programOf(id: string, cols: number, rows: number, platform?: Platform) 
 /** Draws a building's body at `at`. Returns false while its art is still loading. */
 function body(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string, at: PlaneRecord, level: number, state: 0 | 1 | 2,
 	realMs: number, still: boolean, platform?: { id: string; cols: number; rows: number; entity?: Platform },
-	walks?: { readonly now: number; readonly traces: readonly GridTrace[]; readonly spills?: TraySpill[] }) {
+	walks?: { readonly now: number; readonly traces: readonly GridTrace[]; readonly spills?: TraySpill[] }, readOnly = false) {
 	const def = buildingDef(type);
 	const p = liveCamera.anchor({ u: at.u, v: at.v, z: 0 });
 	if (def.deck && platform) {
@@ -165,11 +165,12 @@ function body(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string, a
 			return draw(c, p.x, p.y - groundOffset, walks.now, still, { ...program, traces: walks.traces }, undefined, conveyorPhase(realMs, still), state === 2, walks.spills);
 		return draw(c, p.x, p.y - groundOffset, realMs, still, program, undefined, undefined, state === 2);
 	}
-	if (def.art === 'postgresql' || def.art === 'postgresql-replica') {
+	if (def.art === 'postgresql') {
 		const art = sheets.get(vaultArt), cargo = sheets.get(gridCargo);
 		if (!art || !cargo) return false;
 		const mount = registerVault(liveCamera, { u: at.u, v: at.v, z: 0 });
-		vault(c, art, mount.pivot.x, mount.pivot.y, def.art === 'postgresql-replica', [], undefined, realMs, still, -1, false,
+		// A read-only database carries the vault's receiving coupling: it takes rows a trigger copies to it.
+		vault(c, art, mount.pivot.x, mount.pivot.y, readOnly, [], undefined, realMs, still, -1, false,
 			state === 2, nothing, false, 'idle', false, true, undefined, cargo);
 		return true;
 	}
@@ -298,7 +299,7 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 			const { tiles, depth } = b.footprint();
 			body(c, sheets, b.type, b.at, level, state, view.realMs, still,
 				b instanceof Platform ? { id: b.id, cols: b.grid.cols, rows: b.grid.rows, entity: b } : { id: b.id, cols: Math.round(tiles), rows: Math.round(depth) },
-				b instanceof Platform ? { now, traces: walksOf.get(b.id) ?? [], spills } : undefined);
+				b instanceof Platform ? { now, traces: walksOf.get(b.id) ?? [], spills } : undefined, !!b.setting('readOnly'));
 		}
 		c.globalAlpha = 1;
 		const queued = waiting.get(b.id) ?? 0;

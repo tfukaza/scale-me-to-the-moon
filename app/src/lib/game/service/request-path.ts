@@ -36,6 +36,18 @@ export interface BufferedWrite {
 	key: number;
 	record: StoredRecord;
 }
+/**
+ * A row a database saved, on its way over an event cable to a trigger. `depth` counts the triggered saves that led to
+ * it; `rows`, on a snapshot, carries every row the database holds instead of one.
+ */
+export interface RowChange {
+	source: string;
+	table?: string;
+	key: number;
+	record: StoredRecord;
+	depth: number;
+	rows?: Record<number, StoredRecord>;
+}
 export type WebEvent =
 	| { kind: 'arrival' | 'processed'; trace: Trace; hop: Hop }
 	/** The machine holding the request lost power: the request ends there, with the reason already on it. */
@@ -44,6 +56,7 @@ export type WebEvent =
 	| { kind: 'sendReply' | 'reply'; trace: Trace; index: number; miss?: boolean; fill?: CacheFill }
 	| ({ kind: 'fill' | 'fillAck' | 'evict'; fill: CacheFill; cable: Cable; deadline?: number } & BackgroundLoss)
 	| ({ kind: 'flush'; write: BufferedWrite; cache: string; cable: Cable } & BackgroundLoss)
+	| ({ kind: 'change'; change: RowChange; cable: Cable } & BackgroundLoss)
 	/** Work a machine started for itself, such as a transcode on a worker slot, is due at `node`. */
 	| { kind: 'due'; node: string };
 

@@ -46,7 +46,7 @@ interface Served {
 }
 const served = (): Served => ({
 	freeAt: 0, queueOverloaded: false, requests: 0, pendingOnTime: 0, replies: 0, pendingReplies: 0, pendingTimings: [],
-	pool: new ConnectionPool(machines.replica.capacity / 10, defaultPoolWaitMs),
+	pool: new ConnectionPool(machines.primary.capacity / 10, defaultPoolWaitMs),
 });
 type Group = CopyGroup<Served>;
 interface GroupPolicy extends GroupLimits {
@@ -372,7 +372,7 @@ export class ScalingTrial {
 		const appDecision = this.stack === 'kubernetes'
 			? this.controlText(this.apps.control(demand, machines.app.capacity, at))
 			: scaleText[this.apps.autoscale(demand, machines.app.capacity, at) ?? 'none']?.replace('%', 'server');
-		const dbDecision = scaleText[this.replicas.autoscale(this.replicaDemand, machines.replica.capacity, at) ?? 'none']?.replace('%', 'read replica');
+		const dbDecision = scaleText[this.replicas.autoscale(this.replicaDemand, machines.primary.capacity, at) ?? 'none']?.replace('%', 'read replica');
 		if (dbDecision || appDecision) this.decision = [appDecision, dbDecision].filter(Boolean).join(' ');
 	}
 	private controlText(step: ControlStep | undefined) {

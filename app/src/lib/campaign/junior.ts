@@ -1,21 +1,45 @@
 // Junior: the order desk has become a parts store, and one of everything no longer holds. Each level asks for one
-// design idea at scale: spare capacity for the machine that fails, a cache for the hot product, replicas for a
-// catalog too wide to cache, and then all three on a budget.
+// design idea at scale: spare capacity for the machine that fails, a cache for the hot product, read-only copies kept
+// by a trigger for a catalog too wide to cache, and then all three on a budget.
 import type { BuildingRecord, CableRecord, FloorRecord } from '../game/placeables/defs';
 import type { RequestClass } from '../game/service/workload';
 import type { LiveEvent } from '../game/live/timeline';
 import type { BuildingType } from '../game/placeables/catalog';
-import type { LiveChapter } from './level';
-import { building } from '../game/placeables/layouts';
+import type { LiveChapter, LiveLevel } from './level';
+import { building, endpointPlatform, loadSeat, saveSeat } from '../game/placeables/layouts';
 
 const cable = (id: string, from: string, to: string): CableRecord => ({ id, type: 'cable', from, to });
 
 /** Product pages: most crews open a handful of parts. */
 const pages = (perSecond: number, hot = 0.3, keys = 50): RequestClass =>
 	({ id: 'pages', label: 'Product pages', op: 'page', perSecond, sizeMB: 0.1, hot, keys, promiseMs: 200 });
-/** Catalog browsing: thousands of parts, each opened rarely. */
-const browse = (perSecond: number): RequestClass =>
-	({ id: 'browse', label: 'Catalog browsing', op: 'page', perSecond, sizeMB: 0.1, hot: 0.02, keys: 5000, promiseMs: 200 });
+/** The parts catalog: every part, its stock and its price. Anyone may read or restock any part. */
+const catalog: Pick<LiveLevel, 'tables' | 'users'> = {
+	tables: [{ name: 'parts', key: 'id', rows: 256, columns: [{ name: 'stock', range: [0, 99] }, { name: 'price', range: [10, 500] }] }],
+	users: { count: 128, slots: 2 },
+};
+const viewPart = 'GET /parts/:id', restockPart = 'PUT /parts/:id';
+/** Catalog browsing: every part in the catalog, each opened rarely. `hot` is the share that asks for the featured part. */
+const browse = (perSecond: number, hot = 0.02, id = 'browse', label = 'Catalog browsing'): RequestClass =>
+	({ id, label, op: 'page', endpoint: viewPart, table: 'parts', perSecond, sizeMB: 0.1, hot, keys: 256, promiseMs: 200 });
+/** Suppliers restocking parts: each save changes a part's stock and price. */
+const restock = (perSecond: number): RequestClass =>
+	({ id: 'restock', label: 'Suppliers restocking', op: 'page', write: true, endpoint: restockPart, table: 'parts', perSecond, sizeMB: 0.1, hot: 0, keys: 256, promiseMs: 200 });
+/** The dock, NGINX and `n` two-endpoint platforms behind it, both Calls of each cabled to every id in `to`. */
+function catalogStore(n: number, back: readonly BuildingRecord[], to: readonly string[], extra: readonly CableRecord[] = []): FloorRecord {
+	const apps = appIds.slice(0, n).map((id, i) => endpointPlatform(id, 11, -5 * (n - 1) + 10 * i, restockPart, 'parts'));
+	let k = 0;
+	const next = () => 'cable-' + ++k;
+	return {
+		buildings: [building('modem', 'modem', 0, 0), building('nginx', 'nginx', 5, 0), ...apps, ...back],
+		cables: [
+			cable(next(), 'modem', 'nginx'),
+			...apps.map(a => cable(next(), 'nginx', a.id)),
+			...apps.flatMap(a => to.flatMap(t => [{ ...cable(next(), a.id, t), seats: { from: saveSeat } }, { ...cable(next(), a.id, t), seats: { from: loadSeat } }])),
+			...extra.map(c => ({ ...c, id: next() })),
+		],
+	};
+}
 
 const appIds = ['nodejs', 'nodejs-2', 'nodejs-3', 'nodejs-4', 'nodejs-5', 'nodejs-6'];
 /** The dock, NGINX and `n` server platforms behind it, each cabled to every id in `to`. */
@@ -41,9 +65,7 @@ const restarts = (forMs: number, meanGapMs: number, n = 4) => ({
 });
 
 const web: BuildingType[] = ['nodejs', 'nginx', 'postgresql'];
-const data: BuildingType[] = [...web, 'redis', 'pgbouncer', 'postgresql-replica'];
-/** A new replica copies the database for a moment before it answers. */
-const copies = { settleMs: 50, warmupMs: 300 };
+const data: BuildingType[] = [...web, 'redis', 'pgbouncer', 'trigger'];
 
 export const junior: LiveChapter = {
 	id: 'parts-store', rank: 'Junior', title: 'The Parts Store',
@@ -86,35 +108,35 @@ export const junior: LiveChapter = {
 		},
 		{
 			id: 'wide-catalog', title: 'The wide catalog',
-			brief: 'Crews now browse the whole catalog: 280 pages a second, spread over five thousand parts. Redis rarely holds the part someone asks for, and PostgreSQL at tier 4 answers about 240. Read replicas each keep a copy of the database. Behind PgBouncer, reads go to the replicas and PostgreSQL keeps the writes.',
-			hints: ['Place a PostgreSQL replica. Cable PostgreSQL to it (the copy), and PgBouncer to it (the reads).',
-				'A replica answers about 60 reads a second per tier, and copies for a moment before it starts.',
-				'Redis costs rent and barely helps here.'],
-			start: store(4, [
-				building('redis', 'redis', 16, -9),
-				building('pgbouncer', 'pgbouncer', 16, 0),
-				building('postgresql', 'postgresql', 22, -6, 4),
-			], ['redis', 'pgbouncer'], [cable('', 'pgbouncer', 'postgresql')]),
+			brief: 'Crews now browse the whole catalog, 300 pages a second spread over every part, while suppliers restock parts (PUT /parts/:id). PostgreSQL at tier 4 answers about 240 queries a second. A second PostgreSQL set read-only can answer reads too, but it starts with the catalog as it was: only a Trigger cabled from PostgreSQL copies each restock to it. A crew that sees old stock after a restock counts the page as wrong.',
+			hints: ['Place a PostgreSQL and set it read-only. Cable PgBouncer to it: PgBouncer then sends reads to both databases in turn, and saves only to the one that takes them.',
+				'Place a Trigger. Cable PostgreSQL to the Trigger (its row changes) and the Trigger to the copy (the UPSERTs).',
+				'PgBouncer splits reads evenly over the databases behind it, and a tier answers about 60 queries a second.'],
+			start: catalogStore(6, [
+				building('pgbouncer', 'pgbouncer', 19, 0),
+				building('postgresql', 'postgresql', 25, -6, 4),
+			], ['pgbouncer'], [cable('', 'pgbouncer', 'postgresql')]),
 			palette: data,
-			workload: [browse(280)],
+			workload: [browse(300), restock(12)],
+			...catalog,
 			timeline: { events: [] },
-			copies,
+			meters: { windowMs: 1000 },
 			goals: [{ meter: 'uptime', atLeast: 95 }, { meter: 'p95', atMost: 150 }],
 			holdMs: 3000,
 		},
 		{
 			id: 'scale-on-budget', title: 'Scale on a budget',
 			brief: 'Featured parts and catalog browsing arrive together, platforms restart at random, and the store has to pay for itself. Each answered page earns $0.15 and every machine charges rent by the second. The store today is one huge database that cannot keep up. Spend on the machine that fits each kind of traffic.',
-			hints: ['Featured pages repeat a few parts: what answers repeats cheaply?', 'Browsing is wide: what spreads reads?',
+			hints: ['Featured pages repeat one part: what answers repeats cheaply?', 'Browsing is wide: what spreads reads? Nobody restocks here, so a copy needs no trigger.',
 				'Keep a spare platform for restarts, and lower tiers you no longer need.'],
-			start: store(2, [building('pgbouncer', 'pgbouncer', 16, 0), building('postgresql', 'postgresql', 22, 0, 4)],
+			start: catalogStore(2, [building('pgbouncer', 'pgbouncer', 19, 0), building('postgresql', 'postgresql', 25, 0, 4)],
 				['pgbouncer'], [cable('', 'pgbouncer', 'postgresql')]),
 			palette: data,
-			workload: [pages(110, 0.8, 20), browse(110)],
+			workload: [browse(110, 0.8, 'featured', 'Featured parts'), browse(110)],
+			...catalog,
 			timeline: { events: [], random: restarts(400, 1500) },
-			economy: { startCash: 80, pricePerReply: 0.15, rentScale: 0.36, buildScale: 1 },
+			economy: { startCash: 80, pricePerReply: 0.15, rentScale: 0.32, buildScale: 1 },
 			meters: { windowMs: 1000 },
-			copies,
 			goals: [{ meter: 'uptime', atLeast: 90 }, { meter: 'profitRate', atLeast: 0 }],
 			holdMs: 4000,
 		},

@@ -97,8 +97,9 @@ export class Floor {
 			const building = floor.place(b.type, { u: b.at.u, v: b.at.v, z: 0 }, { id: b.id, role: b.role, size: b.size });
 			if (!building) throw new RangeError('Overlapping building ' + b.id);
 			for (const [key, value] of Object.entries(b.settings ?? {})) building.settings.set(key, value);
+			if (b.config) building.config = b.config;
 			for (const m of b.modules ?? []) {
-				if (!(building instanceof Platform) || !building.mount(m.id, m.type as ModuleType, m.cell, m.direction))
+				if (!(building instanceof Platform) || !building.mount(m.id, m.type as ModuleType, m.cell, m.direction, m.config))
 					throw new RangeError('Cannot mount ' + m.id + ' on ' + b.id);
 			}
 		}

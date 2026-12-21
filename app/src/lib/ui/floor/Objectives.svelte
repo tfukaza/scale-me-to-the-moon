@@ -59,6 +59,14 @@
 		<p class="best">Best streak {seconds(snapshot.best)}</p>
 	{/if}
 
+	{#if snapshot.problems.length && snapshot.wonAt === null}
+		<ul class="problems" aria-label="Why promises broke" data-ui="objectives.problems">
+			{#each snapshot.problems as problem (problem.label + problem.reason)}
+				<li><b>{problem.count} × {problem.label}</b> {problem.reason}</li>
+			{/each}
+		</ul>
+	{/if}
+
 	{#if money}
 		<dl class="money">
 			<div><dt>Balance</dt><dd>{format('balance', money.balance)}</dd></div>
@@ -105,6 +113,10 @@
 	.fill.won { background: #2e9e5b; }
 	.streak span { position: relative; display: block; padding: 0 6px; font: 12px/20px 'Space Mono', monospace; color: #000; text-shadow: 0 0 2px #fff, 0 0 2px #fff; }
 	.best { margin: 4px 0 0; font: 11px 'Space Mono', monospace; color: #555; }
+	.problems { margin: 6px 0 0; padding: 0; list-style: none; font-size: 11px; line-height: 1.35; }
+	.problems li { padding: 2px 4px; border-left: 3px solid #d64545; background: var(--lunar-inset); }
+	.problems li + li { margin-top: 2px; }
+	.problems b { display: block; font: bold 11px 'Space Mono', monospace; }
 	.money { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 8px 0 0; }
 	.money div { padding: 2px 4px; background: var(--lunar-inset); }
 	.money dt { font-size: 10px; color: #555; }

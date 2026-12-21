@@ -4,7 +4,7 @@ import type { InstalledHop } from '../service/connections';
 import { datasetFor, machineDataset, writerFor, type StoredRecord } from '../service/records';
 import type { Hop } from '../service/request-path';
 import { cacheWrites, defaultFlushMs, type Machine } from '../service/topology';
-import type { Trace } from '../service/workload';
+import { saving, type Trace } from '../service/workload';
 import { landFlight, type Capacity, type Kernel } from '../engine/kernel';
 import type { Message, ReplyContext, Station } from '../engine/station';
 import { serveInTurn } from './processor';
@@ -23,10 +23,10 @@ export class CacheStation implements Station {
 	serve(t: Trace, cache: Machine, at: number, hop: Hop, k: Kernel) {
 		const app = k.graph.machine(hop.app!);
 		if (!app) return k.path.fail(t, at, 'Calling app removed.');
-		if (t.kind === 'edit') return this.write(t, cache, at, k);
+		if (saving(t)) return this.write(t, cache, at, k);
 		if (hop.set && t.dataset) {
 			// The caller read the record elsewhere and hands it over to keep, like a Redis SET after a miss.
-			this.keep(cache, t.dataset, t.key, { version: t.version, ...(t.got && t.got > 1 ? { rows: t.got } : {}) }, at, k);
+			this.keep(cache, t.dataset, t.key, { version: t.version, ...(t.got && t.got > 1 ? { rows: t.got } : {}), ...(t.result ? { values: t.result } : {}) }, at, k);
 			t.steps.at(-1)!.operation = 'Cache set · key ' + t.key;
 			return k.path.reply(t, at);
 		}
@@ -47,6 +47,7 @@ export class CacheStation implements Station {
 			lookup(items, key, at, cache.cachePolicy?.eviction === 'fifo');
 			t.version = item.record.version; t.dataset = item.dataset;
 			t.got = item.record.rows ?? 1;
+			t.result = item.record.values;
 			t.steps.at(-1)!.operation = 'Cache hit · key ' + t.key;
 			k.lookup?.(t, true, cache.id, at);
 			k.path.reply(t, at);
@@ -126,7 +127,7 @@ export class CacheStation implements Station {
 	/** An edit that reaches the cache: a write-through SET, a write through the cache to its database, or a write-behind. */
 	private write(t: Trace, cache: Machine, at: number, k: Kernel) {
 		if (t.committed) {
-			this.keep(cache, t.dataset!, t.key, { version: t.version }, at, k);
+			this.keep(cache, t.dataset!, t.key, { version: t.version, ...(t.body ? { values: t.body } : {}) }, at, k);
 			t.steps.at(-1)!.operation = 'Cache set · key ' + t.key;
 			return k.path.reply(t, at);
 		}
@@ -136,7 +137,7 @@ export class CacheStation implements Station {
 		if (!writer || !buffer)
 			return k.path.reject(t, at, cache.label + ' writes edits behind but has no cable to a primary database to write them to.');
 		const dataset = machineDataset(writer, k.board) ?? writer.id;
-		const record = { version: k.records.reserveVersion(writer.id, t.key) };
+		const record: StoredRecord = { version: k.records.reserveVersion(writer.id, t.key), ...(t.body ? { values: t.body } : {}) };
 		buffer.set(dataset + '/' + t.key, { writer: writer.id, dataset, key: t.key, record });
 		this.keep(cache, dataset, t.key, record, at, k);
 		t.dataset = dataset;

@@ -3,9 +3,8 @@
 // not done yet, so the tip follows the player's actual state, going back a step when they undo one. It only reads
 // what the floor shows; it never advances the service.
 
-/** A flag the floor can observe. */
-/** `platform`: a server platform's window is open, with its modules. */
-export type CoachFlag = 'paused' | 'picker' | 'objectives' | 'won' | 'platform';
+/** A flag the floor can observe. `platform`: a server platform's window is open, with its modules. `settings`: it shows a fitted module's settings. */
+export type CoachFlag = 'paused' | 'picker' | 'objectives' | 'won' | 'platform' | 'settings';
 
 export type Condition =
 	| CoachFlag
@@ -19,7 +18,13 @@ export type Condition =
 	/** A cable joins a building of each type, either way round. */
 	| { wired: readonly [string, string] }
 	/** A server platform has a module of this type (`in`, `read`, `turn`, `reply`, …). */
-	| { fitted: string };
+	| { fitted: string }
+	/** At least `count` modules of `type` are fitted across the server platforms. */
+	| { fittedCount: readonly [type: string, count: number] }
+	/** A Call is set to a statement with this verb (`select`, `insert`, `apply`). */
+	| { asks: string }
+	/** A Filter is set to turn this endpoint aside. */
+	| { matches: string };
 
 export interface CoachStep {
 	readonly text: string;
@@ -40,6 +45,11 @@ export interface CoachFacts {
 	readonly wired: ReadonlySet<string>;
 	/** Module types fitted on any server platform. */
 	readonly fitted: ReadonlySet<string>;
+	/** How many modules of each type are fitted. */
+	readonly fittedCount: ReadonlyMap<string, number>;
+	/** The verbs of the statements Calls are set to, and the endpoints Filters are set to. */
+	readonly asks: ReadonlySet<string>;
+	readonly matches: ReadonlySet<string>;
 }
 
 export function holds(c: Condition, facts: CoachFacts): boolean {
@@ -50,6 +60,9 @@ export function holds(c: Condition, facts: CoachFacts): boolean {
 	if ('placing' in c) return facts.placing === c.placing;
 	if ('built' in c) return facts.built.has(c.built);
 	if ('fitted' in c) return facts.fitted.has(c.fitted);
+	if ('fittedCount' in c) return (facts.fittedCount.get(c.fittedCount[0]) ?? 0) >= c.fittedCount[1];
+	if ('asks' in c) return facts.asks.has(c.asks);
+	if ('matches' in c) return facts.matches.has(c.matches);
 	return facts.wired.has(c.wired[0] + '|' + c.wired[1]);
 }
 
@@ -63,7 +76,7 @@ export function currentStep(steps: readonly CoachStep[], facts: CoachFacts): { s
 	}
 }
 
-const flags = new Set<string>(['paused', 'picker', 'objectives', 'won', 'platform']);
+const flags = new Set<string>(['paused', 'picker', 'objectives', 'won', 'platform', 'settings']);
 
 /** Problems with a script: flags or targets the floor does not know, so a typo fails loudly instead of never advancing. */
 export function validateCoach(steps: readonly CoachStep[], target: (name: string) => boolean): string[] {

@@ -12,7 +12,7 @@ import type { Block, Direction, Grid } from '../resources/module-grid';
 
 /** The engine kind of a building that its catalog entry does not sell: what its role does on a request path. */
 const roleKinds: Partial<Record<Role, Kind>> = {
-	client: 'client', app: 'app', worker: 'app', store: 'primary', cache: 'cache', replica: 'replica', queue: 'broker',
+	client: 'client', app: 'app', worker: 'app', store: 'primary', cache: 'cache', queue: 'broker',
 };
 
 /** The engine kind a building runs as, or undefined for one that takes no part in requests (a cron, an instrument). */
@@ -30,7 +30,11 @@ export function moduleProgram(platform: Platform): { grid: Grid; width: number }
 	const grid: (Block | null)[] = Array(cols * rows).fill(null);
 	for (const m of platform.modules) {
 		if ((m.cell.storey ?? 0) !== 0) continue;
-		grid[m.cell.row * cols + m.cell.col] = { kind: m.type as Block['kind'], direction: directionOf[m.direction] };
+		const block: Block = { kind: m.type as Block['kind'], direction: directionOf[m.direction] };
+		// A Filter set to an endpoint matches the request's stamp; a Call set to a statement asks its store that.
+		if (m.type === 'filter' && m.config?.match !== undefined) { block.source = 'stamp'; block.match = m.config.match; }
+		if (m.type === 'read' && m.config?.statement) block.statement = m.config.statement;
+		grid[m.cell.row * cols + m.cell.col] = block;
 	}
 	return { grid, width: cols };
 }
@@ -40,7 +44,7 @@ export function moduleProgram(platform: Platform): { grid: Grid; width: number }
 export const defaultScaleWarmMs = 300;
 
 /** A building's machine. Its `level` setting is its tier; an `autoscale` setting above it is the most the scaler may add up to. */
-export function machineOf(building: Building, scaleWarmMs = defaultScaleWarmMs): Machine | undefined {
+export function machineOf(building: Building, scaleWarmMs = defaultScaleWarmMs, tables?: Board['tables']): Machine | undefined {
 	const kind = engineKindOf(building);
 	if (!kind) return;
 	const machine: Machine = {
@@ -58,13 +62,22 @@ export function machineOf(building: Building, scaleWarmMs = defaultScaleWarmMs):
 			...(capacity ? { capacity } : {}), ...(deliveries ? { deliveries } : {}), ...(retryMs ? { retryMs } : {}),
 		};
 	}
-	if (kind === 'primary' || kind === 'replica') {
+	if (kind === 'primary') {
 		// A setting named `index:<column>` is an index on that column.
 		const indexes: string[] = [];
 		for (const [key, value] of building.settings) if (value && key.startsWith('index:')) indexes.push(key.slice(6));
 		if (indexes.length) machine.indexes = indexes.sort();
-		if (kind === 'primary' && building.setting('shard')) machine.shard = true;
+		if (building.setting('shard')) machine.shard = true;
+		// Each database holds one of the floor's tables: the first unless its `table` setting counts to another.
+		const table = tables?.[building.setting('table', 0)];
+		if (table) machine.table = table.name;
+		if (building.setting('readOnly')) machine.readOnly = true;
 	}
+	// A trigger snapshots unless its `snapshot` setting is 0; a cron sends what it is set to every `every` seconds.
+	if (kind === 'trigger' && building.setting('snapshot', 1)) machine.snapshot = true;
+	if (kind === 'cron') machine.cron = { every: Math.max(1, building.setting('every', 1)),
+		...(building.config?.endpoint !== undefined ? { endpoint: building.config.endpoint } : {}),
+		...(building.config?.statement ? { statement: building.config.statement } : {}) };
 	const cacheMode = building.def.shop?.cacheMode;
 	// A cache set to read through fetches its own misses from the database it is cabled to.
 	if (cacheMode && !(kind === 'cache' && building.setting('readThrough'))) machine.cacheMode = cacheMode;
@@ -95,18 +108,28 @@ function reaches(caller: Machine, cable: Cable, target: string) {
 	if (block && !block.to?.includes(target)) block.to = [...(block.to ?? []), target];
 }
 
+/** Records on each Call of platform `machine` the machines its cables reach on `floor`. */
+export function plugCalls(machine: Machine, floor: Floor) {
+	const platform = floor.get(machine.id);
+	if (!(platform instanceof Platform) || !machine.program) return;
+	for (const cable of floor.cables()) {
+		if (cable.from !== platform || !cableLive(cable)) continue;
+		const kind = engineKindOf(cable.to);
+		if (kind && compatible(machine.kind, kind)) reaches(machine, cable, cable.to.id);
+	}
+}
+
 /** The board a floor runs as. Cables between machines that cannot exchange requests carry nothing and are left out. */
-export function boardOf(floor: Floor, profile: Pick<Board, 'copies'> = {}, scaleWarmMs = defaultScaleWarmMs): Board {
+export function boardOf(floor: Floor, profile: Pick<Board, 'tables' | 'users'> = {}, scaleWarmMs = defaultScaleWarmMs): Board {
 	const nodes: Machine[] = [];
 	const byId = new Map<string, Machine>();
 	for (const building of floor.buildings()) {
-		const machine = machineOf(building, scaleWarmMs);
+		const machine = machineOf(building, scaleWarmMs, profile.tables);
 		if (!machine) continue;
 		nodes.push(machine);
 		byId.set(machine.id, machine);
 	}
-	// Reads go to the replicas that hold the row; the writer answers the rest and every edit.
-	const board: Board = { nodes, links: [], authorPrimary: true, replicaShare: 100, ...profile };
+	const board: Board = { nodes, links: [], authorPrimary: true, ...profile };
 	for (const cable of floor.cables()) {
 		const a = byId.get(cable.from.id), b = byId.get(cable.to.id);
 		// On a server platform a cable is a module's connector: without its In or Call it carries nothing.
@@ -115,11 +138,6 @@ export function boardOf(floor: Floor, profile: Pick<Board, 'copies'> = {}, scale
 		reaches(byId.get(direction[0])!, cable, direction[1]);
 		if (board.links.some(([x, y]) => x === direction[0] && y === direction[1])) continue;
 		board.links.push(cable.reply ? [direction[0], direction[1], cable.id, cable.reply] : [direction[0], direction[1], cable.id]);
-		const target = byId.get(direction[1])!;
-		if (target.kind === 'replica' && byId.get(direction[0])!.kind === 'primary') {
-			target.sourceId = direction[0];
-			target.replicationCable = true;
-		}
 	}
 	identifyInstallations(board);
 	return board;

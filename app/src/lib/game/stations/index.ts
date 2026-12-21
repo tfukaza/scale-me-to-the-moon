@@ -10,6 +10,8 @@ import { EncoderStation } from './encoder';
 import { EdgeStation } from './edge';
 import { OlapStation, StreamStation } from './stream';
 import { PoolerStation } from './pooler';
+import { TriggerStation } from './trigger';
+import { CronStation } from './cron';
 
 const forwarder = new Forwarder();
 const database = new DatabaseStation();
@@ -23,7 +25,6 @@ const stations: Record<Kind, Station> = {
 	cache: new CacheStation(),
 	pooler: new PoolerStation(),
 	primary: database,
-	replica: database,
 	// Counters and reports take no web requests: nothing routes one to them.
 	counter: forwarder,
 	report: forwarder,
@@ -33,6 +34,8 @@ const stations: Record<Kind, Station> = {
 	edge: new EdgeStation(),
 	stream: new StreamStation(),
 	olap: new OlapStation(),
+	trigger: new TriggerStation(),
+	cron: new CronStation(),
 };
 
 export function webStation(node: Machine): Station {

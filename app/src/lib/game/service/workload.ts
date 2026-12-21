@@ -1,6 +1,8 @@
 import type { Kind } from './topology';
 import type { CacheLookup } from './cache-policy';
 import type { InstalledHop } from './connections';
+import type { Row } from '../resources/rows';
+import type { Statement } from '../resources/statement';
 /**
  * What one class of request asks of the floor. A level that serves several kinds of request at once (a watch page,
  * a video segment, an upload) lists them as profile data; the stations decide by `op` where each one goes.
@@ -53,6 +55,13 @@ export interface RequestClass {
 	 * with no index on it reads the whole table (`keys` rows) to answer; every index a database keeps costs each write.
 	 */
 	readonly column?: string;
+	/**
+	 * The endpoint the request names, such as `GET /orders/:id`. It is a label a router or a Filter can match; what
+	 * the request asks for is still said by the fields above.
+	 */
+	readonly endpoint?: string;
+	/** The table the request is about, on a floor that declares its tables. A save carries a row of it. */
+	readonly table?: string;
 }
 /** How many requests of class `c` arrive in simulated second `sec`. Fractional rates accumulate across seconds. */
 export function classArrivals(c: Pick<RequestClass, 'from' | 'until' | 'perSecond' | 'rushes'>, sec: number) {
@@ -102,6 +111,25 @@ export interface Trace {
 	/** Small requests' worth of processing the request costs where it is served, when it is not one. */
 	work?: number;
 	failure?: string;
+	/** The endpoint the request names. See `RequestClass.endpoint`. */
+	endpoint?: string;
+	/** The customer who sent it, on a floor with a population, and the table it is about. */
+	user?: number;
+	table?: string;
+	/** The row a save carries. */
+	body?: Row;
+	/** The statement of the Call the request is at, while a store answers it. Unset, the store does what the request asks. */
+	statement?: Statement;
+	/** The row the answer carries. */
+	result?: Row;
+	/** Why its customer cannot accept the reply, when it arrived and is not what they asked for. */
+	wrong?: string;
+	/** The machine that sent a request the floor makes for itself (a trigger, a cron). Unset on a customer's request. */
+	source?: string;
+	/** For a save a trigger sent, how many triggered saves led to it. */
+	depth?: number;
+	/** A snapshot: every row of a table, to apply where it arrives. */
+	snapshot?: Record<number, import('./records').StoredRecord>;
 	id: number;
 	kind: 'read' | 'edit' | 'author';
 	key: number;
@@ -146,6 +174,11 @@ export interface Trace {
 	ms: number;
 	ok: boolean;
 }
+/**
+ * Whether the request is saving at the store it is on its way to. A Call with a statement decides by its verb; one
+ * without does what the request asks.
+ */
+export const saving = (t: Pick<Trace, 'statement' | 'kind'>) => t.statement ? t.statement.verb !== 'select' : t.kind === 'edit';
 export function recordReply(t: Trace, from: string, to: string, at: number, lost = false) {
 	(t.replies ??= []).push({ from, to, at, lost });
 	if (lost) t.failure = 'Reply lost from ' + from + ' to ' + to +

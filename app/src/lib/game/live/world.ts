@@ -89,6 +89,8 @@ export interface LiveSnapshot {
 	readonly wonAt: number | null;
 	readonly active: readonly { readonly text: string; readonly start: number; readonly end: number }[];
 	readonly groups: readonly { readonly id: string; readonly label: string; readonly mood: number }[];
+	/** Why promises broke in the meters' window, commonest first. */
+	readonly problems: readonly import('./meters').Problem[];
 }
 
 /**
@@ -311,12 +313,11 @@ export class LiveWorld {
 		if (edit.kind === 'update') {
 			const i = b.nodes.findIndex(n => n.id === edit.machine.id);
 			if (i < 0 || b.nodes[i].kind !== edit.machine.kind) return 'No such machine';
-			// Cabling decides where a machine writes and replicates from; an update keeps that.
+			// Cabling decides where a machine writes; an update keeps that.
 			const old = b.nodes[i], next = structuredClone(edit.machine);
 			// A scaled machine keeps the tier the scaler gave it, within its new bounds.
 			if (old.autoscale && next.autoscale) next.level = Math.min(next.autoscale.max, Math.max(next.autoscale.min, old.level));
-			for (const key of ['sourceId', 'writerId', 'replicationCable'] as const)
-				if (old[key] !== undefined && next[key] === undefined) Object.assign(next, { [key]: old[key] });
+			if (old.writerId !== undefined && next.writerId === undefined) next.writerId = old.writerId;
 			b.nodes[i] = next;
 			return;
 		}
@@ -348,6 +349,7 @@ export class LiveWorld {
 			held: this.streak.held, holdMs: this.streak.holdMs, best: this.streak.best, wonAt: this.streak.wonAt,
 			active,
 			groups: this.meters.groups(),
+			problems: this.meters.problems(),
 		};
 	}
 

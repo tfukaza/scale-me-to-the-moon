@@ -38,7 +38,7 @@
 	{/each}
 </div>
 <p class="hint" role="status">
-	{armed ? 'Click cells on the platform to fit it. R turns it. Esc puts it back.' : 'Pick a module, then click a cell on the platform.'}
+	{armed ? 'Click cells on the platform to fit it. R turns it. Esc puts it back.' : 'Pick a module, then click a cell on the platform. Click a fitted Call or Filter to set it.'}
 	<span class="count">{fitted} of {cells} cells fitted</span>
 </p>
 

@@ -54,8 +54,6 @@ export interface Machine {
 	autoscale?: { readonly min: number; readonly max: number; readonly warmMs: number };
 	art?: ServiceArt;
 	writerId?: string;
-	sourceId?: string;
-	replicationCable?: boolean;
 	fiberSlot?: number;
 	cachePolicy?: { ttl: number; entries: number; eviction?: 'fifo' | 'lru' };
 	/**
@@ -82,6 +80,14 @@ export interface Machine {
 	coalesce?: boolean;
 	/** A public fiber's share of new DNS answers beside the floor's other fibers. 0 takes it out of the answers. */
 	weight?: number;
+	/** The table a database holds, by name, on a floor that declares its tables (`Board.tables`). */
+	table?: string;
+	/** A database that takes no writes: a copy kept for reading. */
+	readOnly?: boolean;
+	/** A trigger sends a snapshot of a source's rows to each database before its first change. */
+	snapshot?: boolean;
+	/** What a cron sends, and every how many seconds. */
+	cron?: { every: number; endpoint?: string; statement?: import('../resources/statement').Statement };
 	/** Columns a database keeps an index on. A read by an indexed column seeks; every index costs each write. */
 	indexes?: readonly string[];
 	/** A primary that holds one shard of its table: among the shards a caller reaches, each key has one owner. */
@@ -112,9 +118,9 @@ export interface Board {
 	nextDevice?: Partial<Record<Kind, number>>;
 	nextLink?: number;
 	authorPrimary: boolean;
-	replicaShare: number;
-	/** How a database's copies trail it: how long a new replica prepares and how old the changes it receives are. Two seconds each when unset. */
-	copies?: import('./records').CopyTiming;
+	/** The tables the floor's databases hold, and the customers who own their rows. Level data. */
+	tables?: readonly import('../resources/statement').TableDef[];
+	users?: import('../resources/statement').Population;
 }
 export const fiberMount = { x: 0, y: 177.5 } as const;
 const fiberSockets = [0, 112, -112] as const;
@@ -226,7 +232,6 @@ export function starter(ingress: 'disconnected' | 'connected' = 'disconnected'):
 			['app2', 'db1'],
 		],
 		authorPrimary: true,
-		replicaShare: 50,
 	};
 	if (ingress === 'connected') board.links.unshift(['clients', 'lb1']);
 	restoreBoardLayout(board);
@@ -250,11 +255,11 @@ export function cableMismatch(a: Machine, b: Machine) {
 	if (compatible(a.kind, b.kind)) return '';
 	if (a.kind === 'client' || a.kind === 'balance' || a.kind === 'router')
 		return b.label + ' cannot accept web requests from ' + a.label + '. ' +
-			(b.kind === 'cache' ? 'Cache accepts key lookups.' : b.kind === 'primary' || b.kind === 'replica' ? 'Database accepts queries.' : '');
+			(b.kind === 'cache' ? 'Cache accepts key lookups.' : b.kind === 'primary' ? 'Database accepts queries.' : '');
 	return a.label + ' has no operation that uses ' + b.label + ' on this cable.';
 }
 
-// Replication and reporting delivery are one-way workloads. Web, cache and query calls expect replies.
+// Reporting delivery is a one-way workload. Web, cache and query calls expect replies.
 
 export function link(b: Board, a: Machine, c: Machine, replace?: Connection, rims?: CableRims) {
 	const [source, destination] = cableDirection(a, c);
@@ -269,10 +274,6 @@ export function link(b: Board, a: Machine, c: Machine, replace?: Connection, rim
 		? b.links.findIndex(([from, to, id]) => from === replace[0] && to === replace[1] && id === replace[2])
 		: b.links.length;
 	if (index === -1) return false;
-	if (source.kind === 'primary' && destination.kind === 'replica') {
-		if (!destination.replicationCable) destination.sourceId = source.id;
-		destination.replicationCable = true;
-	}
 	if ((source.kind === 'app' || source.kind === 'cache') && destination.kind === 'primary' && !source.writerId)
 		source.writerId = b.links.find(([from, to]) => from === source.id && b.nodes.some(n => n.id === to && n.kind === 'primary'))?.[1] ?? destination.id;
 	const wire: Connection = [source.id, destination.id, nextLinkId(b)];
@@ -295,7 +296,6 @@ export function place(b: Board, kind: Kind, x: number, y: number) {
 		y: tileCenter(y, deckBounds(b).y, footprintRadius(kind)),
 		level: 1,
 	};
-	if (kind === 'replica') n.sourceId = b.nodes.find(m => m.kind === 'primary')?.id;
 	b.nodes.push(n);
 	growDeckFor(b, n.x);
 	return n;
@@ -323,8 +323,6 @@ export function identifyInstallations(board: Board) {
 		if (from && (from.kind === 'app' || from.kind === 'cache') && board.nodes.some(n => n.id === wire[1] && n.kind === 'primary'))
 			from.writerId ??= wire[1];
 	}
-	for (const reader of board.nodes) if (reader.kind === 'replica')
-		reader.sourceId ??= board.nodes.find(n => n.kind === 'primary')?.id;
 }
 function moveMachine(node: Machine, x: number, y: number, top = 0) {
 	if (node.kind === 'client') return;

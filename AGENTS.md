@@ -92,7 +92,7 @@ Buildings, modules and cables are placeables (`game/placeables/`). Each type is 
 1. **Facts about a type** (name, roles, footprint, ports, art family, badge, shop price and tier, deck grid, module service time): edit its entry in `catalog.ts`. Nothing else stores these.
 2. **A new type**: add a catalog entry and name it in a level's starting floor or `palette`.
 3. **Placing, moving, removing, mounting or cabling**: on a running level go through `LiveFloor` (`game/live/live-floor.ts`), which checks the change on its `Floor` (`placeables/floor.ts`) and applies it to the running service. Never edit entity lists by hand. `floor-board.ts` decides what each building, platform and cable runs as. Module cells take their position from `Platform.cellPosition`.
-4. **A building's controls** are numeric `settings` changed with `LiveFloor.set` and read in `machineOf` (`game/live/floor-board.ts`). The engine doc lists them.
+4. **A building's controls** are numeric `settings` changed with `LiveFloor.set` and read in `machineOf` (`game/live/floor-board.ts`). What a Call, Filter or Cron asks is its `config` (`PartConfig`), changed with the `configure` command. The engine doc lists both.
 5. **Engine kinds**: the machine kinds the engine runs (price, capacity, which kinds a cable may feed) are in `placeables/engine-kinds.ts`. A catalog building names one in `shop.kind`.
 6. **How it looks**: `spriteOf` in `floor/paint.ts` draws a building with the sheet registered for its catalog `badge` or `art` in `floor/buildings/machine-sprites.ts`, or else for its engine kind. The server platform, PostgreSQL and the launch dock have their own painters. A sheet stands with its base's ground center (`sheetFoot`) on the building's deck point, and the catalog footprint is that base, so cables plug into the visible base.
 7. **How it behaves**: machine behavior belongs in `game/stations/` and `game/resources/`, never in a level or the painter.
@@ -101,7 +101,7 @@ Buildings, modules and cables are placeables (`game/placeables/`). Each type is 
 
 A level is a `LiveLevel` in `app/src/lib/campaign/` and nothing else:
 
-1. Give it a starting `FloorRecord` (buildings with catalog types and deck positions, cables between them), the `palette` of types the player may add, its request classes, a `timeline` of loop and random events (`burst`, `outage`, `hotKey`, `loss`, `reclaim`), and optional settings: `economy`, `meters` (window), `copies`, `zones`, `scaleWarmMs`, `autoscale`, `dns`.
+1. Give it a starting `FloorRecord` (buildings with catalog types and deck positions, cables between them; `servingLayout`, `endpointPlatform` and `building` in `placeables/layouts.ts` fit platforms with Calls set to statements), the `palette` of types the player may add, its request classes (an `endpoint` and `table` each when customers carry rows), optional `tables` and `users`, a `timeline` of loop and random events (`burst`, `outage`, `hotKey`, `loss`, `reclaim`), and optional settings: `economy`, `meters` (window), `copies`, `zones`, `scaleWarmMs`, `autoscale`, `dns`.
 2. Promise shared meters only (`goals`, each `atLeast` or `atMost`, `once` for a milestone) and set `holdMs`, the unbroken stretch that wins it.
 3. Add it to a chapter and the chapter to `course.ts`.
 4. Play it. Tune with a scratch Vitest that opens `LiveFloor.open(setupOf(level, seed))`, runs reference `FloorCommand`s and checks `world.won`; then play it in the browser. If the level needs behavior the engine lacks, add it once to the engine and never to the level.

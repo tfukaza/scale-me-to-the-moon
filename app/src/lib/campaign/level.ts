@@ -30,10 +30,11 @@ export interface LiveLevel {
 	/** How long every promise must hold at once, in simulated ms. */
 	readonly holdMs: number;
 	readonly sampleMs?: number;
-	/** How fast a new replica is ready and how far its copy trails the writer. */
-	readonly copies?: LiveFloorSetup['copies'];
 	/** Sites on the deck that a timeline outage can take down whole. */
 	readonly zones?: LiveSetup['zones'];
+	/** The tables the floor's databases hold, and the customers who own their rows and judge what comes back. */
+	readonly tables?: LiveFloorSetup['tables'];
+	readonly users?: LiveFloorSetup['users'];
 	/** Set when the level's floor answers by name and may have several public fibers. */
 	readonly dns?: LiveSetup['dns'];
 	/** How long a tier the autoscaler adds takes to come online. */
@@ -59,7 +60,8 @@ export const maxTier = 4;
 export function setupOf(level: LiveLevel, seed: number): LiveFloorSetup {
 	return {
 		start: level.start, classes: level.workload, timeline: level.timeline, goals: level.goals, holdMs: level.holdMs,
-		seed, sampleMs: level.sampleMs, economy: level.economy, meters: level.meters, copies: level.copies, zones: level.zones, dns: level.dns, scaleWarmMs: level.scaleWarmMs,
+		seed, sampleMs: level.sampleMs, economy: level.economy, meters: level.meters, zones: level.zones, dns: level.dns, scaleWarmMs: level.scaleWarmMs,
+		tables: level.tables, users: level.users,
 	};
 }
 

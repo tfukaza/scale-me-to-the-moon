@@ -27,6 +27,8 @@ export interface ModuleWalk {
 	 * makes them one page.
 	 */
 	resumed?: { readonly side: Direction; readonly returned: number; readonly found: boolean; readonly rows?: number; readonly shared?: number };
+	/** The endpoint the request names, which a Filter set to one matches. */
+	stamp?: string;
 	/** Set on both trays once a Splitter has made two of the request: a Merge seats them side by side. */
 	forked?: true;
 	/** The tray in the module grid's trace shape, the same record the deck painter animates. After a Pack it is the page's tray. */
@@ -57,8 +59,10 @@ export function walkAt(trace: Trace, node: Machine, at: number): ModuleWalk {
 	if (trace.walk?.node === node.id) return trace.walk;
 	const { grid, width } = programOf(node);
 	const loaded = trace.kind === 'edit';
-	const { cells, outs, end } = walkModules(grid, width, [], loaded ? 'loaded' : undefined);
+	const stamp = trace.endpoint;
+	const { cells, outs, end } = walkModules(grid, width, [], loaded ? 'loaded' : undefined, undefined, stamp);
 	const walk: ModuleWalk = { node: node.id, visited: [...cells], cells, outs, end: sendable(end, loaded, false), loaded, answered: false,
+		...(stamp === undefined ? {} : { stamp }),
 		view: { id: trace.id, key: String(trace.key), at, steps: [], end: Infinity } };
 	trace.walk = walk;
 	return walk;
@@ -78,6 +82,12 @@ export function callReach(walk: ModuleWalk | undefined, node: Machine): readonly
 	return programOf(node).grid[walk.end.call]?.to;
 }
 
+/** The statement of the Call the tray stands at, when that Call has one. */
+export function callStatement(walk: ModuleWalk | undefined, node: Machine) {
+	if (!walk || walk.node !== node.id || !('call' in walk.end)) return;
+	return programOf(node).grid[walk.end.call]?.statement;
+}
+
 /**
  * The answer came back to the Call at `at`: the tray goes on from the Call's exit. Found, it carries the record (or
  * the receipt of its write) out of the found lift; missed, it leaves empty by the miss lift. An answer of several
@@ -86,7 +96,7 @@ export function callReach(walk: ModuleWalk | undefined, node: Machine): readonly
 export function afterCall(walk: ModuleWalk, node: Machine, found: boolean, at: number, rows = 1) {
 	if (!('call' in walk.end)) return;
 	const { grid, width } = programOf(node);
-	const { cells, outs, side, pack, end } = walkModules(grid, width, walk.visited, found ? 'row' : undefined, { call: walk.end.call, found });
+	const { cells, outs, side, pack, end } = walkModules(grid, width, walk.visited, found ? 'row' : undefined, { call: walk.end.call, found }, walk.stamp);
 	const several = found && rows > 1;
 	walk.visited.push(...cells);
 	walk.cells = cells;
@@ -111,9 +121,9 @@ export function splitWalk(walk: ModuleWalk, node: Machine, at: number, id: () =>
 	walk.view = leaving();
 	walk.forked = true;
 	const other: ModuleWalk = { node: walk.node, visited: [...walk.visited], cells: [], outs: [], end: walk.end,
-		loaded: walk.loaded, answered: walk.answered, forked: true, view: leaving() };
+		loaded: walk.loaded, answered: walk.answered, forked: true, view: leaving(), ...(walk.stamp === undefined ? {} : { stamp: walk.stamp }) };
 	([walk, other] as const).forEach((tray, way) =>
-		leave(tray, walkModules(grid, width, tray.visited, tray.loaded ? 'row' : undefined, { split: index, way: way ? 1 : 0 })));
+		leave(tray, walkModules(grid, width, tray.visited, tray.loaded ? 'row' : undefined, { split: index, way: way ? 1 : 0 }, tray.stamp)));
 	return other;
 }
 
@@ -144,7 +154,7 @@ export function mergeWalk(walk: ModuleWalk, node: Machine, at: number, waiting?:
 		walk.answered ||= waiting.answered;
 		for (const cell of waiting.visited) if (!walk.visited.includes(cell)) walk.visited.push(cell);
 	}
-	leave(walk, walkModules(grid, width, walk.visited, walk.loaded ? 'row' : undefined, { merge: walk.end.merge }));
+	leave(walk, walkModules(grid, width, walk.visited, walk.loaded ? 'row' : undefined, { merge: walk.end.merge }, walk.stamp));
 	return joined;
 }
 

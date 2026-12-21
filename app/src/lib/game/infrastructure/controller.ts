@@ -1,7 +1,7 @@
 import { ConnectionPool, coresPerLevel, appPoolSize } from '../service/connection-pool';
 import type { Processor } from '../service/machine-service';
 import type { MediaJob } from '../service/media-jobs';
-import { Records, newStorage, streamedCopies } from '../service/records';
+import { Records, newStorage } from '../service/records';
 import type { Board, Machine } from '../service/topology';
 import { InfrastructureLedger, NodeCapacity, unitsOf, excluded, placementRank } from './capacity';
 import { host, type Infrastructure, type WorkloadPlan, type Demand } from './plan';
@@ -9,9 +9,9 @@ import { RegionalNetwork } from './regions';
 
 export class Disk {
 	private readonly keys = new Map<string, number>();
-	private readonly store = new Records(newStorage(), streamedCopies);
+	private readonly store = new Records(newStorage());
 	private readonly writer: Machine = { id: 'writer', label: 'PostgreSQL', kind: 'primary', level: 1, x: 0, y: 0 };
-	private readonly board: Board = { nodes: [this.writer], links: [], authorPrimary: true, replicaShare: 0 };
+	private readonly board: Board = { nodes: [this.writer], links: [], authorPrimary: true };
 	attached?: number;
 	size = 0;
 	constructor(
@@ -25,13 +25,12 @@ export class Disk {
 			index = ++this.size;
 			this.keys.set(key, index);
 		}
-		this.store.write(this.writer.id, index, at, String(value));
-		this.store.advance(at, this.board);
+		this.store.write(this.writer.id, index, at, { value });
 		return true;
 	}
 	read(key: string) {
 		const index = this.keys.get(key);
-		return index === undefined ? undefined : Number(this.store.read(this.writer, index)?.headline);
+		return index === undefined ? undefined : Number(this.store.read(this.writer, index)?.values?.value);
 	}
 }
 function processor(w: WorkloadPlan, at: number) {

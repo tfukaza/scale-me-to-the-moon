@@ -3,13 +3,28 @@
 // ride out a rush, then stop paying for what you do not need.
 import type { BuildingRecord, CableRecord, FloorRecord } from '../game/placeables/defs';
 import type { RequestClass } from '../game/service/workload';
-import type { LiveChapter } from './level';
+import type { LiveChapter, LiveLevel } from './level';
 import { building } from '../game/placeables/layouts';
 
 const cable = (id: string, from: string, to: string): CableRecord => ({ id, type: 'cable', from, to });
 
 const orders = (perSecond: number): RequestClass =>
 	({ id: 'orders', label: 'Crew orders', op: 'page', perSecond, sizeMB: 0.1, hot: 0.3, keys: 50, promiseMs: 200 });
+
+/** The order book: every crew has two orders in it, and the database keeps each one's part and quantity. */
+const orderBook: Pick<LiveLevel, 'tables' | 'users'> = {
+	tables: [{ name: 'orders', key: 'id', owner: 'crew', rows: 256, columns: [
+		{ name: 'part', values: ['nose cone', 'fuel tank', 'engine', 'fin', 'hatch', 'antenna'] },
+		{ name: 'qty', range: [1, 9] },
+	] }],
+	users: { count: 128, slots: 2 },
+};
+const placeOrder = 'POST /orders', checkOrder = 'GET /orders/:id';
+/** Crews place orders and check on the ones they placed. */
+const orderDesk = (place: number, check: number): RequestClass[] => [
+	{ id: 'place', label: 'Crews placing an order', op: 'page', write: true, endpoint: placeOrder, table: 'orders', perSecond: place, sizeMB: 0.1, hot: 0.05, keys: 256, promiseMs: 200 },
+	{ id: 'check', label: 'Crews checking an order', op: 'page', endpoint: checkOrder, table: 'orders', perSecond: check, sizeMB: 0.1, hot: 0.05, keys: 256, promiseMs: 200 },
+];
 
 const modem = building('modem', 'modem', 0, 0);
 const single: FloorRecord = {
@@ -37,7 +52,7 @@ export const basics: LiveChapter = {
 	levels: [
 		{
 			id: 'learn-the-basics', title: 'Learn the Basics',
-			brief: 'Welcome to the launch dock. Rocket crews are already ordering parts here, and nothing answers them yet. Build the smallest backend that does: a server platform to run the app and a PostgreSQL database to keep the orders. Then keep 95% of orders answered within 200 ms.',
+			brief: 'Welcome to the launch dock. Rocket crews place orders for parts (POST /orders) and check on the ones they placed (GET /orders/:id), and nothing answers them yet. Build the smallest backend that does: a server platform to run the app and a PostgreSQL database to keep the orders. A crew counts an order answered only when what comes back is right: a placed order has to be saved, and a checked order has to be their own. Keep 95% answered within 200 ms.',
 			coach: [
 				{ text: 'Orders are already arriving, and the clock is running. Press Space or Pause to stop it while you build.',
 					target: 'time.pause', done: { any: ['paused', { built: 'nodejs' }] } },
@@ -45,7 +60,7 @@ export const basics: LiveChapter = {
 					target: 'tool.buildings', done: { any: ['picker', { placing: 'nodejs' }, { built: 'nodejs' }] } },
 				{ text: 'Pick Server platform.', target: 'picker.nodejs', when: 'picker',
 					done: { any: [{ placing: 'nodejs' }, { built: 'nodejs' }] } },
-				{ text: 'Press on the floor and drag out a platform, at least 3 × 3. Let go to build it. Esc puts the tool away.', done: { built: 'nodejs' } },
+				{ text: 'Press on the floor and drag out a platform about 6 wide and 4 deep: this app needs room for two Calls. Let go to build it. Esc puts the tool away.', done: { built: 'nodejs' } },
 				{ text: 'The app keeps every order in a database. Open Buildings again.',
 					target: 'tool.buildings', done: { any: ['picker', { placing: 'postgresql' }, { built: 'postgresql' }] } },
 				{ text: 'Pick PostgreSQL.', target: 'picker.postgresql', when: 'picker',
@@ -53,25 +68,43 @@ export const basics: LiveChapter = {
 				{ text: 'Click the floor to build it, a little past the server platform.', done: { built: 'postgresql' } },
 				{ text: 'Orders reach a building only over a fiber. Press on the launch dock and pull a fiber onto an edge of the server platform. An In module appears where it plugs in.',
 					target: 'building.modem', done: { wired: ['modem', 'nodejs'] } },
-				{ text: 'Now pull one from another edge cell of the platform onto PostgreSQL. A Call module appears where it leaves: the Call is where the app asks the database.',
+				{ text: 'Now pull one from an edge cell of the platform that faces PostgreSQL. A Call module appears where it leaves: a Call is where the app asks the database something. It takes three cells along the edge.',
 					target: 'building.nodejs', done: { wired: ['nodejs', 'postgresql'] } },
 				{ text: 'Each order walks the platform\'s modules. Click the server platform to open them.',
-					target: 'building.nodejs', done: { any: ['platform', { all: [{ fitted: 'turn' }, { fitted: 'reply' }] }] } },
+					target: 'building.nodejs', done: { any: ['platform', { asks: 'select' }] } },
+				{ text: 'A Call asks nothing until it is told what. Click the Call on the platform.',
+					target: 'building.nodejs', when: 'platform', done: { any: ['settings', { asks: 'select' }] } },
+				{ text: 'Start with the crews checking an order: they send its number and want that order back. Set this Call to SELECT.',
+					target: 'module.statement.select', when: 'settings', done: { asks: 'select' } },
 				{ text: 'Pick Belt and click cells to lay a path from the In to the back of the Call. R turns a belt before you place it.',
 					target: 'module.belt', when: 'platform', done: { fitted: 'turn' } },
 				{ text: 'The answer comes out beside the Call. Lay a belt from there, then pick Reply and fit it at the end of that belt.',
 					target: 'module.reply', when: 'platform', done: { fitted: 'reply' } },
-				{ text: 'The path is complete. Press Space or Play to run the desk again.',
-					target: 'time.pause', when: 'paused', done: { not: 'paused' } },
-				{ text: 'Open Objectives to see what you promised. Uptime is the share of orders answered in time.',
-					target: 'tool.objectives', when: { not: 'objectives' }, done: 'won' },
-				{ text: 'Keep the Uptime lamp lit for the whole streak to finish the level.',
-					target: 'objectives.goals', done: 'won' },
+				{ text: 'The path is complete. Press Space or Play to run the desk.',
+					target: 'time.pause', when: { all: ['paused', { not: { asks: 'insert' } }] }, done: { not: 'paused' } },
+				{ text: 'Open Objectives. Crews checking an order are answered now. Crews placing one are not: a SELECT brings a row back and saves nothing.',
+					target: 'tool.objectives', when: { not: { asks: 'insert' } }, done: { any: ['objectives', { fittedCount: ['read', 2] }] } },
+				{ text: 'Placing an order needs a Call of its own. Pull a second fiber from another free cell on the platform\'s edge onto PostgreSQL.',
+					target: 'building.nodejs', done: { fittedCount: ['read', 2] } },
+				{ text: 'Click the new Call and set it to INSERT: it saves the order the crew sent.',
+					target: 'module.statement.insert', done: { asks: 'insert' } },
+				{ text: 'Now each order has to reach the right Call. Pick Filter and fit it on the path after the In, in place of a belt.',
+					target: 'module.filter', when: 'platform', done: { fitted: 'filter' } },
+				{ text: 'Click the Filter and pick POST /orders. Those trays leave on its left, and everything else goes straight on.',
+					target: 'module.match.' + placeOrder, done: { matches: placeOrder } },
+				{ text: 'Lay belts from the Filter\'s left to the INSERT Call and straight on to the SELECT Call. Give the new Call\'s answer a belt and a Reply as well.',
+					target: 'module.belt', when: 'platform', done: { fittedCount: ['reply', 2] } },
+				{ text: 'Press Space or Play to run the desk again.', target: 'time.pause', when: 'paused', done: { not: 'paused' } },
+				{ text: 'Keep the Uptime lamp lit for the whole streak to finish the level. If it goes out, Objectives says which orders went wrong and why.',
+					target: 'objectives.goals', when: 'objectives', done: 'won' },
+				{ text: 'Open Objectives to watch the streak.', target: 'tool.objectives', when: { not: 'objectives' }, done: 'won' },
 			],
 			start: { buildings: [modem], cables: [] },
 			palette: ['nodejs', 'postgresql', 'redis'],
-			workload: [orders(20)],
+			workload: orderDesk(6, 14),
+			...orderBook,
 			timeline: { events: [] },
+			meters: { windowMs: 1000 },
 			goals: [{ meter: 'uptime', atLeast: 95 }],
 			holdMs: 1000,
 		},

@@ -24,7 +24,7 @@ export const kindArt: Partial<Record<string, StackArt>> = {
 };
 
 /** Families with no machine sheet: the server platform, PostgreSQL (the vault) and the dock have their own painters. */
-const ownPainters = new Set(['nodejs', 'postgresql', 'postgresql-replica', 'client']);
+const ownPainters = new Set(['nodejs', 'postgresql', 'client']);
 
 /** The sheets of one art family, a tier each: the animated strip the floor draws a building of that tier with.
  * Empty for a family that has its own painter. */

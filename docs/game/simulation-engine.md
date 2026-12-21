@@ -37,7 +37,7 @@ Inside `game/`:
 | Clock | [`world.ts`](../../app/src/lib/game/world.ts), [`engine/engine.ts`](../../app/src/lib/game/engine/engine.ts) | The event queue, ids, seeded draws and checkpoints. Events at one time run in a fixed order, so a run replays exactly. |
 | Service | [`service/engine.ts`](../../app/src/lib/game/service/engine.ts) | `Factory`: the running service. It starts each class's requests, hands every arrival to its machine's station and records what moved. |
 | Stations | [`engine/station.ts`](../../app/src/lib/game/engine/station.ts), [`stations/`](../../app/src/lib/game/stations) | What each kind of machine does with a request: `admit` reserves its service or refuses, `serve` acts when the work is done, `returned` handles a reply on its way back, `receive` takes fills and flushed writes, `wake` runs timed work, `powerLost` drops what was in memory. |
-| Resources | [`resources/`](../../app/src/lib/game/resources), [`service/`](../../app/src/lib/game/service) | Shared state the stations reserve: processors, connection pools, job queues, worker slots, row locks, caches, records and their copies. Each is plain data saved with the run. |
+| Resources | [`resources/`](../../app/src/lib/game/resources), [`service/`](../../app/src/lib/game/service) | Shared state the stations reserve: processors, connection pools, job queues, worker slots, row locks, caches, rows and statements, and the customers who judge replies. Each is plain data saved with the run. |
 | Placeables | [`placeables/`](../../app/src/lib/game/placeables) | Buildings, modules and cables: the catalog of types and the `Floor` that checks every change. |
 | Live service | [`live/`](../../app/src/lib/game/live) | The level as a running service: the floor bridge, the world, the timeline, the meters and the streak. |
 | Record | [`traffic.ts`](../../app/src/lib/game/traffic.ts) | `Traffic`: every cable crossing (`legs`), every stay at a machine (`stays`) and every walk across a platform's modules (`walks`). The painter draws from this and nothing else. |
@@ -52,7 +52,7 @@ Every thing the player places is a placeable: a building, a module on a server p
 | --- | --- | --- |
 | Definitions | [`defs.ts`](../../app/src/lib/game/placeables/defs.ts) | `WorldPoint`, `BuildingDef`, `ModuleDef`, `CableDef` and the `FloorRecord` save format. Positions are deck tiles plus height in art pixels. |
 | Catalog | [`catalog.ts`](../../app/src/lib/game/placeables/catalog.ts) | The one table of types: a building's name, roles, footprint, ports, art, badge and shop entry; a module's name and service time. |
-| Entities | [`entities.ts`](../../app/src/lib/game/placeables/entities.ts) | `Building`, `Platform` (a building with a module deck), `Module` and `Cable`. A building's numeric `settings` are its controls. |
+| Entities | [`entities.ts`](../../app/src/lib/game/placeables/entities.ts) | `Building`, `Platform` (a building with a module deck), `Module` and `Cable`. A building's numeric `settings` are its controls; a module's or building's `config` (`PartConfig`) holds what it asks or picks out. |
 | Floor | [`floor.ts`](../../app/src/lib/game/placeables/floor.ts) | The only way to change a floor: `place`, `move`, `remove`, `mount`, `connect`, `disconnect`. Footprints collide; a cable needs an output that matches an input. |
 | Engine kinds | [`engine-kinds.ts`](../../app/src/lib/game/placeables/engine-kinds.ts) | The machine kinds the engine runs: price, capacity and which kinds a cable from each may feed. A catalog building names one in `shop.kind`. |
 | Ports | [`ports.ts`](../../app/src/lib/game/placeables/ports.ts) | Where a cable plugs in. On a server platform a cable is the connector of an In or a Call. |
@@ -70,9 +70,36 @@ A setting is a number on a building, changed with `LiveFloor.set`. [`floor-board
 | `capacity`, `deliveries`, `retryMs` | Job queue | How many jobs may wait, how often one is handed out, and the delay before it is handed out again. |
 | `index:<column>` | Database | An index on that column. |
 | `shard` | Database | It holds one shard of its table. |
+| `readOnly` | Database | It answers reads and refuses saves; only a trigger's versioned UPSERTs and snapshots change its rows. |
+| `snapshot` | Trigger | 1 (the default): before sending changes to a newly cabled database, send it every row the source holds. |
+| `every` | Cron | Seconds between runs. |
 | `writes` | Cache | What it does when its caller saves: 0 nothing, 1 drop the key, 2 write through, 3 write behind. |
 | `ttl` | Cache | Seconds a copy stays fresh. |
 | `readThrough`, `coalesce` | Cache | It fetches its own misses; it makes one fetch per key. |
+
+### Part settings
+
+A `config` (`PartConfig` in [`defs.ts`](../../app/src/lib/game/placeables/defs.ts)) is set with the `configure` command on a fitted module or a building. `statement` is what a Call or a Cron asks a database; `match` is the endpoint a Filter turns aside; `endpoint` is the request a Cron sends a server platform.
+
+## Rows, statements and customers
+
+A level declares its `tables` ([`resources/statement.ts`](../../app/src/lib/game/resources/statement.ts)): a name, a key column, an optional owner column, value columns and about 256 rows, seeded deterministically. On a floor with tables each PostgreSQL holds the table named by the Calls that ask it, and the same table on two databases is the same data set.
+
+**Statements.** `{ verb, table, where?, limit? }`. `select` reads a row by its key (a seek) or by another column (a scan without an index); `insert` saves the row the request carries; `apply` is an UPSERT that ignores a version no newer than the stored one, so a late or repeated copy never moves a row backwards. A statement for a table the database lacks is refused, and so is a Call with no statement on a floor with tables. The database station runs it on real rows and the reply carries the row (`Trace.result`).
+
+**Where a statement goes.** A save goes to the writable database its Call reaches. A read goes in turn to every database that holds the same data set: the writer and its read-only copies. Nothing in the engine knows that one database copies another; a copy is current only because a trigger keeps it so.
+
+**Customers.** A level declares `users` (`count`, `slots`; [`service/users.ts`](../../app/src/lib/game/service/users.ts)). Each arrival of a class with an `endpoint` and a `table` is one customer: in a table with an owner they save into their own rows in turn and read them back; in one without, they use any row. A customer accepts a reply only if a save was committed, or a read brings back the row asked for with the values of the last save acknowledged before the read was sent. A rejected reply sets `Trace.wrong`, counts in the `wrong` meter, and breaks the promise for that request. `problems()` on the meters says why promises broke, by endpoint.
+
+## Sources and events
+
+Three things send packets: the public fiber (customers), Cron and Trigger. A packet the backend makes for itself is an internal trace with a `source` and a `depth`.
+
+- **Cron** ([`stations/cron.ts`](../../app/src/lib/game/stations/cron.ts)) runs every `every` seconds, on whole seconds: it sends its `endpoint` to each server platform it is cabled to, or its `statement` to each database.
+- **Trigger** ([`stations/trigger.ts`](../../app/src/lib/game/stations/trigger.ts)) is fed by an event cable from a database. Every row a database saves or lands raises a `change` message over each event cable (`raiseChange`, sent only when a trigger is cabled). The trigger sends an `apply` of that row to each database it is cabled to; with `snapshot` set, a newly cabled database first receives every row the source holds. Which targets are synced is saved in the trigger's memory (`MachineState.synced`).
+- **Chain cap.** A change caused by a trigger's apply raises its own change one level deeper; past `triggerChainCap` (8) the packet fails with that reason, so a ring of triggers stops.
+
+A read-only copy is an ordinary PostgreSQL with `readOnly` fed by a trigger. Its lag, stale reads and lost changes come from real packets on real cables.
 
 ## Live service
 
@@ -89,7 +116,7 @@ A level starts when it opens, plays at 1× and never ends. The player builds whi
 
 **Timeline events.** `burst` multiplies arrivals. `outage` takes down a building or a zone. `hotKey` sends a share of a class to one key. `loss` drops a share of what crosses a cable. `reclaim` takes down every building rented as spot capacity.
 
-**Meters.** `uptime`, `satisfaction`, `p95`, `failed`, `stale`, `balance`, `revenueRate`, `rentRate`, `profitRate`, `costRate`, `backlog` (jobs waiting), `lag` (age of the oldest waiting job or uncounted view) and `deadLetters` (jobs a queue gave up on, and finished work that never reached its store).
+**Meters.** `uptime`, `satisfaction`, `p95`, `failed`, `stale`, `wrong` (replies a customer refused), `balance`, `revenueRate`, `rentRate`, `profitRate`, `costRate`, `backlog` (jobs waiting), `lag` (age of the oldest waiting job or uncounted view) and `deadLetters` (jobs a queue gave up on, and finished work that never reached its store).
 
 **Scaling.** A building with `autoscale` above its tier follows demand: the scaler smooths how busy its cores (or, for a job worker, its slots) are, asks for a tier that comes online after the level's `scaleWarmMs`, and gives tiers back when the rest would cope. Tiers above the building's own are rented on demand at a premium. Work under way on a worker keeps its slot through the change.
 
@@ -103,7 +130,7 @@ A class is one kind of request. Its `op` picks the path; the other fields are wh
 
 | `op` | Path |
 | --- | --- |
-| `page` | App server, then cache or database. With `write` it saves its record. |
+| `page` | App server, then cache or database. With `write` it saves its record. With `endpoint` and `table` its customers carry rows and judge replies. |
 | `segment` | App server, then object storage (or the edge). |
 | `upload` | App server transcodes it, or hands it to a job queue when one is cabled; workers store the result. |
 | `render` | A job with its own slot time (`workMs`) and lane; with `waits` the sender is answered when it finishes. |
@@ -117,6 +144,7 @@ A class is one kind of request. Its `op` picks the path; the other fields are wh
 | `write`, `lockMs` | Database | The request saves, and holds its row lock that long. Writers of one key take turns. |
 | `column` | Database | The request finds rows by a column. Without an index on it the database reads the whole table (`keys` rows). Every index costs each write. |
 | `hot`, `keys` | Engine | How requests spread over keys. |
+| `endpoint`, `table` | Filter, users | The endpoint the request names (`POST /orders`) and the table its customers use. |
 | `promiseMs` | Meters | The reply time the customer was promised. |
 
 ## What the engine models
@@ -125,11 +153,13 @@ A class is one kind of request. Its `op` picks the path; the other fields are wh
 | --- | --- |
 | Routing, load balancing, health checks | [`stations/forwarder.ts`](../../app/src/lib/game/stations/forwarder.ts), [`service/connections.ts`](../../app/src/lib/game/service/connections.ts) |
 | Processors, cores, queue limits | [`service/machine-service.ts`](../../app/src/lib/game/service/machine-service.ts), [`stations/processor.ts`](../../app/src/lib/game/stations/processor.ts) |
-| Server platform modules: belts, Filter, Call (found or miss), Query Builder, Pack, Splitter, Merge, Reply | [`stations/modules.ts`](../../app/src/lib/game/stations/modules.ts), [`resources/module-grid.ts`](../../app/src/lib/game/resources/module-grid.ts), [`stations/app.ts`](../../app/src/lib/game/stations/app.ts) |
+| Server platform modules: belts, Filter (by endpoint), Call (its statement; found or miss), Query Builder, Pack, Splitter, Merge, Reply | [`stations/modules.ts`](../../app/src/lib/game/stations/modules.ts), [`resources/module-grid.ts`](../../app/src/lib/game/resources/module-grid.ts), [`stations/app.ts`](../../app/src/lib/game/stations/app.ts) |
 | Database connections, pools, poolers | [`service/connection-pool.ts`](../../app/src/lib/game/service/connection-pool.ts), [`stations/database.ts`](../../app/src/lib/game/stations/database.ts), [`stations/pooler.ts`](../../app/src/lib/game/stations/pooler.ts) |
 | Seek, scan, list reads, index cost on writes | [`stations/database.ts`](../../app/src/lib/game/stations/database.ts) |
 | Row locks | [`resources/locks.ts`](../../app/src/lib/game/resources/locks.ts) |
-| Records, versions, replicas, replication lag, stale reads | [`service/records.ts`](../../app/src/lib/game/service/records.ts) |
+| Records, versions, row values, read copies, stale reads | [`service/records.ts`](../../app/src/lib/game/service/records.ts) |
+| Statements on real rows; customers who judge replies | [`resources/statement.ts`](../../app/src/lib/game/resources/statement.ts), [`service/users.ts`](../../app/src/lib/game/service/users.ts) |
+| Triggers, row-change events, snapshots, chain cap; Cron | [`stations/trigger.ts`](../../app/src/lib/game/stations/trigger.ts), [`stations/cron.ts`](../../app/src/lib/game/stations/cron.ts) |
 | Shards: one owner per key by rendezvous hash | `ownerOf` in [`service/records.ts`](../../app/src/lib/game/service/records.ts) |
 | Caches: cache-aside, read-through, write around, invalidate, through and behind, expiry, eviction, one fetch per key | [`stations/cache.ts`](../../app/src/lib/game/stations/cache.ts) |
 | Edge cache | [`stations/edge.ts`](../../app/src/lib/game/stations/edge.ts) |
@@ -142,7 +172,7 @@ A class is one kind of request. Its `op` picks the path; the other fields are wh
 
 ### Server platform modules
 
-A server platform is an app server that runs its modules. A request enters at the In and walks the module grid by one routing rule, `walkModules`. At a Call the server asks for data from the machine that Call is cabled to, and when the answer is back the request walks on from the Call's found or miss exit to the Reply. A Splitter forks a request into two trays that run side by side and a Merge joins them. The platform's processor does each module's work, so a longer path is slower.
+A server platform is an app server that runs its modules. A request enters at the In and walks the module grid by one routing rule, `walkModules`. A Filter set to an endpoint turns matching trays aside. At a Call the server sends the Call's statement to the machine that Call is cabled to, and when the answer is back the request walks on from the Call's found or miss exit to the Reply. A Splitter forks a request into two trays that run side by side and a Merge joins them. The platform's processor does each module's work, so a longer path is slower.
 
 The walk is plain data on the request (`ModuleWalk`), so a save in the middle of a walk resumes it. Each walk is recorded in `Traffic.walks`, and the deck painter moves a tray along it.
 

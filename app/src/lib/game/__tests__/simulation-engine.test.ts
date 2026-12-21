@@ -13,7 +13,8 @@ import { hourly, starter } from '../service/topology';
 import { Floor } from '../placeables/floor';
 import { Platform } from '../placeables/entities';
 import { buildings } from '../placeables/catalog';
-import type { FloorRecord } from '../placeables/defs';
+import type { FloorRecord, PartConfig } from '../placeables/defs';
+import type { Statement } from '../resources/statement';
 import { tileOwners, type Grid } from '../resources/module-grid';
 import { Reservations } from '../resources/reservations';
 import { ClientAgent, clientsAt } from '../resources/client';
@@ -1230,5 +1231,212 @@ describe('live service', () => {
 			resumed.advanceTo(3000);
 			expect(outcome(resumed.world)).toEqual(outcome(joined.live.world));
 		}
+	});
+
+	it('runs each Call\'s statement on real rows, splits endpoints at a Filter, and lets the customer judge the row that comes back', () => {
+		const at = (type: string, col: number, row: number, direction: 'up' | 'right' | 'down' | 'left', config?: PartConfig) =>
+			({ id: 'app/' + col + ',' + row, type, cell: { col, row }, direction, ...(config ? { config } : {}) });
+		const insert: Statement = { verb: 'insert', table: 'notes' }, select: Statement = { verb: 'select', table: 'notes' };
+		// In, then a Filter on the save endpoint: saves go up to one Call, everything else along to another. Each Call
+		// answers down a belt to a Reply of its own.
+		const modules = (save: Statement, load: Statement) => [
+			at('in', 0, 4, 'up'), at('turn', 0, 3, 'right'), at('filter', 1, 3, 'right', { match: 'POST /notes' }),
+			at('turn', 1, 2, 'up'), at('turn', 1, 1, 'up'), at('read', 1, 0, 'up', { statement: save }),
+			at('turn', 2, 1, 'down'), at('reply', 2, 2, 'right'),
+			at('turn', 2, 3, 'right'), at('turn', 3, 3, 'right'), at('turn', 4, 3, 'right'), at('turn', 5, 3, 'up'),
+			at('turn', 5, 2, 'up'), at('turn', 5, 1, 'up'), at('read', 5, 0, 'up', { statement: load }),
+			at('turn', 6, 1, 'down'), at('reply', 6, 2, 'right'),
+		];
+		const start = (save: Statement, load: Statement, settings?: Record<string, number>): FloorRecord => ({
+			buildings: [
+				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+				{ id: 'app', type: 'nodejs', at: { u: 9, v: 0 }, size: { tiles: 8, depth: 5 }, modules: modules(save, load) },
+				{ id: 'db', type: 'postgresql', at: { u: 20, v: 0 }, ...(settings ? { settings } : {}) },
+			],
+			cables: [
+				{ id: 'in', type: 'cable', from: 'modem', to: 'app' },
+				{ id: 'save', type: 'cable', from: 'app', to: 'db', seats: { from: { side: 'v-', cell: 1 } } },
+				{ id: 'load', type: 'cable', from: 'app', to: 'db', seats: { from: { side: 'v-', cell: 5 } } },
+			],
+		});
+		const { board: _board, ...rest } = setup([{ meter: 'uptime', atLeast: 95 }]);
+		const notes: LiveFloorSetup = {
+			...rest, start: start(insert, select), timeline: { events: [] }, meters: { windowMs: 1000 },
+			classes: [
+				{ id: 'save', label: 'Saves', op: 'page', write: true, endpoint: 'POST /notes', table: 'notes', perSecond: 8, sizeMB: 0.1, hot: 0.2, keys: 32, promiseMs: 200 },
+				{ id: 'load', label: 'Loads', op: 'page', endpoint: 'GET /notes/:id', table: 'notes', perSecond: 16, sizeMB: 0.1, hot: 0.2, keys: 32, promiseMs: 200 },
+			],
+			tables: [{ name: 'notes', key: 'id', owner: 'author', rows: 32,
+				columns: [{ name: 'text', values: ['fuel', 'valve', 'nozzle', 'strut'] }, { name: 'stars', range: [1, 5] }] }],
+			users: { count: 16, slots: 2 },
+		};
+		const run = (floor: LiveFloorSetup, until = 3000) => {
+			const live = LiveFloor.open(floor);
+			live.advanceTo(until);
+			return live;
+		};
+		const uptime = (floor: LiveFloorSetup) => run(floor).world.meters.value('uptime')!;
+		const good = run(notes);
+		expect(good.world.meters.value('uptime')).toBeGreaterThan(95);
+		// The database holds what each customer saved, in a row of their own.
+		const saved = Object.entries(good.world.checkpoint().factory.storage.databases.db.records);
+		expect(saved.length).toBeGreaterThan(4);
+		for (const [key, record] of saved) expect(record.values).toMatchObject({ id: Number(key), author: Math.floor(Number(key) / 2) });
+		// Both Calls sit on one database, and each asks only what it is set to.
+		const kinds = (floor: LiveFloor) => {
+			const grid = floor.world.board.nodes.find(n => n.id === 'app')!.program!.grid;
+			return new Set(floor.world.traffic.walks!.filter(w => w.trace.end < 2900).map(w => w.trace.steps.map(s => grid[s.index]!.kind).join(' ')));
+		};
+		expect([...kinds(good)].sort()).toEqual(['in turn filter turn turn read turn reply', 'in turn filter turn turn turn turn turn turn read turn reply']);
+
+		// A select where the save belongs answers, but nothing is saved: the customer who saved cannot accept that reply.
+		const unsaved = uptime({ ...notes, start: start(select, select) });
+		expect(unsaved).toBeGreaterThan(50);
+		expect(unsaved).toBeLessThan(80);
+		// With the two statements swapped a save is never stored and a read has no row to insert.
+		expect(uptime({ ...notes, start: start(select, insert) })).toBe(0);
+		// A statement for a table the database does not hold is refused.
+		expect(uptime({ ...notes, start: start(insert, { verb: 'select', table: 'orders' }) })).toBeLessThan(40);
+		// Selecting by the author returns that author's first row, which is the one asked for only half the time, and
+		// with no index on the column every such read scans the table.
+		const byAuthor: LiveFloorSetup = { ...notes, start: start(insert, { verb: 'select', table: 'notes', where: 'author', limit: 1 }) };
+		const scanned = run(byAuthor), indexed = run({ ...byAuthor, start: start(insert, { verb: 'select', table: 'notes', where: 'author', limit: 1 }, { 'index:author': 1 }) });
+		expect(indexed.world.meters.value('uptime')).toBeLessThan(80);
+		expect(indexed.world.meters.value('uptime')).toBeGreaterThan(30);
+		expect(scanned.world.meters.value('p95')!).toBeGreaterThan(indexed.world.meters.value('p95')!);
+
+		// Setting a Call on a running floor takes effect at that moment, and the attempt replays from its journal.
+		const fixed = LiveFloor.open({ ...notes, start: start(select, select) });
+		fixed.advanceTo(1000);
+		expect(fixed.configure('app', 'app/1,0', { statement: insert })).toBeUndefined();
+		expect(fixed.configure('app', 'app/9,9', { statement: insert })).toBe('No such module');
+		fixed.advanceTo(3000);
+		expect(fixed.world.meters.value('uptime')).toBeGreaterThan(95);
+		const replayed = LiveFloor.replay({ ...notes, start: start(select, select) }, fixed.journal, 3000);
+		expect(outcome(replayed.world)).toEqual(outcome(fixed.world));
+		expect(replayed.floor.toRecord()).toEqual(fixed.floor.toRecord());
+
+		// What the customers remember is saved with the run.
+		const half = LiveFloor.replay(notes, [], 1203.5);
+		const resumed = LiveFloor.restore(notes, JSON.parse(JSON.stringify(half.checkpoint())));
+		resumed.advanceTo(3000);
+		expect(outcome(resumed.world)).toEqual(outcome(good.world));
+		expect(resumed.world.checkpoint().factory.users).toEqual(good.world.checkpoint().factory.users);
+	});
+	it('keeps a copy of a table with a trigger: a snapshot of the rows already saved, then every change as an UPSERT', () => {
+		const at = (type: string, col: number, row: number, direction: 'up' | 'right' | 'down' | 'left', config?: PartConfig) =>
+			({ id: 'app/' + col + ',' + row, type, cell: { col, row }, direction, ...(config ? { config } : {}) });
+		const modules = [
+			at('in', 0, 4, 'up'), at('turn', 0, 3, 'right'), at('filter', 1, 3, 'right', { match: 'POST /notes' }),
+			at('turn', 1, 2, 'up'), at('turn', 1, 1, 'up'), at('read', 1, 0, 'up', { statement: { verb: 'insert', table: 'notes' } }),
+			at('turn', 2, 1, 'down'), at('reply', 2, 2, 'right'),
+			at('turn', 2, 3, 'right'), at('turn', 3, 3, 'right'), at('turn', 4, 3, 'right'), at('turn', 5, 3, 'up'),
+			at('turn', 5, 2, 'up'), at('turn', 5, 1, 'up'), at('read', 5, 0, 'up', { statement: { verb: 'select', table: 'notes' } }),
+			at('turn', 6, 1, 'down'), at('reply', 6, 2, 'right'),
+		];
+		// Saves go to the writer and loads to a read-only copy. Only a trigger carries the saves across.
+		const start = (trigger: boolean): FloorRecord => ({
+			buildings: [
+				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+				{ id: 'app', type: 'nodejs', at: { u: 9, v: 0 }, size: { tiles: 8, depth: 5 }, modules },
+				{ id: 'db', type: 'postgresql', at: { u: 20, v: 0 } },
+				{ id: 'copy', type: 'postgresql', at: { u: 20, v: 7 }, settings: { readOnly: 1 } },
+				...(trigger ? [{ id: 'trigger', type: 'trigger', at: { u: 25, v: 4 } }] : []),
+			],
+			cables: [
+				{ id: 'in', type: 'cable', from: 'modem', to: 'app' },
+				{ id: 'save', type: 'cable', from: 'app', to: 'db', seats: { from: { side: 'v-', cell: 1 } } },
+				{ id: 'load', type: 'cable', from: 'app', to: 'copy', seats: { from: { side: 'v-', cell: 5 } } },
+				...(trigger ? [{ id: 'events', type: 'cable', from: 'db', to: 'trigger' }, { id: 'apply', type: 'cable', from: 'trigger', to: 'copy' }] : []),
+			],
+		});
+		const { board: _board, ...rest } = setup([{ meter: 'uptime', atLeast: 95 }]);
+		const notes: LiveFloorSetup = {
+			...rest, start: start(true), timeline: { events: [] }, meters: { windowMs: 1000 },
+			classes: [
+				{ id: 'save', label: 'Saves', op: 'page', write: true, endpoint: 'POST /notes', table: 'notes', perSecond: 8, sizeMB: 0.1, hot: 0, keys: 32, promiseMs: 200 },
+				{ id: 'load', label: 'Loads', op: 'page', endpoint: 'GET /notes/:id', table: 'notes', perSecond: 16, sizeMB: 0.1, hot: 0, keys: 32, promiseMs: 200 },
+			],
+			tables: [{ name: 'notes', key: 'id', owner: 'author', rows: 32, columns: [{ name: 'text', values: ['fuel', 'valve', 'nozzle', 'strut'] }] }],
+			users: { count: 16, slots: 2 },
+		};
+		const rows = (live: LiveFloor, id: string) => live.world.checkpoint().factory.storage.databases[id]?.records ?? {};
+		// The copy holds what the writer holds, short of a change still on its way.
+		const caughtUp = (live: LiveFloor) => {
+			const db = rows(live, 'db'), copy = rows(live, 'copy');
+			const behind = Object.keys(db).filter(key => JSON.stringify(copy[Number(key)]) !== JSON.stringify(db[Number(key)]));
+			return behind.length <= 1 && Object.keys(copy).every(key => Number(key) in db);
+		};
+		const kept = LiveFloor.open(notes);
+		kept.advanceTo(4000);
+		expect(kept.world.meters.value('uptime')).toBeGreaterThan(95);
+		expect(caughtUp(kept)).toBe(true);
+		// The copy refuses saves of its own.
+		const wrongWay = LiveFloor.open({ ...notes, start: { ...start(true), cables: start(true).cables.map(c => c.id === 'save' ? { ...c, to: 'copy' } : c.id === 'load' ? { ...c, to: 'db' } : c) } });
+		wrongWay.advanceTo(2000);
+		expect(wrongWay.world.snapshot().problems.some(p => p.reason === 'PostgreSQL is read-only.')).toBe(true);
+
+		// Without the trigger the copy keeps the rows as they started: a customer reading back a save sees the old row.
+		const apart = LiveFloor.open({ ...notes, start: start(false) });
+		apart.advanceTo(4000);
+		expect(apart.world.meters.value('uptime')).toBeLessThan(90);
+		expect(apart.world.meters.value('wrong')).toBeGreaterThan(0);
+		expect(rows(apart, 'copy')).toEqual({});
+		// A trigger cabled later first sends a snapshot of what the writer already holds, so the copy catches up.
+		const late = LiveFloor.open({ ...notes, start: start(false) });
+		late.advanceTo(2000);
+		const before = Object.keys(rows(late, 'db')).length;
+		late.place('trigger', { u: 25, v: 4 }, { id: 'trigger' });
+		late.run({ kind: 'connect', id: 'events', from: 'db', to: 'trigger', type: 'cable' });
+		late.run({ kind: 'connect', id: 'apply', from: 'trigger', to: 'copy', type: 'cable' });
+		late.advanceTo(2010);
+		expect(Object.keys(rows(late, 'copy')).length).toBe(0);
+		late.advanceTo(3050);
+		expect(Object.keys(rows(late, 'copy')).length).toBeGreaterThanOrEqual(before);
+		late.advanceTo(5000);
+		expect(caughtUp(late)).toBe(true);
+		expect(late.world.meters.value('uptime')).toBeGreaterThan(95);
+
+		// Two databases that copy each other settle: an UPSERT of a version already there changes nothing and raises nothing.
+		const ring = LiveFloor.open({ ...notes, start: { ...start(true), buildings: [...start(true).buildings, { id: 'back', type: 'trigger', at: { u: 15, v: 8 } }],
+			cables: [...start(true).cables, { id: 'events-back', type: 'cable', from: 'copy', to: 'back' }, { id: 'apply-back', type: 'cable', from: 'back', to: 'db' }] } });
+		ring.advanceTo(3000);
+		expect(caughtUp(ring)).toBe(true);
+		const one = LiveFloor.open(notes);
+		one.advanceTo(3000);
+		expect(ring.world.traffic.legs.length).toBeLessThan(one.world.traffic.legs.length * 1.5);
+
+		// What a trigger remembers about its snapshots is saved with the run.
+		const half = LiveFloor.replay(notes, [], 1203.5);
+		const resumed = LiveFloor.restore(notes, JSON.parse(JSON.stringify(half.checkpoint())));
+		resumed.advanceTo(4000);
+		expect(outcome(resumed.world)).toEqual(outcome(kept.world));
+		expect(rows(resumed, 'copy')).toEqual(rows(kept, 'copy'));
+	});
+
+	it('runs a cron: every few seconds it sends its statement to the databases it is cabled to', () => {
+		const { board: _board, ...rest } = setup([{ meter: 'uptime', atLeast: 95 }]);
+		const floor = (every: number): LiveFloorSetup => ({
+			...rest, timeline: { events: [] }, classes: [],
+			tables: [{ name: 'ticks', key: 'id', rows: 32, columns: [] }],
+			start: {
+				buildings: [
+					{ id: 'cron', type: 'cron', at: { u: 0, v: 0 }, settings: { every }, config: { statement: { verb: 'insert', table: 'ticks' } } },
+					{ id: 'db', type: 'postgresql', at: { u: 6, v: 0 } },
+				],
+				cables: [{ id: 'jobs', type: 'cable', from: 'cron', to: 'db' }],
+			},
+		});
+		const saved = (live: LiveFloor) => Object.keys(live.world.checkpoint().factory.storage.databases.db?.records ?? {}).map(Number);
+		const each = LiveFloor.open(floor(1));
+		each.advanceTo(3500);
+		expect(saved(each)).toEqual([1, 2, 3, 4]);
+		const slow = LiveFloor.open(floor(2));
+		slow.advanceTo(4500);
+		expect(saved(slow)).toEqual([1, 2, 3]);
+		// A cron set to nothing sends nothing.
+		expect(slow.configure(undefined, 'cron', {})).toBeUndefined();
+		slow.advanceTo(8500);
+		expect(saved(slow)).toEqual([1, 2, 3]);
 	});
 });

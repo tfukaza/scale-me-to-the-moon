@@ -1,6 +1,6 @@
 import type { InstalledHop } from '../service/connections';
 import { isPooler, readsThrough, type Machine } from '../service/topology';
-import type { Trace } from '../service/workload';
+import { saving, type Trace } from '../service/workload';
 import type { Kernel } from '../engine/kernel';
 import type { Message } from '../engine/station';
 
@@ -29,7 +29,7 @@ export function towards(k: Kernel, from: Machine, writer: string) {
 
 /** A read-through cache cabled to a database fetches its own misses; any other cache is filled by its caller. */
 export function selfFetching(k: Kernel, cache: Machine) {
-	return readsThrough(cache) && (!!cache.writerId || stores(k, cache).some(n => n.kind === 'primary' || n.kind === 'replica'));
+	return readsThrough(cache) && (!!cache.writerId || stores(k, cache).some(n => n.kind === 'primary'));
 }
 
 /** Sends a message over `cable`; false when the cable cannot take it. */
@@ -49,18 +49,20 @@ export function send(k: Kernel, cable: InstalledHop, at: number, message: (cable
 export function routeStore(k: Kernel, t: Trace, source: Machine, at: number, cache?: string, aside?: InstalledHop,
 	direct = targets(k, source), chooser = source) {
 	const reachable = stores(k, source, direct);
-	k.advanceRecords(at);
-	const db = k.records.target(chooser, reachable, k.board, t.kind, t.key, t.id, { dataset: t.expectedDataset, version: t.expected });
+	const saves = saving(t);
+	// A read asked of the store by a request that came to save is still a read.
+	const db = k.records.target(chooser, reachable, k.board, saves ? 'edit' : t.kind === 'edit' ? 'read' : t.kind, t.key, t.id);
 	if (!db) {
 		const missed = cache ? k.graph.machine(cache) : undefined;
-		const reason = t.kind === 'edit' && reachable.some(n => n.kind === 'replica') ? 'Read-only replica. No connected writer.'
+		const copy = saves ? reachable.find(n => n.readOnly) : undefined;
+		const reason = copy ? copy.label + ' is read-only.'
 			: missed && !readsThrough(missed) && source.kind === 'app'
 				? missed.label + ' missed key ' + t.key + ' and ' + source.label + ' has no database cable. ' + missed.label + ' does not fetch from a database on its own.'
 				: 'No source for key ' + t.key + ' from ' + source.label + '.';
 		return k.path.reject(t, at, reason);
 	}
-	t.shard = (db.kind === 'replica' && db.sourceId ? k.graph.machine(db.sourceId)?.shard : db.shard) || undefined;
-	const reason = t.kind === 'edit' ? 'Commit edit to writer' : db.kind === 'replica' ? 'Read selected replica' : 'Read configured writer';
+	t.shard = db.shard || undefined;
+	const reason = saves ? 'Commit edit to writer' : db.readOnly ? 'Read the copy' : 'Read configured writer';
 	// A store reached only through a pooler is queried on one of the pooler's connections.
 	const pooler = direct.includes(db) ? undefined : direct.find(target => isPooler(target) && targets(k, target).includes(db));
 	if (pooler) k.path.hop(t, source, pooler, at, { store: db.id, cache, aside, reason });

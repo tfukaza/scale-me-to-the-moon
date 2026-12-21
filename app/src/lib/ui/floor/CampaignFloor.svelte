@@ -20,7 +20,7 @@
 	import { portOf } from '$lib/game/placeables/ports';
 	import { buildingDef, portsMatch, type BuildingType } from '$lib/game/placeables/catalog';
 	import { playCue, playPull } from '$lib/audio/cues';
-	import type { CableRecord, PlaneRecord } from '$lib/game/placeables/defs';
+	import type { CableRecord, PartConfig, PlaneRecord } from '$lib/game/placeables/defs';
 	import { edgeSeat, handSeat, intakeSeat, seatCell } from '../../floor/cable/cable';
 	import type { ModuleType } from '$lib/game/placeables/catalog';
 	import { machines } from '$lib/game/service/topology';
@@ -29,6 +29,8 @@
 	import { buildingAt, cableAt, CraneSignals, liveCamera, LossSignals, paintLive, SpriteSheets, type LiveView } from '../../floor/paint';
 	import BuildingThumb from './BuildingThumb.svelte';
 	import ModulePicker from './ModulePicker.svelte';
+	import ModuleSettings from './ModuleSettings.svelte';
+	import BuildingSettings from './BuildingSettings.svelte';
 	import { ghostTiles, mounting, seated, type ModuleChoice } from '../../floor/deck/platform-modules';
 	import { Platform } from '$lib/game/placeables/entities';
 	import { loadCampaign, storeCampaign, type CampaignSave } from './save';
@@ -58,6 +60,8 @@
 	/** The module picked in a platform's window, and how many times R has turned it. */
 	let armed = $state<{ choice: ModuleChoice; quarter: number }>();
 	let cellHover = $state.raw<LiveView['cell']>();
+	/** The fitted module whose settings the platform's window shows. */
+	let moduleSelected = $state<string>();
 	/** Where the coach's target is on screen, refreshed each frame because the floor pans and zooms. */
 	let coachBox = $state<{ x: number; y: number; w: number; h: number }>();
 
@@ -199,7 +203,7 @@
 		}
 		paintLive(c, {
 			floor: live.floor, board: live.world.board, traffic: live.world.traffic, now,
-			down: live.world.downAt(now, down), realMs, selected, hover, pending, ghost, lead, zones: current.level.zones, cell: cellHover, crane, losses: lossSignals,
+			down: live.world.downAt(now, down), realMs, selected, hover, pending, ghost, lead, zones: current.level.zones, cell: cellHover ?? moduleMark, crane, losses: lossSignals,
 		}, sheets);
 		coachBox = locate(coaching?.step.target, coachBox);
 	}
@@ -208,9 +212,15 @@
 	const coachFacts = $derived.by((): CoachFacts => {
 		void version;
 		const built = new Set<string>(), wired = new Set<string>(), fitted = new Set<string>();
+		const fittedCount = new Map<string, number>(), asks = new Set<string>(), matches = new Set<string>();
 		for (const b of live.floor.buildings()) {
 			built.add(b.type);
-			if (b instanceof Platform) for (const m of b.modules) fitted.add(m.type);
+			if (b instanceof Platform) for (const m of b.modules) {
+				fitted.add(m.type);
+				fittedCount.set(m.type, (fittedCount.get(m.type) ?? 0) + 1);
+				if (m.type === 'read' && m.config?.statement) asks.add(m.config.statement.verb);
+				if (m.type === 'filter' && m.config?.match !== undefined) matches.add(m.config.match);
+			}
 		}
 		for (const c of live.floor.cables()) {
 			wired.add(c.from.type + '|' + c.to.type);
@@ -218,8 +228,8 @@
 		}
 		return {
 			flags: { paused, picker: pickerOpen, objectives: objectivesOpen, won: snapshot.wonAt !== null,
-				platform: !!selected && live.floor.get(selected) instanceof Platform },
-			placing: tool.kind === 'build' ? tool.type : undefined, built, wired, fitted,
+				platform: !!selected && live.floor.get(selected) instanceof Platform, settings: !!configured },
+			placing: tool.kind === 'build' ? tool.type : undefined, built, wired, fitted, fittedCount, asks, matches,
 		};
 	});
 	const coaching = $derived(current.level.coach && !introOpen ? currentStep(current.level.coach, coachFacts) : undefined);
@@ -364,6 +374,14 @@
 		act([{ kind: 'set', id, key: 'level', value: tier }], [{ kind: 'set', id, key: 'level', value: building.setting('level', 1) }]);
 	}
 
+	/** Changes one numeric control of a building, undoably. */
+	function setSetting(id: string, key: string, value: number) {
+		const building = live.floor.get(id);
+		if (!building || building.setting(key, NaN) === value) return;
+		const before = building.toRecord().settings?.[key];
+		act([{ kind: 'set', id, key, value }], [{ kind: 'set', id, key, value: before ?? 0 }]);
+	}
+
 	function setAutoscale(id: string, upTo: number) {
 		const building = live.floor.get(id);
 		if (!building) return;
@@ -409,7 +427,7 @@
 		const cell = moduleCell(platform, at);
 		if (!cell) return;
 		const host = platform.id, here = moduleAt(platform, cell.col, cell.row);
-		const restore: FloorCommand[] = here ? [{ kind: 'mount', id: here.id, host, type: here.type as ModuleType, cell: here.cell, direction: here.direction }] : [];
+		const restore: FloorCommand[] = here ? [{ kind: 'mount', id: here.id, host, type: here.type as ModuleType, cell: here.cell, direction: here.direction, config: here.config }] : [];
 		const block = armed.choice.block;
 		if (!block) {
 			if (here) act([{ kind: 'unmount', id: here.id, host }], restore);
@@ -570,6 +588,9 @@
 			default: {
 				if (armed && hit && hit.id === selected && hit instanceof Platform) return fitModule(hit, deck);
 				if (hit?.id !== selected) armed = cellHover = undefined;
+				// A click on a fitted module of the open platform shows that module's settings.
+				const cell = hit instanceof Platform && hit.id === selected ? moduleCell(hit, deck) : undefined;
+				moduleSelected = cell && hit instanceof Platform ? moduleAt(hit, cell.col, cell.row)?.id : undefined;
 				selected = hit?.id;
 			}
 		}
@@ -622,6 +643,28 @@
 		return { building, kind, tier, upTo, running, rent: kind ? machines[kind].price * tier : 0, capacity: kind ? machines[kind].capacity * tier : 0 };
 	});
 
+	/** The module of the open platform whose settings show, while it is still fitted and has any. */
+	const configured = $derived.by(() => {
+		void version;
+		const platform = inspected?.building;
+		const module = platform instanceof Platform && !armed ? platform.modules.find(m => m.id === moduleSelected) : undefined;
+		return module && (module.type === 'read' || module.type === 'filter') ? { id: module.id, host: platform!.id, type: module.type, config: module.config } : undefined;
+	});
+	/** The cell of the module whose settings show, marked on the platform. */
+	const moduleMark = $derived.by((): LiveView['cell'] => {
+		void version;
+		const platform = configured ? live.floor.get(configured.host) : undefined;
+		const module = platform instanceof Platform ? platform.modules.find(m => m.id === configured!.id) : undefined;
+		if (!module || !(platform instanceof Platform)) return;
+		const { cols, rows } = platform.grid, { tiles, depth } = platform.footprint();
+		return { at: { u: platform.at.u - tiles / 2 + (module.cell.col + 0.5) * tiles / cols, v: platform.at.v - depth / 2 + (module.cell.row + 0.5) * depth / rows },
+			z: platform.def.deck?.rise ?? 0, ok: true };
+	});
+	const endpoints = $derived(current.level.workload.flatMap(c => c.endpoint ? [c.endpoint] : []));
+	function configure(host: string | undefined, id: string, before: PartConfig | undefined, config: PartConfig) {
+		act([{ kind: 'configure', id, host, config }], [{ kind: 'configure', id, host, config: before ?? {} }]);
+	}
+
 	const next = $derived(liveCourse[liveCourse.indexOf(current) + 1]);
 	const toolHint = $derived(tool.kind === 'build' && sized(tool.type) ? 'Press on the floor and drag out a ' + buildingDef(tool.type).name.toLowerCase() + ', 3 × 3 to 8 × 8. Esc to stop.'
 		: tool.kind === 'build' ? 'Click the floor to place ' + buildingDef(tool.type).name + '. Esc to stop.'
@@ -660,7 +703,14 @@
 			{#if inspected.building instanceof Platform}
 				<ModulePicker armed={armed?.choice.id} fitted={inspected.building.modules.length} cells={inspected.building.grid.cols * inspected.building.grid.rows}
 					onarm={choice => { armed = choice ? { choice, quarter: 0 } : undefined; cellHover = undefined; }} />
+				{#if configured}
+					<ModuleSettings type={configured.type} config={configured.config} tables={current.level.tables ?? []} {endpoints}
+						onconfigure={config => configure(configured.host, configured.id, configured.config, config)} />
+				{/if}
 			{/if}
+			<BuildingSettings kind={inspected.kind} building={inspected.building} tables={current.level.tables ?? []} {endpoints}
+				onset={(key, value) => setSetting(inspected.building.id, key, value)}
+				onconfigure={config => configure(undefined, inspected.building.id, inspected.building.config, config)} />
 			<p class="facts">
 				{#if inspected.kind}
 					Tier {inspected.tier} · {inspected.capacity} req/s · ${inspected.rent}/hr

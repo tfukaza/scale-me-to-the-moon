@@ -2,12 +2,12 @@ import type { InstalledHop } from '../service/connections';
 import { cacheFor, datasetFor } from '../service/records';
 import type { Hop } from '../service/request-path';
 import { cacheWrites, type Machine } from '../service/topology';
-import type { Trace } from '../service/workload';
+import { saving, type Trace } from '../service/workload';
 import type { Capacity, Kernel } from '../engine/kernel';
 import type { ReplyContext, Station } from '../engine/station';
 
 import { serveInTurn } from './processor';
-import { abandonWalk, afterCall, callReach, mergeWalk, paceWalk, parkAtMerge, splitWalk, walkAt, walkFailure, walkWork, type ModuleWalk } from './modules';
+import { abandonWalk, afterCall, callReach, callStatement, mergeWalk, paceWalk, parkAtMerge, splitWalk, walkAt, walkFailure, walkWork, type ModuleWalk } from './modules';
 import { routeStore, selfFetching, send, stores, targets } from './routing';
 
 /**
@@ -116,10 +116,15 @@ export class AppStation implements Station {
 		const reach = this.reach(t, app, k);
 		const cache = cacheFor(reach, t.key);
 		const walk = app.program && t.walk?.node === app.id ? t.walk : undefined;
+		// The Call's statement says what is asked of the store. A save needs the row the request carries.
+		t.statement = callStatement(walk, app);
+		if (t.statement && saving(t) && t.kind !== 'edit')
+			return k.path.reject(t, at, 'This Call saves a row, and the request carries none.');
+		const saves = saving(t);
 		// A Call after a Query Builder asks the database for every row of the page, not just one.
-		t.list = !!walk && 'call' in walk.end && !!walk.end.list && t.kind !== 'edit';
+		t.list = !!walk && 'call' in walk.end && !!walk.end.list && !saves;
 		// A read that already carries its record hands it to the cache to keep: the fill of a cache-aside read.
-		if (cache && t.kind !== 'edit' && walk?.loaded && t.dataset)
+		if (cache && !saves && walk?.loaded && t.dataset)
 			return k.path.hop(t, app, cache, at, { app: app.id, set: true, reason: 'Set cached key ' + t.key });
 		if (t.kind === 'read' && !t.expectedDataset && (t.sources ?? 1) < 2) {
 			const cacheTargets = cache ? stores(k, cache) : undefined;
@@ -127,13 +132,13 @@ export class AppStation implements Station {
 			const cacheDataset = cache && selfFetching(k, cache) ? datasetFor(cache, cacheTargets ?? [], k.board, t.key) : undefined;
 			t.expectedDataset = cacheDataset ?? appDataset;
 		}
-		if (cache && t.kind === 'edit') {
+		if (cache && saves) {
 			const writes = cacheWrites(cache);
 			if (writes === 'behind' || (writes === 'through' && selfFetching(k, cache)))
 				return k.path.hop(t, app, cache, at, { app: app.id,
 					reason: (writes === 'behind' ? 'Write edit to cache · key ' : 'Write edit through cache · key ') + t.key });
 		}
-		if (cache && t.kind !== 'edit' && !(t.kind === 'author' && k.board.authorPrimary))
+		if (cache && !saves && !(t.kind === 'author' && k.board.authorPrimary))
 			k.path.hop(t, app, cache, at, { app: app.id, reason: 'Look up key ' + t.key });
 		else routeStore(k, t, app, at, undefined, undefined, reach, this.asker(t, app, reach));
 	}
@@ -151,7 +156,7 @@ export class AppStation implements Station {
 		if (reply.miss) {
 			const reach = this.reach(t, app, k);
 			// A Call cabled to the cache alone has nowhere else to ask: its tray leaves empty by the miss lift.
-			if (callReach(app.program ? t.walk : undefined, app) && !stores(k, app, reach).some(n => n.kind === 'primary' || n.kind === 'replica'))
+			if (callReach(app.program ? t.walk : undefined, app) && !stores(k, app, reach).some(n => n.kind === 'primary'))
 				return this.resume(t, app, at, k, false);
 			// Cache-aside: the cache had no copy, so the app queries its own store and fills the cache afterwards.
 			t.path!.pop();
@@ -167,7 +172,7 @@ export class AppStation implements Station {
 		if (t.dataset && !t.from?.includes(t.dataset)) (t.from ??= []).push(t.dataset);
 		// A database answers a list with its rows, one to a tray. A cache hands back whatever it kept as one.
 		const store = k.graph.machine(link.to)?.kind;
-		return this.resume(t, app, at, k, true, t.list && (store === 'primary' || store === 'replica') ? t.got : 1);
+		return this.resume(t, app, at, k, true, t.list && store === 'primary' ? t.got : 1);
 	}
 
 	/**

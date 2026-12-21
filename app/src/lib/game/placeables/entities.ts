@@ -1,7 +1,7 @@
 // Every ploppable thing on a floor is a Placeable: a type definition from
 // the catalog, an identity, and one world position. The camera projects
 // that position; a renderer chosen by the definition's art draws it.
-import { atOffset, type BuildingDef, type BuildingRecord, type CableDef, type CableRecord, type Footprint,
+import { atOffset, type BuildingDef, type BuildingRecord, type CableDef, type CableRecord, type Footprint, type PartConfig,
 	type ModuleDef, type ModuleRecord, type Role, type WorldPoint } from './defs';
 import { buildingDef, cables, modules, type CableType, type ModuleType } from './catalog';
 
@@ -12,6 +12,8 @@ export abstract class Placeable<D> {
 
 export class Building extends Placeable<BuildingDef> {
 	readonly settings = new Map<string, number>();
+	/** What the building sends, for one that sends requests of its own (a Cron). */
+	config?: PartConfig;
 	readonly role: Role;
 	/** `size` overrides the catalog footprint for this one building, such as
 	 * a platform that was resized. */
@@ -46,6 +48,7 @@ export class Building extends Placeable<BuildingDef> {
 			...(this.role !== this.def.roles[0] ? { role: this.role } : {}),
 			...(this.size ? { size: this.size } : {}),
 			...(settings ? { settings } : {}),
+			...(this.config ? { config: this.config } : {}),
 		};
 	}
 }
@@ -76,12 +79,12 @@ export class Platform extends Building {
 	}
 	/** Places a module on a free cell. Returns undefined when the
 	 * cell is outside the deck or already taken. */
-	mount(id: string, type: ModuleType, cell: Module['cell'], direction: Module['direction'] = 'right') {
+	mount(id: string, type: ModuleType, cell: Module['cell'], direction: Module['direction'] = 'right', config?: PartConfig) {
 		const { cols, rows } = this.grid;
 		if (cell.col < 0 || cell.row < 0 || cell.col >= cols || cell.row >= rows) return;
 		const storey = cell.storey ?? 0;
 		if (this.modules.some((m) => m.cell.col === cell.col && m.cell.row === cell.row && (m.cell.storey ?? 0) === storey)) return;
-		const module = new Module(id, type, this, cell, direction);
+		const module = new Module(id, type, this, cell, direction, config);
 		this.modules.push(module);
 		return module;
 	}
@@ -99,14 +102,14 @@ export class Platform extends Building {
 export class Module extends Placeable<ModuleDef> {
 	constructor(id: string, type: ModuleType, readonly host: Platform,
 		readonly cell: { readonly col: number; readonly row: number; readonly storey?: number },
-		public direction: ModuleRecord['direction']) {
+		public direction: ModuleRecord['direction'], public config?: PartConfig) {
 		super(id, type, modules[type]);
 	}
 	worldPosition() {
 		return this.host.cellPosition(this.cell);
 	}
 	toRecord(): ModuleRecord {
-		return { id: this.id, type: this.type, cell: this.cell, direction: this.direction };
+		return { id: this.id, type: this.type, cell: this.cell, direction: this.direction, ...(this.config ? { config: this.config } : {}) };
 	}
 }
 

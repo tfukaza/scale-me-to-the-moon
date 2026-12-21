@@ -17,11 +17,14 @@ import type { PublicIngress } from './public-ingress';
 import { isPooler, serviceCapacity, type Board, type Machine } from './topology';
 import { classArrivals, partialRushes, type RequestClass, type Trace } from './workload';
 import { CacheWindow, type CacheReading } from './cache-window';
+import { Users, newUsers } from './users';
+import { drawRow } from '../resources/statement';
+import type { Row } from '../resources/rows';
 import { ConnectionPool, coresPerLevel, defaultMaxConnections, defaultPooler, efficientConnectionsPerLevel, type ConnectionReading } from './connection-pool';
 const maxQueueWaitMs = 2000;
 
 type Scheduled = WebEvent
-	| { kind: 'start'; op: Trace['kind']; key: number; expected?: number; dataset?: string; cls?: number }
+	| { kind: 'start'; op: Trace['kind']; key: number; expected?: number; dataset?: string; cls?: number; user?: number; body?: Row }
 	| { kind: 'ingress'; trace: Trace; id: string };
 
 interface FactoryWorkload {
@@ -40,6 +43,8 @@ export class Factory {
 	private get time() { return this.engine.interval; }
 	private get arrivals() { return this.engine.issued; }
 	private records: Records;
+	/** The floor's customers and what they remember, on a floor with a population. */
+	private users?: Users;
 	workloadReplyObserved?: (trace: Trace) => void;
 	traces: Trace[] = [];
 	/** Every request, reply and background message as it crosses cables and waits at machines. */
@@ -86,7 +91,8 @@ export class Factory {
 			close: () => this.closeSecond(),
 			handle: (at, event) => this.dispatch(at, event),
 		}, seed);
-		this.records = new Records(newStorage(), board.copies);
+		this.records = new Records(newStorage());
+		if (board.users) this.users = new Users(board.users, newUsers());
 	}
 	/** Everything a fresh Factory on the same board needs to continue this run, at any moment of the clock. */
 	checkpoint() {
@@ -111,6 +117,7 @@ export class Factory {
 			jobs: this.jobs.save(),
 			views: this.views.save(),
 			locks: this.locks.save(clock.now),
+			users: this.users?.state,
 		});
 	}
 	restore(data: ReturnType<Factory['checkpoint']>) {
@@ -134,7 +141,7 @@ export class Factory {
 		this.dbWindows = new Map(data.windows.database.map(([id, saved]) => [id, DatabaseWindow.restore(saved)]));
 		this.cacheWindows = new Map(data.windows.cache.map(([id, saved]) => [id, CacheWindow.restore(saved)]));
 		if (data.ingress) this.ingress?.restore(data.ingress);
-		this.records = new Records(data.storage, this.board.copies);
+		this.records = new Records(data.storage);
 		this.writeBuffers = new Map(data.writeBuffers.map(([id, entries]) => [id, new Map(entries)]));
 		this.pools = new Map(data.pools.map(([key, saved]) => [key, ConnectionPool.restore(saved)]));
 		this.countConnections();
@@ -145,6 +152,7 @@ export class Factory {
 		this.jobs.restore(data.jobs);
 		this.views.restore(data.views);
 		this.locks.restore(data.locks);
+		if (this.board.users) this.users = new Users(this.board.users, data.users ?? newUsers());
 		// A save taken inside a second resumes on that second's routes, which only its opening builds.
 		if (this.engine.opened) {
 			this.route();
@@ -200,7 +208,7 @@ export class Factory {
 			}
 			return { opened, busy, limit: size || (n.connections ?? defaultPooler).pool, waited, timeouts };
 		}
-		if (n.kind !== 'primary' && n.kind !== 'replica') return undefined;
+		if (n.kind !== 'primary') return undefined;
 		let busy = 0, waited = 0, timeouts = 0;
 		for (const [key, pool] of this.pools) if (key.endsWith('>' + id)) {
 			busy += pool.inUse(this.engine.now); waited += pool.waited; timeouts += pool.timeouts;
@@ -256,7 +264,7 @@ export class Factory {
 	}
 	private dispatch = (at: number, event: Scheduled) => {
 		if (event.kind === 'start') {
-			this.request(event.op, event.key, at, event.expected, event.dataset, event.cls);
+			this.request(event.op, event.key, at, event.expected, event.dataset, event.cls, event.user, event.body);
 			return;
 		}
 		if (event.kind === 'ingress') {
@@ -348,6 +356,7 @@ export class Factory {
 		this.traffic.end(t.id, at, !ok);
 		t.ok = ok;
 		this.records.observeReply(t);
+		if (t.cls !== undefined) this.users?.observe(t, this.table(t.table));
 		this.workloadReplyObserved?.(t);
 		if (t.id % 23 === 0 || t.kind !== 'read') {
 			this.traces.unshift(t);
@@ -383,18 +392,10 @@ export class Factory {
 	private readonly locks = new LockReservations();
 	/** View counters: the batches event logs hold, for floors that count views. */
 	private readonly views = new ViewCounts(() => this.engine.allocateId());
-	private sendReplication = (source: string, target: string, at: number) => {
-		const end = this.links.send(source, target, at, at + 5000);
-		if (end !== null) {
-			this.traffic.count(source + '>' + target);
-			this.traffic.leg(this.traffic.background(), source, target, at, end);
-		}
-		return end;
-	};
-	private advanceRecords(at: number) {
-		this.records.advance(at, this.board, this.sendReplication);
+	private table(name: string | undefined) {
+		return name === undefined ? undefined : this.board.tables?.find(t => t.name === name);
 	}
-	private request(kind: Trace['kind'], key: number, at: number, expected = 1, expectedDataset?: string, cls?: number) {
+	private request(kind: Trace['kind'], key: number, at: number, expected = 1, expectedDataset?: string, cls?: number, user?: number, body?: Row) {
 		const t: Trace = {
 			id: this.engine.allocateId(), expectedDataset,
 			kind,
@@ -409,6 +410,10 @@ export class Factory {
 		const requestClass = cls === undefined ? undefined : this.workload.classes[cls];
 		if (requestClass) {
 			t.cls = requestClass.id;
+			if (requestClass.endpoint) t.endpoint = requestClass.endpoint;
+			if (requestClass.table) t.table = requestClass.table;
+			if (user !== undefined) t.user = user;
+			if (body) t.body = body;
 			t.op = requestClass.op;
 			t.sizeMB = requestClass.sizeMB;
 			if (requestClass.rows) t.rows = requestClass.rows;
@@ -486,7 +491,6 @@ export class Factory {
 		this.ingress?.begin(this.board, node => this.graph.from(node.id).length > 0 && !this.faults.down(node.id, sec * 1000));
 		this.scheduleClasses(sec, this.workload.classes);
 		this.connect(sec);
-		this.advanceRecords(sec * 1000);
 		this.dropMemory(sec * 1000);
 		this.web.wake(sec * 1000);
 	}
@@ -500,9 +504,17 @@ export class Factory {
 			let count = classArrivals(c, sec);
 			for (const part of parts) count -= part.count;
 			const draw = this.engine.stream('class:' + c.id);
+			const users = this.users, table = this.table(c.table), op = c.write || c.op === 'post' ? 'edit' : 'read';
 			const start = (at: number) => {
-				const key = draw() < c.hot ? 0 : 1 + Math.floor(draw() * c.keys);
-				this.engine.schedule(at, { kind: 'start', op: c.write || c.op === 'post' ? 'edit' : 'read', key, cls: ci });
+				if (!users) {
+					const key = draw() < c.hot ? 0 : 1 + Math.floor(draw() * c.keys);
+					return this.engine.schedule(at, { kind: 'start', op, key, cls: ci });
+				}
+				// A customer saves into their own rows in turn and reads one of their own back.
+				const hot = draw() < c.hot, user = hot ? 0 : Math.floor(draw() * users.population.count);
+				const key = hot && table && !table.owner ? 0 : users.keyFor(user, op === 'edit', table, draw());
+				const body = op === 'edit' && table ? drawRow(table, key, users.population, draw) : undefined;
+				this.engine.schedule(at, { kind: 'start', op, key, cls: ci, user, ...(body ? { body } : {}) });
 			};
 			for (let i = 0; i < count; i++) start(1000 * sec + Math.floor(1000 * (i + (ci + 1) / (classes.length + 1)) / count));
 			// A rush that covers part of the second arrives inside the part it covers.
@@ -541,7 +553,7 @@ export class Factory {
 			route: routes,
 			cursor: id => this.state(id).forwarded++,
 			cache: id => this.state(id).cache,
-			advanceRecords: at => this.advanceRecords(at), online: (id, at) => !this.offline(id, at), deadline: () => Infinity,
+			online: (id, at) => !this.offline(id, at), deadline: () => Infinity,
 			schedule: (at, e) => this.engine.schedule(at, e),
 			process: (trace, node, at, hop) => this.web.arrive(trace, node, at, hop, this.capacity),
 			split: trace => this.split(trace),
@@ -549,11 +561,13 @@ export class Factory {
 			claim: (trace, at) => this.claim(trace, at),
 			trayId: () => this.engine.allocateId(),
 			lostAt: (id, from, until) => this.faults.lostAt(id, from, until),
+			memory: id => this.state(id),
 			locks: this.locks,
 			flights: this.flights,
 			finish: (trace, at, ok) => {
 				this.finish(trace, at, ok);
-				if (trace.committed && trace.ok) this.engine.schedule(at + 4, { kind: 'start', op: 'author', key: trace.key,
+				// The writer reads its save back, unless the floor's customers check their own saves or the floor made the save itself.
+				if (trace.committed && trace.ok && !this.users && !trace.source) this.engine.schedule(at + 4, { kind: 'start', op: 'author', key: trace.key,
 					expected: trace.version, dataset: trace.dataset });
 			},
 			traffic: this.traffic,

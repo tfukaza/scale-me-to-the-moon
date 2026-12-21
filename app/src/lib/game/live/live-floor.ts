@@ -5,18 +5,19 @@ import { Floor } from '../placeables/floor';
 import { Platform, type Cable } from '../placeables/entities';
 import { cableLive } from '../placeables/ports';
 import type { CableType, ModuleType } from '../placeables/catalog';
-import type { CableRecord, FloorRecord, Footprint, ModuleRecord, PlaneRecord, Role } from '../placeables/defs';
-import { boardOf, machineOf, requestDirection } from './floor-board';
-import type { CopyTiming } from '../service/records';
+import { configured, type CableRecord, type FloorRecord, type Footprint, type PartConfig, type ModuleRecord, type PlaneRecord, type Role } from '../placeables/defs';
+import type { Population, TableDef } from '../resources/statement';
+import { boardOf, machineOf, plugCalls, requestDirection } from './floor-board';
 import { LiveWorld, type LiveSave, type LiveSetup } from './world';
 
 /** A live attempt's data: the level's setup with its starting floor in place of a board. */
 export type LiveFloorSetup = Omit<LiveSetup, 'board'> & {
 	readonly start: FloorRecord;
-	/** How a database's replicas trail it on this floor. Profile data for the board. */
-	readonly copies?: CopyTiming;
 	/** How long a tier the scaler asks for takes to come online, in simulated ms. */
 	readonly scaleWarmMs?: number;
+	/** The tables the floor's databases hold, each building one of them, and the customers who own their rows. */
+	readonly tables?: readonly TableDef[];
+	readonly users?: Population;
 };
 
 /** One change to a running floor, with every id it names spelled out. */
@@ -25,7 +26,12 @@ export type FloorCommand =
 	| { readonly kind: 'move'; readonly id: string; readonly at: PlaneRecord }
 	| { readonly kind: 'remove'; readonly id: string }
 	| { readonly kind: 'mount'; readonly id: string; readonly host: string; readonly type: ModuleType;
-		readonly cell: ModuleRecord['cell']; readonly direction: ModuleRecord['direction'] }
+		readonly cell: ModuleRecord['cell']; readonly direction: ModuleRecord['direction']; readonly config?: PartConfig }
+	/**
+	 * Sets a fitted module of platform `host` (the endpoint a Filter matches, the statement a Call asks), or with no
+	 * `host` the building `id` (what a Cron sends). An empty `config` clears it.
+	 */
+	| { readonly kind: 'configure'; readonly id: string; readonly host?: string; readonly config: PartConfig }
 	| { readonly kind: 'unmount'; readonly id: string; readonly host: string }
 	| { readonly kind: 'connect'; readonly id: string; readonly from: string; readonly to: string; readonly type?: CableType;
 		readonly seats?: CableRecord['seats'] }
@@ -53,8 +59,8 @@ export class LiveFloor {
 		return new LiveFloor(setup, floor, new LiveWorld(LiveFloor.worldSetup(setup, floor)));
 	}
 	private static worldSetup(setup: LiveFloorSetup, floor: Floor): LiveSetup {
-		const { start: _start, copies, scaleWarmMs, ...rest } = setup;
-		return { ...rest, board: boardOf(floor, copies ? { copies } : {}, scaleWarmMs) };
+		const { start: _start, scaleWarmMs, tables, users, ...rest } = setup;
+		return { ...rest, board: boardOf(floor, { ...(tables ? { tables } : {}), ...(users ? { users } : {}) }, scaleWarmMs) };
 	}
 
 	get now() { return this.world.now; }
@@ -67,10 +73,11 @@ export class LiveFloor {
 	}
 	move(id: string, at: PlaneRecord) { return this.run({ kind: 'move', id, at }); }
 	remove(id: string) { return this.run({ kind: 'remove', id }); }
-	mount(host: string, type: ModuleType, cell: ModuleRecord['cell'], direction: ModuleRecord['direction'] = 'right') {
+	mount(host: string, type: ModuleType, cell: ModuleRecord['cell'], direction: ModuleRecord['direction'] = 'right', config?: PartConfig) {
 		const id = host + '/' + cell.col + ',' + cell.row + (cell.storey ? ',' + cell.storey : '');
-		return this.run({ kind: 'mount', id, host, type, cell, direction }) ?? { id };
+		return this.run({ kind: 'mount', id, host, type, cell, direction, ...(config ? { config } : {}) }) ?? { id };
 	}
+	configure(host: string | undefined, id: string, config: PartConfig) { return this.run({ kind: 'configure', id, ...(host === undefined ? {} : { host }), config }); }
 	unmount(host: string, id: string) { return this.run({ kind: 'unmount', id, host }); }
 	connect(from: string, to: string, type: CableType = 'cable', seats?: CableRecord['seats']) {
 		const id = this.freeId(type);
@@ -94,7 +101,7 @@ export class LiveFloor {
 				if (floor.get(c.id)) return 'That id is taken';
 				const building = floor.place(c.type, plane(c.at), { id: c.id, role: c.role, size: c.size });
 				if (!building) return 'That spot is taken';
-				const machine = machineOf(building, this.setup.scaleWarmMs);
+				const machine = machineOf(building, this.setup.scaleWarmMs, this.setup.tables);
 				const reason = machine && world.edit({ kind: 'install', machine });
 				if (reason) floor.remove(c.id);
 				return reason;
@@ -114,10 +121,17 @@ export class LiveFloor {
 			case 'unmount': {
 				const host = floor.get(c.host);
 				if (!(host instanceof Platform)) return 'No such platform';
-				if (c.kind === 'mount' ? !host.mount(c.id, c.type, c.cell, c.direction) : !host.unmount(c.id))
+				if (c.kind === 'mount' ? !host.mount(c.id, c.type, c.cell, c.direction, c.config) : !host.unmount(c.id))
 					return c.kind === 'mount' ? 'That module cell is taken' : 'No such module';
 				// Fitting or lifting an In or a Call plugs in or unplugs the cables on its connector.
 				return this.sync(host.id) ?? this.relink(floor.cables().filter(x => x.from === host || x.to === host));
+			}
+			case 'configure': {
+				const host = c.host === undefined ? undefined : floor.get(c.host);
+				const part = c.host === undefined ? floor.get(c.id) : host instanceof Platform ? host.modules.find(m => m.id === c.id) : undefined;
+				if (!part) return c.host === undefined ? 'No such building' : 'No such module';
+				part.config = configured(c.config) ? c.config : undefined;
+				return this.sync(c.host ?? c.id);
 			}
 			case 'set': {
 				const building = floor.get(c.id);
@@ -130,12 +144,13 @@ export class LiveFloor {
 				if (!cable) return 'Those ports do not fit';
 				const reason = this.relink([cable]);
 				if (reason) floor.disconnect(c.id);
-				return reason;
+				return reason ?? this.sync(cable.from.id);
 			}
 			case 'disconnect': {
 				const cable = floor.cables().find(x => x.id === c.id);
 				if (!cable) return 'No such cable';
 				floor.disconnect(c.id);
+				this.sync(cable.from.id);
 				const carried = world.board.links.some(([, , id]) => id === c.id);
 				if (!carried) return;
 				world.edit({ kind: 'disconnect', from: cable.from.id, to: cable.to.id });
@@ -177,8 +192,10 @@ export class LiveFloor {
 	/** Puts a building's current state (its modules, its level) into the service. */
 	private sync(id: string) {
 		const building = this.floor.get(id);
-		const machine = building && machineOf(building, this.setup.scaleWarmMs);
+		const machine = building && machineOf(building, this.setup.scaleWarmMs, this.setup.tables);
 		if (!machine || !this.world.board.nodes.some(n => n.id === id)) return;
+		// A platform's Calls ask the machines their cables reach, whatever else about it changed.
+		plugCalls(machine, this.floor);
 		return this.world.edit({ kind: 'update', machine });
 	}
 

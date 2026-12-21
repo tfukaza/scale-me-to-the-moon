@@ -40,6 +40,10 @@ export interface ServiceState extends Processor {
 export interface MachineState extends ServiceState {
 	cache: CacheItems;
 	forwarded: number;
+	/** For a trigger, the cable each target was last sent a snapshot over, by target id. */
+	synced?: Record<string, string>;
+	/** For a cron, how many times it has sent its request. */
+	runs?: number;
 }
 
 /**
@@ -77,13 +81,14 @@ export interface Floor extends RequestEquipment {
 	trayId(): number;
 	/** When machine `id` loses power between `from` and `until`, and with it the work it holds. Undefined when it keeps it. */
 	lostAt(id: string, from: number, until: number): number | undefined;
+	/** What machine `id` remembers between events: plain data saved with the run. */
+	memory(id: string): MachineState;
 }
 
 /** A floor that serves a publication: its records, caches and write buffers. */
 export interface Host extends Floor {
 	records: Records;
 	cache(id: string): CacheItems;
-	advanceRecords(at: number): void;
 	lookup?(trace: Trace, hit: boolean, cache: string, at: number): void;
 	/** The write buffer of a write-behind cache. Without it, write-behind edits are refused. */
 	writeBuffer?(id: string): WriteBuffer;

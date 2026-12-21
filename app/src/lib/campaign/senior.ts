@@ -7,6 +7,7 @@ import type { RequestClass } from '../game/service/workload';
 import type { BuildingType } from '../game/placeables/catalog';
 import type { LiveEvent } from '../game/live/timeline';
 import type { LiveChapter } from './level';
+import type { TableDef } from '../game/resources/statement';
 import { building } from '../game/placeables/layouts';
 
 const wire = (from: string, to: string): Omit<CableRecord, 'id'> => ({ type: 'cable', from, to });
@@ -52,7 +53,7 @@ const viralCables = [wire('modem', 'cloudflare'), wire('cloudflare', 'nginx'), w
 
 const web: BuildingType[] = ['nodejs', 'nginx', 'postgresql', 's3'];
 const media: BuildingType[] = [...web, 'rabbitmq', 'ffmpeg'];
-const edge: BuildingType[] = [...media, 'cloudflare', 'redis', 'postgresql-replica', 'pgbouncer'];
+const edge: BuildingType[] = [...media, 'cloudflare', 'redis', 'pgbouncer'];
 const analytics: BuildingType[] = [...edge, 'kafka', 'clickhouse'];
 
 /** Two sites, A north and B south. Machines between and beside them span the region. */
@@ -63,7 +64,10 @@ const regional = [
 	building('s3', 's3', 31, -6), building('rabbitmq', 'rabbitmq', 31, 0), building('ffmpeg', 'ffmpeg', 36, -2), building('ffmpeg-2', 'ffmpeg', 36, 2),
 	building('kafka', 'kafka', 31, 6), building('clickhouse', 'clickhouse', 36, 7),
 ];
-const inSiteA = [building('nodejs', 'nodejs', 15, -7), building('nodejs-2', 'nodejs', 15, -13), building('postgresql', 'postgresql', 22, -7),
+/** In the drill the database holds the videos table and the platforms' Calls select from it. */
+const videos: TableDef = { name: 'videos', key: 'id', rows: 256, columns: [{ name: 'title', values: ['Bread', 'Stock', 'Knife skills', 'Dumplings', 'Pie crust'] }, { name: 'minutes', range: [2, 20] }] };
+const selectVideo = { verb: 'select', table: 'videos' } as const;
+const inSiteA = [building('nodejs', 'nodejs', 15, -7, undefined, selectVideo), building('nodejs-2', 'nodejs', 15, -13, undefined, selectVideo), building('postgresql', 'postgresql', 22, -7),
 	building('redis', 'redis', 22, -13)];
 const drillCables = [
 	wire('modem', 'cloudflare'), wire('cloudflare', 'nginx'), wire('nginx', 'nodejs'), wire('nginx', 'nodejs-2'),
@@ -129,13 +133,15 @@ export const senior: LiveChapter = {
 		{
 			id: 'zone-drill', title: 'Zone drill',
 			brief: 'The cloud provider runs a drill: Site A loses power, then Site B. Every platform, database and cache stands in Site A, so the first blackout takes the whole site down. The load balancer, CDN and managed services span both sites. Requests in flight on a machine that loses power are lost, so keep 90% on time and stay within $120 an hour.',
-			hints: ['Build in Site B: a server platform behind NGINX, a PostgreSQL replica copying from the primary, and Redis.',
-				'Cable the new platform to the replica, Redis, S3, RabbitMQ and Kafka. The replica answers watch pages while Site A is dark.',
+			hints: ['Build in Site B: a server platform behind NGINX, a second PostgreSQL and Redis. Nobody edits watch pages here, so the second database already holds the same videos table.',
+				'Cable the new platform to that PostgreSQL, Redis, S3, RabbitMQ and Kafka, and set its Call to SELECT from videos. It answers watch pages while Site A is dark.',
+				'While Site A is dark, the Site B platform carries every request alone: size its tier for the whole load.',
 				'Moving everything to Site B fails when Site B goes dark.'],
 			start: floor([...regional, ...inSiteA], drillCables),
 			palette: analytics,
 			zones: [siteA, siteB],
-			workload: [watchPage(90, 0.8), segment(140, 0.8), view(90), upload(2.5, 120, 1000)],
+			workload: [{ ...watchPage(90, 0.8), keys: 255, table: 'videos' }, segment(140, 0.8), view(90), upload(2.5, 120, 1000)],
+			tables: [videos],
 			timeline: {
 				loopMs: 4000,
 				events: [
@@ -143,7 +149,6 @@ export const senior: LiveChapter = {
 					{ at: 2400, event: { kind: 'outage', target: 'site-b', forMs: 800, label: 'Site B loses power' } },
 				],
 			},
-			copies: { settleMs: 50, warmupMs: 300 },
 			meters: { windowMs: 1000 },
 			goals: [{ meter: 'uptime', atLeast: 90 }, { meter: 'costRate', atMost: 120 }],
 			holdMs: 4500,

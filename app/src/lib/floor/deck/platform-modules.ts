@@ -15,10 +15,10 @@ export interface ModuleChoice {
 
 export const platformModules: readonly ModuleChoice[] = [
 	{ id: 'in', name: 'In', description: 'Takes requests in. Goes on the edge of the platform.', block: { kind: 'in', direction: 0 } },
-	{ id: 'call', name: 'Call', description: 'Saves loaded trays and fetches a copy for empty ones. Goes on the edge.',
+	{ id: 'call', name: 'Call', description: 'Asks the store its cable reaches: saves a row or fetches one. Goes on the edge.',
 		block: { kind: 'read', source: 'storage', direction: 3 } },
 	{ id: 'belt', name: 'Belt', description: 'Carries a tray one cell on. Press R to turn it.', block: { kind: 'turn', direction: 0 } },
-	{ id: 'filter', name: 'Filter', description: 'Sends loaded and empty trays down different belts.', block: { kind: 'filter', direction: 0 } },
+	{ id: 'filter', name: 'Filter', description: 'Turns matching trays aside and lets the rest go straight on.', block: { kind: 'filter', direction: 0 } },
 	{ id: 'reply', name: 'Reply', description: 'Returns the receipt or copy to the crew.', block: { kind: 'reply', direction: 0 } },
 	{ id: 'remove', name: 'Remove module', description: 'Lifts a module off the platform.', block: null },
 ];

@@ -15,11 +15,11 @@ export function atOffset(parent: WorldPoint, u: number, v: number, z: number): W
 
 /** The job a building does on the floor. One building type can serve
  * several roles; a placement picks one of them. */
-export type Role = 'client' | 'app' | 'queue' | 'worker' | 'store' | 'cache' | 'replica' | 'cron';
+export type Role = 'client' | 'app' | 'queue' | 'worker' | 'store' | 'cache' | 'cron';
 
 /** What travels on a cable. A cable joins an output of one building to a
  * matching input of another. */
-export type Protocol = 'http' | 'query' | 'job' | 'event' | 'record' | 'replication' | 'result';
+export type Protocol = 'http' | 'query' | 'job' | 'event' | 'record' | 'result';
 
 /** The engine kind a building runs as in the installation builder. */
 export type { EngineKind } from './engine-kinds';
@@ -87,9 +87,22 @@ export interface PlaneRecord {
 	readonly u: number;
 	readonly v: number;
 }
+/**
+ * How one module or building is set, where its type leaves a choice: the endpoint a Filter matches, the statement a
+ * Call or a Cron sends, the endpoint a Cron's requests name. Unset, a Filter splits loaded trays from empty ones and
+ * a Call asks nothing.
+ */
+export interface PartConfig {
+	readonly match?: string;
+	readonly statement?: import('../resources/statement').Statement;
+	readonly endpoint?: string;
+}
+/** Whether a config sets anything. */
+export const configured = (c: PartConfig) => c.match !== undefined || !!c.statement || c.endpoint !== undefined;
 export interface ModuleRecord {
 	readonly id: string;
 	readonly type: string;
+	readonly config?: PartConfig;
 	readonly cell: { readonly col: number; readonly row: number; readonly storey?: number };
 	readonly direction: 'up' | 'right' | 'down' | 'left';
 }
@@ -101,6 +114,7 @@ export interface BuildingRecord {
 	/** Only when this building's footprint differs from its type's. */
 	readonly size?: Footprint;
 	readonly settings?: Readonly<Record<string, number>>;
+	readonly config?: PartConfig;
 	readonly modules?: readonly ModuleRecord[];
 }
 /** Where a cable plugs into a server platform: the wall it leaves through and the cell along that wall, counted

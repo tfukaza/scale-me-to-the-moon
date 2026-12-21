@@ -85,7 +85,7 @@ export class Traffic implements TrafficView {
 
 	constructor(private readonly retainMs = trafficRetentionMs) {}
 
-	/** An id for a message that is not a customer request, such as a cache fill or a replication batch. */
+	/** An id for a message that is not a customer request, such as a cache fill or a row a trigger copies. */
 	background(): Packet {
 		return { id: this.nextBackground--, kind: 'background' };
 	}

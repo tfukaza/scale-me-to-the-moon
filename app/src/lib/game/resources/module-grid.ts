@@ -2,6 +2,7 @@
 import { modules, type ModuleType } from '../placeables/catalog';
 import type { RowBinding } from './row-binding';
 import type { Value } from './rows';
+import type { Statement } from './statement';
 
 /** Clockwise from the right. A call faces forward, with its inlet behind. */
 export type Direction = 0 | 1 | 2 | 3;
@@ -17,6 +18,8 @@ export type Block = {
 	waitForReadMs?: number;
 	/** SQL commit receipt. An unset Call inherits its service's default. */
 	writeAck?: 'local' | 'replica';
+	/** What this Call asks its store. Unset, it does what the request asks: saves a loaded tray, fetches for an empty one. */
+	statement?: Statement;
 	/** The machines this Call's cables reach. Unset on a platform whose cables name no Call. */
 	to?: readonly string[];
 	/** Store the supplied related component alongside the written row. */
@@ -369,12 +372,12 @@ export type WalkStart = { readonly call: number; readonly found: boolean } | { r
 /**
  * The modules a tray crosses on a platform, from the In (`from` unset) or from where the last stretch ended, until
  * it reaches the next Call, Splitter or Merge, the Reply or a stop. `value` is what
- * the tray carries, which a Filter tests. `visited` is the tray's path so far, plain data so a saved run can resume
+ * the tray carries, which a Filter tests, and `stamp` the endpoint the request names, which a Filter set to one tests instead. `visited` is the tray's path so far, plain data so a saved run can resume
  * it. `pack` counts the cells up to and through the first Pack on the way: several rows of one answer each cross
  * those, and leave the Pack as one page. This is the one routing rule for every service that runs a platform's modules.
  */
 export function walkModules(grid: Grid, width: number, visited: readonly number[], value: string | undefined,
-	from?: WalkStart):
+	from?: WalkStart, stamp?: string):
 	{ cells: number[]; outs: (Direction | undefined)[]; side?: Direction; pack?: number; end: WalkEnd } {
 	const cells: number[] = [], outs: (Direction | undefined)[] = [];
 	if (!tileOwners(grid, width)) return { cells, outs, end: { stop: 'unwired' } };
@@ -409,7 +412,7 @@ export function walkModules(grid: Grid, width: number, visited: readonly number[
 			else if (packs) pack ??= cells.length;
 			else if (block.kind !== 'in' && block.kind !== 'turn' && block.kind !== 'filter') return done({ stop: 'unsupported' });
 			const step = { index, arrive: 0, start: 0, end: 0 } as Step;
-			routeStep(step, block, undefined, value);
+			routeStep(step, block, stamp, value);
 			out = step.out ?? (packs ? block.direction : undefined);
 			if (out === undefined) return done({ stop: 'unwired' });
 			// The tray leaves this way, whether or not anything takes it on the other side.

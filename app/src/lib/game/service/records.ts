@@ -1,47 +1,26 @@
 import type { Board, Machine } from './topology';
 import type { RequestLink } from './request-links';
 import type { Trace } from './workload';
+import type { Row } from '../resources/rows';
 
 export interface StoredRecord {
 	version: number;
-	headline?: string;
+	/** The row's values, on a floor whose databases hold real rows. Unset, the row still holds what it started with. */
+	values?: Row;
 	/** Rows a cached copy of a list page holds. Unset, the copy is one row. */
 	rows?: number;
 }
 type Table = Record<number, StoredRecord>;
 interface Database {
 	records: Table;
-	mature: Table;
-	generation: number;
 	versionFloor?: Record<number, number>;
 }
-interface Transfer { installation?: string; due: number; generation: number; records: Table }
-interface Reader {
-	source: string;
-	generation: number;
-	records: Table;
-	readyAt: number;
-	transfer?: Transfer;
-}
-/** How a database's copies trail it. Profile data. */
-export interface CopyTiming {
-	/** How long an edit stays out of what is sent to the copies. */
-	readonly settleMs: number;
-	/** How long a new copy prepares before its first transfer. */
-	readonly warmupMs: number;
-}
-/** A replica that copies what is two seconds old, two seconds after it is installed. */
-const snapshotCopies: CopyTiming = { settleMs: 2000, warmupMs: 2000 };
-/** A copy that follows its writer as fast as its cable carries the changes. */
-export const streamedCopies: CopyTiming = { settleMs: 0, warmupMs: 0 };
 export interface StorageState {
 	databases: Record<string, Database>;
-	readers: Record<string, Reader>;
 	acknowledged?: Record<number, Readonly<Record<string, number>>>;
 	wires?: Record<string, RequestLink>;
-	pending: { source: string; key: number; record: StoredRecord; due: number }[];
 }
-export const newStorage = (): StorageState => ({ databases: {}, readers: {}, pending: [] });
+export const newStorage = (): StorageState => ({ databases: {} });
 const initial: StoredRecord = { version: 1 };
 
 const isShard = (n: Machine) => n.kind === 'primary' && !!n.shard;
@@ -52,10 +31,7 @@ const isCache = (n: Machine) => n.kind === 'cache';
  */
 export function writerFor(node: Machine, targets: readonly Machine[], key?: number) {
 	const shard = key === undefined ? undefined : ownerOf(targets, key, isShard);
-	return shard ?? targets.find((n) => n.kind === 'primary' && (!node.writerId || n.id === node.writerId));
-}
-function sourceFor(replica: Machine, board: Board) {
-	return replica.sourceId ?? board.nodes.find((n) => n.kind === 'primary')?.id;
+	return shard ?? targets.find((n) => n.kind === 'primary' && !n.readOnly && (!node.writerId || n.id === node.writerId));
 }
 /** The cache among `targets` that keeps `key`. */
 export const cacheFor = (targets: readonly Machine[], key: number) => ownerOf(targets, key, isCache);
@@ -79,22 +55,21 @@ export function ownerOf(targets: readonly Machine[], key: number, shares: (n: Ma
 	}
 	return selected;
 }
-interface ReadPromise {
-	dataset?: string;
-	version: number;
-}
-export function machineDataset(node: Machine, board: Board) {
-	return node.kind === 'primary' ? node.id : sourceFor(node, board);
+/** The data a database holds: on a floor that declares tables, its table, wherever it is kept; otherwise its own. */
+export function machineDataset(node: Machine, _board: Board) {
+	return node.kind === 'primary' ? node.table ?? node.id : undefined;
 }
 export function datasetFor(source: Machine, targets: readonly Machine[], board: Board, key?: number) {
-	const reader = targets.find((n) => n.kind === 'replica');
+	const reader = targets.find((n) => n.kind === 'primary');
 	const shard = key === undefined ? undefined : ownerOf(targets, key, isShard);
-	const writer = shard?.id ?? source.writerId ?? writerFor(source, targets)?.id;
-	return writer || (reader && machineDataset(reader, board));
+	const named = source.writerId ? board.nodes.find((n) => n.id === source.writerId) : undefined;
+	const writer = shard ?? named ?? writerFor(source, targets);
+	if (writer) return machineDataset(writer, board);
+	return source.writerId || (reader && machineDataset(reader, board));
 }
 export class Records {
 	private readonly eligible: Machine[] = [];
-	constructor(readonly state: StorageState, private readonly timing: CopyTiming = snapshotCopies) {}
+	constructor(readonly state: StorageState) {}
 	trackRead(trace: Trace) {
 		trace.acknowledgedVersions = this.state.acknowledged?.[trace.key];
 	}
@@ -121,12 +96,11 @@ export class Records {
 		acknowledged[key] = { ...previous, [dataset]: version };
 	}
 	private database(id: string) {
-		return (this.state.databases[id] ??= { records: {}, mature: {}, generation: 0 });
+		return (this.state.databases[id] ??= { records: {} });
 	}
-	write(id: string, key: number, now: number, headline?: string) {
-		const record = { version: this.nextVersion(id, key), headline };
+	write(id: string, key: number, _now: number, values?: Row) {
+		const record: StoredRecord = { version: this.nextVersion(id, key), ...(values ? { values } : {}) };
 		this.database(id).records[key] = record;
-		this.state.pending.push({ source: id, key, record, due: now + this.timing.settleMs });
 		return record;
 	}
 	/** The version the next edit of `key` in database `id` receives. Versions handed out are never reused. */
@@ -143,105 +117,41 @@ export class Records {
 		(this.database(id).versionFloor ??= {})[key] = version;
 		return version;
 	}
-	/** Stores an edit made earlier elsewhere (flushed by a write-behind cache). An older version than the stored one is ignored. */
-	put(id: string, key: number, record: StoredRecord, now: number) {
+	/** Every row database `id` holds that was ever saved, as plain data to send elsewhere. */
+	snapshot(id: string): Record<number, StoredRecord> {
+		return { ...this.database(id).records };
+	}
+	/** Stores an edit made earlier elsewhere (flushed by a write-behind cache, copied by a trigger). An older version than the stored one is ignored. */
+	put(id: string, key: number, record: StoredRecord, _now: number) {
 		const db = this.database(id);
 		if ((db.records[key]?.version ?? 1) >= record.version) return false;
 		db.records[key] = record;
-		this.state.pending.push({ source: id, key, record, due: now + this.timing.settleMs });
 		return true;
 	}
-	advance(now: number, board: Board, send?: (source: string, target: string, at: number) => number | null) {
-		let remaining = 0;
-		for (const change of this.state.pending) {
-			if (change.due > now) this.state.pending[remaining++] = change;
-			else {
-				const db = this.database(change.source);
-				db.mature[change.key] = change.record;
-				db.generation++;
-			}
-		}
-		this.state.pending.length = remaining;
-		for (const node of board.nodes) {
-			if (node.kind !== 'replica') continue;
-			const source = sourceFor(node, board);
-			if (!source || !board.nodes.some((n) => n.id === source && n.kind === 'primary')) continue;
-			const db = this.database(source);
-			let reader = this.state.readers[node.id];
-			if (reader?.source !== source)
-				reader = this.state.readers[node.id] = {
-					source,
-					generation: -1,
-					records: {},
-					readyAt: now + this.timing.warmupMs,
-				};
-			const wire = node.replicationCable
-				? board.links.find(([from, to]) => from === source && to === node.id)
-				: undefined;
-			const live = !node.replicationCable || !!wire;
-			if (!live) {
-				delete reader.transfer;
-				if (reader.generation < 0) reader.readyAt = now + this.timing.warmupMs;
-				continue;
-			}
-			const transfer = reader.transfer;
-			if (transfer) {
-				if (transfer.installation !== wire?.[2]) delete reader.transfer;
-				else {
-					if (transfer.due > now) continue;
-					this.land(reader, transfer);
-				}
-			}
-			if (now < reader.readyAt || reader.generation === db.generation) continue;
-			if (wire && send) {
-				const due = send(source, node.id, now);
-				if (due !== null) reader.transfer = { installation: wire[2], due, generation: db.generation, records: { ...db.mature } };
-			} else {
-				reader.records = { ...db.mature };
-				reader.generation = db.generation;
-			}
-		}
-	}
-	/** A transfer reaches its copy, which now holds what the writer sent. */
-	private land(reader: Reader, transfer: Transfer) {
-		reader.records = transfer.records;
-		reader.generation = transfer.generation;
-		delete reader.transfer;
-	}
-	target(
-		source: Machine,
-		targets: readonly Machine[],
-		board: Board,
-		op: 'read' | 'author' | 'edit',
-		key: number,
-		sequence: number,
-		promise?: ReadPromise,
-	) {
+	/**
+	 * The database among `targets` that answers `key` for `source`: the writer for a save; for a read, the
+	 * databases that hold the same data (the writer and the read-only copies a trigger keeps) in turn.
+	 */
+	target(source: Machine, targets: readonly Machine[], board: Board, op: 'read' | 'author' | 'edit', key: number, sequence: number) {
 		const writer = writerFor(source, targets, key);
-		const requireFresh = op === 'author' && board.authorPrimary;
-		if (op === 'edit' || (writer && (requireFresh || (sequence * 37) % 100 >= board.replicaShare)))
-			return writer;
-		const dataset = datasetFor(source, targets, board, key);
+		if (op === 'edit' || (op === 'author' && board.authorPrimary && writer)) return writer;
+		const copies = this.copiesOf(targets, board, key, writer);
+		return copies.length ? copies[sequence % copies.length] : writer;
+	}
+	/** The databases among `targets` that hold `key` of the writer's data set, the writer and its read-only copies alike. */
+	private copiesOf(targets: readonly Machine[], board: Board, key: number, writer?: Machine) {
 		this.eligible.length = 0;
+		const shard = ownerOf(targets, key, isShard);
+		let dataset = writer && machineDataset(writer, board);
 		for (const n of targets) {
-			if (n.kind !== 'replica' || machineDataset(n, board) !== dataset) continue;
-			const record = this.read(n, key);
-			if (
-				!record ||
-				(requireFresh &&
-					promise &&
-					((promise.dataset && promise.dataset !== dataset) || record.version < promise.version))
-			)
-				continue;
-			this.eligible.push(n);
+			if (n.kind !== 'primary' || (n.shard && n !== shard)) continue;
+			dataset ??= machineDataset(n, board);
+			if (machineDataset(n, board) === dataset) this.eligible.push(n);
 		}
-		return this.eligible.length ? this.eligible[sequence % this.eligible.length] : writer;
+		return this.eligible;
 	}
 	read(node: Machine, key: number): StoredRecord | undefined {
-		if (node.kind === 'primary') return this.database(node.id).records[key] ?? initial;
-		const reader = this.state.readers[node.id];
-		if (!reader || reader.generation < 0 || (node.sourceId && node.sourceId !== reader.source))
-			return undefined;
-		return reader.records[key] ?? initial;
+		if (node.kind !== 'primary') return undefined;
+		return this.database(node.id).records[key] ?? initial;
 	}
 }

@@ -1,5 +1,9 @@
-"""Bake the factory stack at the same projection, mounting point and frame rate as its racks."""
+"""Bake the factory stack at the same projection, mounting point and frame rate as its racks.
+
+Writes the animated sheet of every family, or only the families named on the command line:
+`python3 stack_machines.py trigger cron`."""
 import math
+import sys
 from PIL import Image, ImageDraw
 import machines as m
 
@@ -19,6 +23,7 @@ FAMILIES = [
     ("pgbouncer", 0, 1), ("otel", 0, 1), ("dynamodb", 0, 1),
     ("frr", 13, 4), ("cloudflare", 0, 1), ("nftables", 0, 1),
     ("mysql", 14, 4), ("celery", 0, 1), ("envoy", 0, 1), ("blender", 0, 1),
+    ("trigger", 0, 1), ("cron", 0, 1),
 ]
 
 
@@ -223,6 +228,35 @@ def lid(art, top):
         m.draw.ellipse((cx-8,cy-8,cx+8,cy+8),fill=BLUE[1],outline=m.INK)
         m.draw.ellipse((cx-5,cy-6,cx,cy-1),fill=BLUE[0])
         m.draw.arc((cx-17,cy-7,cx+17,cy+7),200,340,m.ORANGE[0],3)
+    elif art == "trigger":
+        # A relay: a change arriving on the event line pulls the armature onto the contact, and the contact
+        # lamp flashes as the statement goes out.
+        m.box(-16,-12,20,24,top,6,RED)
+        m.cyl(-6,0,top+6,6,12,m.STEEL)
+        m.cyl(-6,0,top+18,6,2,(CREAM,)*3)
+        pull = [0,3,5,5,3,1][phase] if m.mode == "active" else 0
+        m.box(10,-3,6,6,top,16,m.TRIM)
+        arm = [(-12,0,top+24),(-6,0,top+25-pull),(14,0,top+24-pull)]
+        m.line(arm, m.INK, 4)
+        m.line(arm, CREAM, 2)
+        lit = m.mode == "active" and pull >= 3
+        m.cyl(13,0,top+16,3,2,(m.lamp(0) if lit else RED[2],)*3)
+        m.face(-14,12,top+2,6,2,m.lamp(1))
+    elif art == "cron":
+        # A cream clock dial on a brass case: its hand sweeps round, and the bell lamp rings when it comes up on the hour.
+        m.box(-12,-6,24,12,top,4,GOLD)
+        m.box(-3,-2,6,4,top+4,6,GOLD)
+        cx, cy = m.p(0,0,top+26)
+        m.draw.ellipse((cx-15,cy-15,cx+15,cy+15), fill=GOLD[1], outline=m.INK)
+        m.draw.ellipse((cx-12,cy-12,cx+12,cy+12), fill=CREAM, outline=m.INK)
+        for i in range(12):
+            angle = math.pi*i/6
+            m.draw.point((round(cx+10*math.sin(angle)), round(cy-10*math.cos(angle))), m.INK)
+        angle = math.pi*phase/3
+        m.draw.line([(cx,cy),(round(cx+9*math.sin(angle)),round(cy-9*math.cos(angle)))], m.INK, 2)
+        m.draw.line([(cx,cy),(cx,cy-6)], RED[2], 2)
+        bell = m.lamp(0) if m.mode != "active" or phase == 0 else GOLD[2]
+        m.draw.ellipse((cx-4,cy-21,cx+4,cy-15), fill=bell, outline=m.INK)
 
 
 def pose(art, tier, pitch):
@@ -244,7 +278,7 @@ def pose(art, tier, pitch):
             m.cyl(0,0,z+4,23,10,pal)
             m.face(-2,22,z+7,6,2,m.lamp(i))
         else:
-            pal = {"nodejs":JADE, "nginx":m.STEEL, "kafka":GOLD, "cassandra":SEA}.get(art, m.STEEL)
+            pal = {"nodejs":JADE, "nginx":m.STEEL, "kafka":GOLD, "cassandra":SEA, "trigger":RED, "cron":GOLD}.get(art, m.STEEL)
             m.box(-21,-17,42,34,z,12,pal)
             m.face(-17,17,z+3,31,6,m.STEEL[2])
             for j in range(5):
@@ -253,26 +287,22 @@ def pose(art, tier, pitch):
     return im
 
 
-def build():
+def build(only=()):
+    """The floor loads only the animated sheets: idle, active and overloaded rows of six frames each."""
     (OUT / "motion").mkdir(parents=True, exist_ok=True)
-    badges = Image.new("RGBA", (4*24,len(FAMILIES)*24))
-    for row,(art,pitch,count) in enumerate(FAMILIES):
+    for art,pitch,count in FAMILIES:
+        if only and art not in only:
+            continue
         for tier in range(1,count+1):
             name = art + (f"-{tier}" if tier>1 else "") + ".png"
             m.mode, m.step = None, 0
-            still = pose(art,tier,pitch)
-            still.save(OUT / name, optimize=True)
-            icon = still.crop(still.getbbox())
-            icon.thumbnail((23,23),Image.Resampling.NEAREST)
-            badges.paste(icon, ((tier-1)*24+(24-icon.width)//2,row*24+23-icon.height))
-            w,h = still.size
+            w,h = pose(art,tier,pitch).size
             sheet = Image.new("RGBA",(w*6,h*3))
             for state,m.mode in enumerate(("idle","active","overloaded")):
                 for m.step in range(6):
                     sheet.paste(pose(art,tier,pitch), (m.step*w,state*h))
             sheet.save(OUT/"motion"/name, optimize=True)
-    badges.save(OUT/"badges.png", optimize=True)
 
 
 if __name__ == "__main__":
-    build()
+    build(set(sys.argv[1:]))
