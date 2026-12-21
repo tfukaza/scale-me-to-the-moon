@@ -139,11 +139,11 @@ A level starts when it opens, plays at 1× and never ends. The player builds whi
 
 **Meters.** `uptime`, `satisfaction`, `p95`, `failed`, `stale`, `wrong` (replies a customer refused), `balance`, `revenueRate`, `rentRate`, `profitRate`, `costRate`, `backlog` (jobs waiting), `lag` (age of the oldest waiting job or uncounted view) and `deadLetters` (jobs a queue gave up on, and finished work that never reached its store).
 
-**Scaling.** A building with `autoscale` above its tier follows demand: the scaler smooths how busy its cores (or, for a job worker, its slots) are, asks for a tier that comes online after the level's `scaleWarmMs`, and gives tiers back when the rest would cope. Tiers above the building's own are rented on demand at a premium. Work under way on a worker keeps its slot through the change.
+**Scaling.** A building with `autoscale` above its tier follows demand: the scaler smooths how busy it is (its cores; for a job worker its slots; for a server platform its busiest module), asks for a tier that comes online after the level's `scaleWarmMs`, and gives tiers back when the rest would cope. Tiers above the building's own are rented on demand at a premium. Work under way on a worker keeps its slot through the change.
 
 **Names.** A level with `dns` set answers by name ([`public-ingress.ts`](../../app/src/lib/game/service/public-ingress.ts)): it may have several public fibers, each resolver keeps the fiber it was given for the TTL, and a fiber that goes down keeps being sent to by those who still hold its address.
 
-**Pace.** [`pace.ts`](../../app/src/lib/game/pace.ts) sets how slowly simulated milliseconds play: at 1× one simulated ms takes 100 real ms. Pace and speed never change an outcome. One loop, `startPaceLoop` in [`pace-loop.ts`](../../app/src/lib/ui/pace-loop.ts), advances the model and calls the painter.
+**Pace.** [`pace.ts`](../../app/src/lib/game/pace.ts) sets how slowly simulated milliseconds play: at 1× one simulated ms takes 100 real ms. Pace and speed never change an outcome. Its clock also gives `stageMs`, screen time at 1× (`stageOf`: the playhead over the pace), which every mechanism that only cycles is drawn from, so pause freezes them and a higher speed plays them faster. One loop, `startPaceLoop` in [`pace-loop.ts`](../../app/src/lib/ui/pace-loop.ts), advances the model and calls the painter.
 
 ## Request classes
 
@@ -175,6 +175,7 @@ A class is one kind of request. Its `op` picks the path; the other fields are wh
 | Routing, load balancing, health checks | [`stations/forwarder.ts`](../../app/src/lib/game/stations/forwarder.ts), [`service/connections.ts`](../../app/src/lib/game/service/connections.ts) |
 | Processors, cores, queue limits | [`service/machine-service.ts`](../../app/src/lib/game/service/machine-service.ts), [`stations/processor.ts`](../../app/src/lib/game/stations/processor.ts) |
 | Server platform modules: Ethernet, belts, Router (by rules or in turn), Query (its statement; found or miss), Pack, Splitter, Merge, Reply | [`stations/modules.ts`](../../app/src/lib/game/stations/modules.ts), [`resources/module-grid.ts`](../../app/src/lib/game/resources/module-grid.ts), [`stations/app.ts`](../../app/src/lib/game/stations/app.ts) |
+| The platform as a factory: one tray to a module, lines, CPU speed, load | [`resources/deck.ts`](../../app/src/lib/game/resources/deck.ts), [`stations/trays.ts`](../../app/src/lib/game/stations/trays.ts) |
 | Database connections, pools, poolers | [`service/connection-pool.ts`](../../app/src/lib/game/service/connection-pool.ts), [`stations/database.ts`](../../app/src/lib/game/stations/database.ts), [`stations/pooler.ts`](../../app/src/lib/game/stations/pooler.ts) |
 | Seek, scan, list reads, index cost on writes | [`stations/database.ts`](../../app/src/lib/game/stations/database.ts) |
 | Row locks | [`resources/locks.ts`](../../app/src/lib/game/resources/locks.ts) |
@@ -193,9 +194,22 @@ A class is one kind of request. Its `op` picks the path; the other fields are wh
 
 ### Server platform modules
 
-A server platform is an app server that runs its modules. A platform may have several Ethernet modules: a request enters at the one its cable plugs into (`Machine.program.intakes`, from the cables' `ports`) and walks the module grid by one routing rule, `walkModules`. A Router is a strip of 1 to N cells (`moduleProgram` lays one segment a cell); outlet k leaves cell k on its left and the last leaves straight on, so N cells give N+1 outlets. Its first segment picks the outlet by its route rules (`outletPick` in [`stations/modules.ts`](../../app/src/lib/game/stations/modules.ts)) and the tray rides the strip to it. At a Query the server sends the Query's statement to the machine that Query is cabled to (a Query with no cable stops the tray), and when the answer is back the request walks on from the Query's found or miss exit to the Reply. A Splitter forks a request into two trays that run side by side and a Merge joins them. The platform's processor does each module's work, so a longer path is slower.
+A server platform is an app server that runs its modules. A platform may have several Ethernet modules: a request enters at the one its cable plugs into (`Machine.program.intakes`, from the cables' `ports`) and walks the module grid by one routing rule, `walkModules`. A Router is a strip of 1 to N cells (`moduleProgram` lays one segment a cell); outlet k leaves cell k on its left and the last leaves straight on, so N cells give N+1 outlets. Its first segment picks the outlet by its route rules (`outletPick` in [`stations/modules.ts`](../../app/src/lib/game/stations/modules.ts)) and the tray rides the strip to it. At a Query the server sends the Query's statement to the machine that Query is cabled to (a Query with no cable stops the tray), and when the answer is back the request walks on from the Query's found or miss exit to the Reply. A Splitter forks a request into two trays that run side by side and a Merge joins them.
 
-The walk is plain data on the request (`ModuleWalk`), so a save in the middle of a walk resumes it. Each walk is recorded in `Traffic.walks`, and the deck painter moves a tray along it. When the player changes the layout under a tray (moving, fitting or lifting a module), the platform's `program.revision` changes and that tray stops with a reason instead of riding a path that is gone.
+**A platform is a factory.** Its modules are machines on a floor ([`resources/deck.ts`](../../app/src/lib/game/resources/deck.ts), [`stations/trays.ts`](../../app/src/lib/game/stations/trays.ts)):
+
+- **Each module has its own times**, in the catalog's `modules` at CPU speed 1: `moveMs` to travel onto it from the module before (4 for every module a belt feeds, so a belt tile takes 4 ms, the same as a cable hop) and `workMs` for what it does there (Ethernet, Reply, Router, Pack, Splitter and Merge 4; Query 6; a belt 0). A Query's answer rises on its return lift in `returnLiftMs`. A longer path takes longer.
+- **A module holds one tray.** A tray asks for the next module when its work is done. If that module is taken it waits on the one it stands on, in a line kept in the order the trays asked, so a slow module backs trays up behind it, a module each, as far as the Ethernet. A lift that raised a tray stays taken until the tray has rolled clear of it.
+- **CPU speed is the platform's tier.** It divides every travel and work time on the platform, so a tier-2 platform carries twice the trays. It never changes a cable's latency: a link between buildings takes its fixed time whatever its length.
+- **The Query is the slowest module**, 10 ms a tray, so a platform passes about 100 requests a second a tier through one Query. Its Send is free again once the tray has sunk and the statement has left on the cable: a slow store does not back up the deck, and the answer waits below for the return lift.
+- **An Ethernet keeps a buffer** of requests that have arrived. One that has not started 2 s after it was sent is turned away with "queue is full".
+- **A Merge seats one request at a time**: it is kept for the second tray of the request whose first it holds.
+- **Load** is the share of the last 100 to 200 ms that the busiest module stood occupied (`load` in `deck.ts`). The inspector and the autoscaler read it.
+- **Power loss** drops every tray on the deck and in its buffers, each failing with the platform's reason.
+
+The record of a walk (`Step` in [`resources/module-grid.ts`](../../app/src/lib/game/resources/module-grid.ts)) holds, for each module, when the tray asked for it (`arrive`), was admitted and left the module before (`start`), reached its centre (`moved`), finished its work (`worked`) and left (`end`), and for a Query when the answer took the lift (`call.liftAt`) and was back on the deck (`call.resume`).
+
+The walk is plain data on the request (`ModuleWalk`), so a save in the middle of a walk resumes it. Each walk is recorded in `Traffic.walks`, and the deck painter draws each tray and each moving part from those times alone. When the player changes the layout under a tray (moving, fitting or lifting a module), the platform's `program.revision` changes and that tray stops with a reason instead of riding a path that is gone.
 
 ### Not yet on the floor
 
@@ -221,9 +235,21 @@ These mechanisms are kept because they express operations the live service does 
 | Buildings | [`buildings/machine-sprites.ts`](../../app/src/lib/floor/buildings/machine-sprites.ts) registers one animated sheet per art family and tier. The server platform, PostgreSQL and the dock have their own painters. |
 | Module deck | [`deck/open-deck.ts`](../../app/src/lib/floor/deck/open-deck.ts), [`deck/grid-floor.ts`](../../app/src/lib/floor/deck/grid-floor.ts), [`deck/grid-motion.ts`](../../app/src/lib/floor/deck/grid-motion.ts): the deck, its modules and the trays moving along each recorded walk |
 | Cables | [`cable/cable.ts`](../../app/src/lib/floor/cable/cable.ts): the fiber sprite, its jacks and the glow of each crossing |
-| Losses | One effect for a packet lost on a deck, at a building or on a fiber (`LossSignals` in `paint.ts`, [`effects/packet-burst.ts`](../../app/src/lib/floor/effects/packet-burst.ts)) |
+| Losses | One effect for a packet lost on a deck, at a building or on a fiber, aged from the recorded loss ([`effects/packet-burst.ts`](../../app/src/lib/floor/effects/packet-burst.ts)) |
+| Poses | [`animation/clip.ts`](../../app/src/lib/floor/animation/clip.ts): the one place a pose index is computed, from a recorded stroke or from stage time |
 
 A machine sheet stands with its base's ground center on the building's deck point (`sheetFoot`), and the catalog footprint is that base, so cables plug into what the player sees.
+
+### Animation
+
+Four rules hold for everything drawn in the world:
+
+1. **One clock.** Every position and pose comes from the playhead: simulated time for trays, hardware and cable light, and `stageMs` for mechanisms that only cycle (a building's loop, the crane, the sky). Pause freezes all of it. Only window chrome reads real time.
+2. **The engine states the timing.** On a platform a module's travel and work, divided by CPU speed; between buildings a link's fixed latency. The record says when each begins and ends.
+3. **The painter only interpolates.** A position or a pose is a function of the record and the playhead. No painter keeps a timer, accumulates anything or guesses a duration.
+4. **A pose for every frame.** The floor draws 30 pictures a second of stage time. At 1× a moving sprite shows a new picture on every frame in which it crosses an art pixel, so each strip is baked with a pose for each frame its motion lasts. A building's loop starts with the first packet it serves and finishes the stroke it is in.
+
+The render test samples a recorded run on every frame and checks the belt speed, that no tray jumps, that no two trays share a module or a part, that 4× shows the same positions at the same simulated times, and that every platform strip has the poses its catalog time needs.
 
 ## Saving and replay
 

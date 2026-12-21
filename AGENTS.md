@@ -11,6 +11,7 @@
 - Use the same PostgreSQL vault for every table: `floor/buildings/vault.ts` and its registered 3×3 base. A replica adds the replication coupling. Compare the primary and the replica against each other as well as across viewports.
 - Identify each entity by its job and physical type. Reuse its model, sheet, frame lookup, pivot, footprint, ports, depth and motion on every floor. Never choose a skin or behavior by level, goal, display name, rank, camera, screen size or DPR. Reuse registered parts for icons and inspectors. Let measured state, installed equipment and actual part variants explain visual changes.
 - **One server platform.** Every app server is the same module grid, dragged to size in whole tiles. Call it a server platform or a deck, never a roof. Keep the modules at their registered size on every footprint. The engine routes a request across the modules with `walkModules` (`game/resources/module-grid.ts`) and the deck painter (`floor/deck/`) moves a tray along the recorded walk. Show only work the simulation ran. Keep processor count, concurrency, copies and platform size independent.
+- **A platform is a factory, a cable is a link.** On a platform each module holds one tray and takes its own travel and work time (`moveMs` and `workMs` in the catalog's `modules`), so a longer belt takes longer and a slow module backs trays up behind it. CPU speed, the platform's tier, divides every time on the platform and nothing off it. Between buildings a link has one latency whatever its length.
 - Build scale by repeating recognizable machines, as in a factory game. Keep the editable server platform and its modules for application and query logic. A host supplies slots. A Pod runs a copy of a service. Scaling a service should replicate its program, and the program stays accessible from its machines.
 - Carry data between buildings as directional light pulses **inside physical cable sprites**. Use the actual payload to color the signal. Keep address-only reads neutral. Show the actual part at a machine, on its belt or at delivery. Preserve the measured flight interval, fork, direction and interrupted distance. Never invent traffic to animate a connected cable.
 - A cable is a real connection. It snaps to the nearest edge cell of a building. On a server platform it plugs into the connector of an Ethernet module (incoming) or a Query (outgoing), named in the cable's `ports`; dropping a cable on an edge cell fits that connector there. Standing beside a building never attaches to it.
@@ -75,8 +76,8 @@ The game is a SvelteKit app in `app/`. [The simulation engine](docs/game/simulat
 
 | Folder (`app/src/lib/`) | Holds | May import |
 | --- | --- | --- |
-| `game/` | The simulation: `engine/` (clock, event queue, ids, seeded draws, faults), `service/` (the running service `Factory`, request classes, pools, records, job queues), `stations/` (what each kind of machine does with a request), `resources/` (queues, worker slots, locks, caches, the module grid), `placeables/` (catalog and `Floor`), `live/` (`LiveFloor`, `LiveWorld`, timeline, meters, streak), `traffic.ts` (the record the floor plays back) | Itself only: no DOM, canvas or Svelte |
-| `floor/` | Drawing: `paint.ts` (one frame), `camera/`, `cable/`, `deck/` (the module grid and its trays), `buildings/` (sprites, vault, crane, modem), `effects/` | `game/` |
+| `game/` | The simulation: `engine/` (clock, event queue, ids, seeded draws, faults), `service/` (the running service `Factory`, request classes, pools, records, job queues), `stations/` (what each kind of machine does with a request), `resources/` (queues, worker slots, locks, caches, the module grid and its deck), `placeables/` (catalog and `Floor`), `live/` (`LiveFloor`, `LiveWorld`, timeline, meters, streak), `traffic.ts` (the record the floor plays back) | Itself only: no DOM, canvas or Svelte |
+| `floor/` | Drawing: `paint.ts` (one frame), `camera/`, `cable/`, `deck/` (the module grid and its trays), `buildings/` (sprites, vault, crane, modem), `effects/`, `animation/` (pose indices) | `game/` |
 | `ui/` | Svelte: `kit/` (windows, toolbar, picker, icons, tooltips), `floor/` (the campaign page and its panels), `menu/`, `pace-loop.ts` | `game/`, `floor/`, `campaign/` |
 | `campaign/` | Levels and chapters as data | `game/` types |
 | `audio/` | Music and cues | Nothing |
@@ -89,7 +90,7 @@ One loop, `startPaceLoop` in `ui/pace-loop.ts`, plays the floor: it advances the
 
 Buildings, modules and cables are placeables (`game/placeables/`). Each type is one entry in `catalog.ts`; every instance is an entity with an id, that definition and one `WorldPoint`.
 
-1. **Facts about a type** (name, roles, footprint, ports, art family, badge, shop price and tier, deck grid, module service time): edit its entry in `catalog.ts`. Nothing else stores these.
+1. **Facts about a type** (name, roles, footprint, ports, art family, badge, shop price and tier, deck grid, a module's `moveMs` and `workMs`): edit its entry in `catalog.ts`. Nothing else stores these.
 2. **A new type**: add a catalog entry and name it in a level's starting floor or `palette`.
 3. **Placing, moving, removing, mounting or cabling**: on a running level go through `LiveFloor` (`game/live/live-floor.ts`), which checks the change on its `Floor` (`placeables/floor.ts`) and applies it to the running service. Never edit entity lists by hand. `floor-board.ts` decides what each building, platform and cable runs as. Module cells take their position from `Platform.cellPosition`.
 4. **A building's controls** are numeric `settings` changed with `LiveFloor.set` and read in `machineOf` (`game/live/floor-board.ts`). What a Query asks, where a Router sends and what a Cron sends is its `config` (`PartConfig`), changed with the `configure` command. The engine doc lists both.
@@ -149,6 +150,15 @@ State a station or resource needs between events is plain data reachable from `F
 - The engine runs in **realistic simulated milliseconds**: a 4 ms hop is 4 ms in the model, in its meters and on screen. Show simulated time as it is.
 - **Pace** (`game/pace.ts`) decides how slowly those milliseconds play: at 1×, one simulated millisecond takes 100 real ms. Pace and speed never change an outcome.
 - **Animation** samples the shared frame callback in `ui/animation-frames.ts`. Input, seeks, deadlines and meters are independent of the frame rate.
+
+### Animation
+
+**Apply these four rules to every sprite, effect and moving part, whatever its size or speed.** The render test holds them.
+
+1. **One clock.** Draw everything in the world from the playhead: simulated time for what the simulation recorded, and the clock's `stageMs` (screen time at 1×) for a mechanism that only cycles, such as a building's loop, the crane, the stars and the moon. Pause freezes all of it and 4× plays all of it four times faster. Only window chrome (hover, drag) reads real time.
+2. **The engine states the timing.** Speeds and durations are simulation facts: a module's `moveMs` and `workMs` over the platform's CPU speed, a link's latency, a machine's service time. The record (`Traffic`, and `Step` for a platform walk) says when each phase starts and ends. To change how fast something moves, change that fact.
+3. **The painter only interpolates.** A position or a pose is a function of the record and the playhead. Never keep a timer, accumulate state or guess a duration in a painter or a component. Several loads at once each drive their own part from their own record.
+4. **30 fps poses.** At 1× a moving sprite shows a new picture on every 30 fps frame in which it crosses an art pixel. Bake a pose for each frame the motion lasts at 1×, never hold a pose by a timer, and compute every pose index with `floor/animation/clip.ts`. When a time in the catalog changes, bake the strips it drives again.
 
 ### Testing
 
