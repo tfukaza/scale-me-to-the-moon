@@ -4,8 +4,8 @@ import type { Machine } from '../service/topology';
 import type { Trace } from '../service/workload';
 
 /**
- * A request crossing a server platform's modules. The platform's processor does the modules' work; a Call hands the
- * request to storage and the walk goes on from the Call's exit when the answer comes back. Everything here is plain
+ * A request crossing a server platform's modules. The platform's processor does the modules' work; a Query hands the
+ * request to storage and the walk goes on from the Query's exit when the answer comes back. Everything here is plain
  * data on the request, so a saved run resumes a tray where it stood.
  */
 export interface ModuleWalk {
@@ -15,14 +15,14 @@ export interface ModuleWalk {
 	/** The cells of the stretch the platform is working on now, and the way the tray leaves each one. */
 	cells: number[];
 	outs: (Direction | undefined)[];
-	/** Where that stretch ends: a Call waiting on storage, the Reply, or a stop. */
+	/** Where that stretch ends: a Query waiting on storage, the Reply, or a stop. */
 	end: WalkEnd;
-	/** Whether the tray carries a record: an edit brings one in, and a Call that found its row sends one back. */
+	/** Whether the tray carries a record: an edit brings one in, and a Query that found its row sends one back. */
 	loaded: boolean;
 	/** Whether some store has answered this request. A Reply sends nothing before one has. */
 	answered: boolean;
 	/**
-	 * Set while the stretch starts out of a Call: the exit the answer takes and when it came back. An answer of several
+	 * Set while the stretch starts out of a Query: the exit the answer takes and when it came back. An answer of several
 	 * `rows` leaves on as many trays, and each crosses the first `shared` cells of the stretch, through the Pack that
 	 * makes them one page.
 	 */
@@ -35,8 +35,8 @@ export interface ModuleWalk {
 	view: GridTrace;
 }
 
-/** A standard serving layout (In, three belts, Call, Reply) costs one request's work on the machine. */
-const standardMs = moduleDuration('in') + 3 * moduleDuration('turn') + moduleDuration('read') + moduleDuration('reply');
+/** A standard serving layout (Ethernet, three belts, Query, Reply) costs one request's work on the machine. */
+const standardMs = moduleDuration('ethernet') + 3 * moduleDuration('turn') + moduleDuration('query') + moduleDuration('reply');
 const programOf = (node: Machine) => node.program as { readonly grid: Grid; readonly width: number };
 
 /** Why a walk stopped, for the request's failure. */
@@ -54,7 +54,7 @@ export function walkWork(node: Machine, walk: ModuleWalk) {
 	return Math.max(0.05, ms / standardMs);
 }
 
-/** Starts a request's walk at the platform's In, or returns the walk it is already on at this platform. */
+/** Starts a request's walk at the platform's Ethernet, or returns the walk it is already on at this platform. */
 export function walkAt(trace: Trace, node: Machine, at: number): ModuleWalk {
 	if (trace.walk?.node === node.id) return trace.walk;
 	const { grid, width } = programOf(node);
@@ -74,24 +74,24 @@ function sendable(end: WalkEnd, loaded: boolean, answered: boolean): WalkEnd {
 }
 
 /**
- * The machines the Call the tray stands at is cabled to. Undefined when the tray is not at a Call of this platform,
- * or when the platform's cables name no Call, and then the request may use every machine the platform reaches.
+ * The machines the Query the tray stands at is cabled to. Undefined when the tray is not at a Query of this platform,
+ * or when the platform's cables name no Query, and then the request may use every machine the platform reaches.
  */
 export function callReach(walk: ModuleWalk | undefined, node: Machine): readonly string[] | undefined {
 	if (!walk || walk.node !== node.id || !('call' in walk.end)) return;
 	return programOf(node).grid[walk.end.call]?.to;
 }
 
-/** The statement of the Call the tray stands at, when that Call has one. */
+/** The statement of the Query the tray stands at, when that Query has one. */
 export function callStatement(walk: ModuleWalk | undefined, node: Machine) {
 	if (!walk || walk.node !== node.id || !('call' in walk.end)) return;
 	return programOf(node).grid[walk.end.call]?.statement;
 }
 
 /**
- * The answer came back to the Call at `at`: the tray goes on from the Call's exit. Found, it carries the record (or
+ * The answer came back to the Query at `at`: the tray goes on from the Query's exit. Found, it carries the record (or
  * the receipt of its write) out of the found lift; missed, it leaves empty by the miss lift. An answer of several
- * `rows` leaves one row to a tray, and they stay loose until a Pack: a Reply or another Call takes one tray.
+ * `rows` leaves one row to a tray, and they stay loose until a Pack: a Reply or another Query takes one tray.
  */
 export function afterCall(walk: ModuleWalk, node: Machine, found: boolean, at: number, rows = 1) {
 	if (!('call' in walk.end)) return;
@@ -177,7 +177,7 @@ function leave(walk: ModuleWalk, { cells, outs, side, end }: ReturnType<typeof w
 /**
  * Lays the stretch's steps over the time the processor worked on it, each module's share in proportion to its work,
  * as the module grid records a walk: one step per module, ending where the next begins, with the way the tray
- * leaves. A stretch out of a Call first finishes that Call's step: the answer rises on its return lift and leaves.
+ * leaves. A stretch out of a Query first finishes that Query's step: the answer rises on its return lift and leaves.
  * The rows of one answer rise one after another, each on a tray of its own, and are filed in the Pack; the last
  * closes the page and carries it on. A stopped tray leaves its last module toward whatever is missing or refuses
  * it, and the trace keeps why. Returns the trays the stretch adds for further rows, each with an id from `id`, for

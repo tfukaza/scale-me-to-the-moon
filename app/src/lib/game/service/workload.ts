@@ -26,8 +26,8 @@ export interface RequestClass {
 	/** The reply time the customer was promised, in ms. */
 	readonly promiseMs: number;
 	/**
-	 * Rows the page lists, when more than one: a feed, a search result. A Call fetches one row unless a Query Builder
-	 * before it asks for them all; the database then reads every row, and a Pack makes the rows one page to send.
+	 * Rows the page lists, when more than one: a feed, a search result. A Query fetches one row unless it is set to fetch
+	 * the whole page; the database then reads every row, and a Pack makes the rows one page to send.
 	 */
 	readonly rows?: number;
 	/**

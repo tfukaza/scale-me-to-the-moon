@@ -39,7 +39,7 @@ const axes = [[1, 1], [-1, 1], [-1, -1], [1, -1]] as const;
 export const liftDepth = 34;
 const liftPose = (lift: number) => Math.round(-lift * 4 / liftDepth) - 1;
 
-/** One lamp per commitment requested by this Call. The remote lamp
+/** One lamp per commitment requested by this Query. The remote lamp
  * needs the returning ACK, not just the remote write. If the return
  * stroke is lost, the dispatch can still have a local commit. */
 export function commitLamps(index: number, both: boolean, traces: readonly Trace[]) {
@@ -92,7 +92,7 @@ export function halfTrip(from: Step, to?: Step, grid?: Grid) {
 
 function steadyTool(step: Step, grid?: Grid) {
 	const kind = grid?.[step.index]?.kind;
-	return step.matched !== undefined || step.packed !== undefined || kind === 'query' || kind === 'pack';
+	return step.matched !== undefined || step.packed !== undefined || kind === 'pack';
 }
 
 function ease(t: number) {
@@ -156,7 +156,7 @@ export function coupled(a: GridMotion, b: GridMotion) {
 	return a.from === b.from && Math.abs((a.progress ?? 0) - (b.progress ?? 0)) <= 2 * beltPitch;
 }
 
-// A missed save may still carry the original load on to another Call.
+// A missed save may still carry the original load on to another Query.
 function isReceipt(trace: Trace, call: Call) {
 	return call.found !== false && (call.value === 'receipt' || (trace.initial !== undefined && call.value !== undefined));
 }
@@ -293,7 +293,7 @@ function committedApproach(pallet: GridMotion, previous: Step, step: Step, direc
 	return stage(pallet, step, direction, id, previous);
 }
 
-export function intakeInlet(index: number, direction: Direction, width: number | undefined, size: number) {
+export function ethernetInlet(index: number, direction: Direction, width: number | undefined, size: number) {
 	if (!width || neighbor(index, opposite[direction], width, size) < 0) return direction;
 	const right = clockwise[direction], left = opposite[right];
 	if (neighbor(index, opposite[right], width, size) < 0) return right;
@@ -313,7 +313,7 @@ export function departureStaging(pallet: GridMotion, trace: Trace, grid: Grid, w
 		if (preceding.index !== from) continue;
 		const { out, call, port } = preceding;
 		if (out === undefined || (port ?? from) !== index) return false;
-		if (block.kind === 'read' && (!call || port === undefined || call.row !== undefined)) return false;
+		if (block.kind === 'query' && (!call || port === undefined || call.row !== undefined)) return false;
 		const exit = call ? exitFor(block, call.found ?? (call.value !== undefined)) : out;
 		const receiver = pallet.to ?? coupling(grid, width, from, exit);
 		if (typeof receiver !== 'number' || neighbor(index, out, width, grid.length) !== receiver) return false;
@@ -636,7 +636,7 @@ export function gridMotion(trace: Trace, now: number, stride: Point, grid?: Grid
 	const returning = call !== undefined && now >= returnLiftStart(call);
 	// Live work has a reserved Send stroke before the dispatch event
 	// supplies the cable leg. The carriage can descend during that stroke.
-	const preparingSend = !send && !next && !trace.stop && kind === 'read';
+	const preparingSend = !send && !next && !trace.stop && kind === 'query';
 	// Extra rows share the first request's outbound timings. Each starts
 	// below the return table and can wait there for the preceding row.
 	if (step.returnOnly && !returning) return;
@@ -659,7 +659,7 @@ export function gridMotion(trace: Trace, now: number, stride: Point, grid?: Grid
 		const progress = mergeRelease(previous, step, now, grid);
 		if (progress < 1) return leaveMerge(lead, previous, step, progress, stride, false);
 	}
-	const inlet = previous?.out ?? (block?.kind === 'in' ? intakeInlet(index, block.direction, width, grid?.length ?? 0) : undefined);
+	const inlet = previous?.out ?? (block?.kind === 'ethernet' ? ethernetInlet(index, block.direction, width, grid?.length ?? 0) : undefined);
 	if (previous?.out !== undefined && now < step.start + incoming &&
 		(fork !== undefined || (joined && i === 1) || (previous.packed !== undefined && previousBlock?.kind === 'pack')))
 		return committedApproach(pallet, previous, step, previous.out, now, incoming, stride, trace.id);
@@ -855,11 +855,11 @@ export function gridDrives(trace: Trace, now: number, stride: Point, grid: Grid,
 		} else if (trace.packInputs && i === 0) {
 			const seated = dieSeated(step), span = end - seated;
 			stroke(drives, index, 'tool', now, seated, seated + span * .4, seated + span * .6, end);
-		} else if (step.pack?.strokes || block.kind === 'query' || (block.kind === 'pack' && !step.pack)) {
+		} else if (step.pack?.strokes || (block.kind === 'pack' && !step.pack)) {
 			const phase = pressPhase(step, incoming, outgoing, now);
 			if (phase >= 0 && phase < (step.pack?.strokes ?? 1))
 				stroke(drives, index, 'tool', phase % 1, 0, 0.42, 0.58, 1);
-		} else if ((block.kind === 'in' && pallet?.well === 'in') || (block.kind === 'reply' && pallet?.well === 'out')) {
+		} else if ((block.kind === 'ethernet' && pallet?.well === 'in') || (block.kind === 'reply' && pallet?.well === 'out')) {
 			const pose = liftPose(pallet?.lift ?? 0);
 			if (pose >= 0) drives.push({ index, part: 'tool', pose });
 		} else if (block.kind === 'turn' || block.kind === 'empty') {

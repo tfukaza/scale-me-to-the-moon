@@ -89,11 +89,13 @@ export interface PlaneRecord {
 }
 /**
  * How one module or building is set, where its type leaves a choice: the endpoint a Filter matches, the statement a
- * Call or a Cron sends, the endpoint a Cron's requests name. Unset, a Filter splits loaded trays from empty ones and
- * a Call asks nothing.
+ * Query or a Cron sends, the endpoint a Cron's requests name. Unset, a Filter splits loaded trays from empty ones and
+ * a Query asks nothing.
  */
 export interface PartConfig {
 	readonly match?: string;
+	/** For a Query, fetch the whole page the request asks for, one row to a tray. */
+	readonly page?: true;
 	readonly statement?: import('../resources/statement').Statement;
 	readonly endpoint?: string;
 	/** For a trigger, the event it reacts to; a row change when unset. */
@@ -102,7 +104,7 @@ export interface PartConfig {
 	readonly routes?: import('../resources/routes').Routes;
 }
 /** Whether a config sets anything. */
-export const configured = (c: PartConfig) => c.match !== undefined || !!c.statement || c.endpoint !== undefined || c.on !== undefined || (!!c.routes && Object.keys(c.routes).length > 0);
+export const configured = (c: PartConfig) => c.match !== undefined || !!c.page || !!c.statement || c.endpoint !== undefined || c.on !== undefined || (!!c.routes && Object.keys(c.routes).length > 0);
 export interface ModuleRecord {
 	readonly id: string;
 	readonly type: string;

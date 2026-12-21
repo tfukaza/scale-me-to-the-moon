@@ -1,13 +1,13 @@
 import { clampPlacement, footprintOf, project, rimEdge, socketRadius } from '../camera/isometric';
 import { gridMachine, footprintRadius, occupiedAt, tileSize, type Machine } from '../../game/service/topology';
 import { expect, it } from 'vitest';
-import { waitingIntake, type Grid, type Trace } from '../../game/resources/module-grid';
+import { waitingEthernet, type Grid, type Trace } from '../../game/resources/module-grid';
 import type { AddressLookup } from '../../game/infrastructure/regions';
 import { socketRise } from '../cable/fiber';
 import { serviceDeckRise } from '../camera/deck-grid';
 import { deckMount } from '../deck/open-deck';
 import { conveyorPhase, gridCastings, kitFrame } from '../deck/grid-floor';
-import { claimStaging, coupled, departureStaging, followStaging, gridDrives, gridMotion, intakeInlet, liftDepth, mergeTrays, packRack, packTrays, trainMotion, type Drive, type GridMotion } from '../deck/grid-motion';
+import { claimStaging, coupled, departureStaging, followStaging, gridDrives, gridMotion, ethernetInlet, liftDepth, mergeTrays, packRack, packTrays, trainMotion, type Drive, type GridMotion } from '../deck/grid-motion';
 import { atOffset, placedAt, WorkshopCamera } from '$lib/floor/camera/workshop-camera';
 import { QueueLine, type Delivery } from '../../game/resources/broker';
 import { fiber } from '../cable/fiber';
@@ -49,8 +49,8 @@ it('moves the empty PostgreSQL fork between the receiver and the shelf within th
 
 it('joins only usable deck outlets and caps the unused return on a shared Call lift', () => {
 	const grid: Grid = [
-		{ kind: 'read', direction: 3, found: 0, miss: 0 }, null, null,
-		{ kind: 'in', direction: 3 }, { kind: 'turn', direction: 1 }, null,
+		{ kind: 'query', direction: 3, found: 0, miss: 0 }, null, null,
+		{ kind: 'ethernet', direction: 3 }, { kind: 'turn', direction: 1 }, null,
 		{ kind: 'turn', direction: 1 }, { kind: 'turn', direction: 3 }, null,
 	];
 	const { outlets, cells } = gridCastings(grid, 3);
@@ -67,7 +67,7 @@ it('joins only usable deck outlets and caps the unused return on a shared Call l
 
 it('advances the connected tread between pallets on the shared animation clock', () => {
 	const chain: Grid = [
-		{ kind: 'in', direction: 0 }, { kind: 'turn', direction: 0 }, { kind: 'reply', direction: 0 },
+		{ kind: 'ethernet', direction: 0 }, { kind: 'turn', direction: 0 }, { kind: 'reply', direction: 0 },
 		{ kind: 'turn', direction: 0 }, null, null,
 	];
 	const { cells, belts } = gridCastings(chain, 3);
@@ -129,7 +129,7 @@ it('passes a half-tile pallet across the common edge of two adjacent tiles in ev
 
 it('starts both committed Splitter loads at the divider and reaches a booked inlet continuously', () => {
 	const stride = { x: 24, y: 14 };
-	const grid: Grid = [null, null, null, { kind: 'in', direction: 0 }, { kind: 'splitter', direction: 0 },
+	const grid: Grid = [null, null, null, { kind: 'ethernet', direction: 0 }, { kind: 'splitter', direction: 0 },
 		{ kind: 'turn', direction: 0 }, null, { kind: 'turn', direction: 1 }, null];
 	const divider = { index: 4, arrive: 7, start: 7, end: 15 };
 	const parent: Trace = { id: 1, key: 'request', at: 0, end: 15, steps: [
@@ -287,7 +287,7 @@ it('keeps the carrier on the Pack die until the completed product can move', () 
 
 it('lowers a live tray on the reserved Send and Reply strokes before dispatch is recorded', () => {
 	const stride = { x: 24, y: 14 };
-	const grid: Grid = [{ kind: 'in', direction: 0 }, { kind: 'read', direction: 0 }, { kind: 'reply', direction: 0 }];
+	const grid: Grid = [{ kind: 'ethernet', direction: 0 }, { kind: 'query', direction: 0 }, { kind: 'reply', direction: 0 }];
 	const send: Trace = { id: 1, key: 'x', at: 0, end: 18, steps: [
 		{ index: 0, arrive: 0, start: 0, end: 8, out: 0 },
 		{ index: 1, arrive: 8, start: 8, end: 18 },
@@ -327,7 +327,7 @@ it('clears the Reply well by departure whether delivery is known or still runnin
 
 it('holds booked deck work at one inlet contact and releases it from that same seam', () => {
 	const stride = { x: 24, y: 14 };
-	const grid: Grid = [{ kind: 'turn', direction: 0 }, { kind: 'query', direction: 0 }, { kind: 'in', direction: 3 }];
+	const grid: Grid = [{ kind: 'turn', direction: 0 }, { kind: 'pack', direction: 0 }, { kind: 'ethernet', direction: 3 }];
 	const ticket = (id: number, arrive: number, start: number): Trace => ({ id, key: String(id), initial: 'cone', at: 0,
 		end: start + 8, steps: [
 			{ index: 0, arrive: 0, start: 0, end: arrive, out: 0 },
@@ -361,11 +361,11 @@ it('holds booked deck work at one inlet contact and releases it from that same s
 	const intake: Trace = { id: 4, key: 'k', at: 8, end: 21, steps: [
 		{ index: 2, arrive: 8, start: 14, end: 21 },
 	] };
-	expect(waitingIntake(grid, intake, 7.9)).toBeUndefined();
-	expect(waitingIntake(grid, intake, 8)).toBe(2);
-	expect(waitingIntake(grid, intake, 13.9)).toBe(2);
-	expect(waitingIntake(grid, intake, 14)).toBeUndefined();
-	expect(waitingIntake(grid, first, 10)).toBeUndefined();
+	expect(waitingEthernet(grid, intake, 7.9)).toBeUndefined();
+	expect(waitingEthernet(grid, intake, 8)).toBe(2);
+	expect(waitingEthernet(grid, intake, 13.9)).toBe(2);
+	expect(waitingEthernet(grid, intake, 14)).toBeUndefined();
+	expect(waitingEthernet(grid, first, 10)).toBeUndefined();
 	expect(gridMotion(intake, 8, stride, grid)).toMatchObject({ index: 2, x: -12, y: 7, lift: -liftDepth });
 	expect(gridMotion(intake, 9, stride, grid)!.lift).toBeGreaterThan(-liftDepth);
 	expect(gridMotion(intake, 9, stride, grid)!.lift).toBeLessThan(0);
@@ -375,16 +375,16 @@ it('holds booked deck work at one inlet contact and releases it from that same s
 	expect(gridMotion(intake, 18, stride, grid)).toMatchObject({ index: 2, x: 0, y: 0, lift: 0 });
 	// An Intake parallel to the edge picks the same exterior side when
 	// the whole board rotates. The static berth uses this same direction.
-	expect(intakeInlet(0, 2, 3, 9)).toBe(1);
-	expect(intakeInlet(2, 3, 3, 9)).toBe(2);
-	expect(intakeInlet(8, 0, 3, 9)).toBe(3);
-	expect(intakeInlet(6, 1, 3, 9)).toBe(0);
+	expect(ethernetInlet(0, 2, 3, 9)).toBe(1);
+	expect(ethernetInlet(2, 3, 3, 9)).toBe(2);
+	expect(ethernetInlet(8, 0, 3, 9)).toBe(3);
+	expect(ethernetInlet(6, 1, 3, 9)).toBe(0);
 });
 
 it('keeps a trailing tray on its upstream belt through arrival and promotion', () => {
 	const stride = { x: 24, y: 14 };
 	const centers = [{ x: 0, y: 0 }, stride];
-	const grid: Grid = [{ kind: 'turn', direction: 0 }, { kind: 'query', direction: 0 }];
+	const grid: Grid = [{ kind: 'turn', direction: 0 }, { kind: 'pack', direction: 0 }];
 	const head: Trace = { id: 1, key: 'first', at: 0, end: 26, steps: [
 		{ index: 0, arrive: 0, start: 0, end: 8, out: 0 },
 		{ index: 1, arrive: 8, start: 18, end: 26 },
@@ -418,7 +418,7 @@ it('keeps a trailing tray on its upstream belt through arrival and promotion', (
 it('queues on the actual Call return tile through the receiving booking', () => {
 	const stride = { x: 24, y: 14 };
 	const width = 4;
-	const grid: Grid = [null, { kind: 'read', source: 'writer', direction: 3 }, null, null,
+	const grid: Grid = [null, { kind: 'query', source: 'writer', direction: 3 }, null, null,
 		null, null, { kind: 'turn', direction: 1 }, null];
 	const centers = grid.map((_, i) => ({ x: (i % width - Math.floor(i / width)) * stride.x,
 		y: (i % width + Math.floor(i / width)) * stride.y }));
@@ -452,7 +452,7 @@ it('queues on the actual Call return tile through the receiving booking', () => 
 it('projects recorded train cars through their own contacts and couples only neighboring cars of one train', () => {
 	const stride = { x: 24, y: 14 };
 	const width = 4;
-	const grid: Grid = [null, { kind: 'read', source: 'writer', direction: 3 }, null, null,
+	const grid: Grid = [null, { kind: 'query', source: 'writer', direction: 3 }, null, null,
 		null, { kind: 'turn', direction: 0 }, { kind: 'reply', direction: 0 }, null];
 	const trace: Trace = {
 		id: 1, key: 'page', at: 0, end: 28,
@@ -491,7 +491,7 @@ it('projects recorded train cars through their own contacts and couples only nei
 });
 
 it('starts scalar and streamed cargo on the booked return lift with their carriage', () => {
-	const grid: Grid = [null, { kind: 'read', direction: 3 }, null, null, null, { kind: 'reply', direction: 0 }];
+	const grid: Grid = [null, { kind: 'query', direction: 3 }, null, null, null, { kind: 'reply', direction: 0 }];
 	const stride = { x: 24, y: 14 };
 	for (const streaming of [false, true]) {
 		const resume = 40;
@@ -513,7 +513,7 @@ it('starts scalar and streamed cargo on the booked return lift with their carria
 });
 
 it('waits below the return table for the next row without replaying intake or the send stroke', () => {
-	const grid: Grid = [{ kind: 'read', direction: 0, found: 0 }, { kind: 'reply', direction: 0 }];
+	const grid: Grid = [{ kind: 'query', direction: 0, found: 0 }, { kind: 'reply', direction: 0 }];
 	const call = { id: 4, source: 'storage', depart: 10, arrive: 14, start: 14, end: 22,
 		returned: 27, liftAt: 31, resume: 31, value: 'row:7:2' };
 	const child: Trace = { id: 6, key: 'k', at: 27, end: 47, steps: [

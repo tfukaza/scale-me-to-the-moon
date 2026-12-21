@@ -314,13 +314,13 @@ describe('Module grid', () => {
 	it('reserves both returns clockwise from each edge inlet and rejects overlaps', () => {
 		const grid: Grid = Array(16).fill(null);
 		for (const [index, direction, near, far] of [[0, 3, 1, 2], [3, 0, 7, 11], [15, 1, 14, 13], [12, 2, 8, 4]] as const) {
-			const installed = grid.with(index, { kind: 'read', direction });
+			const installed = grid.with(index, { kind: 'query', direction });
 			const owners = tileOwners(installed, 4)!;
 			expect([owners[index], owners[near], owners[far]]).toEqual([index, index, index]);
-			expect(tileOwners(installed.with(far, { kind: 'in', direction }), 4)).toBeUndefined();
+			expect(tileOwners(installed.with(far, { kind: 'ethernet', direction }), 4)).toBeUndefined();
 		}
-		expect(tileOwners(grid.with(5, { kind: 'in', direction: 0 }), 4)).toBeUndefined();
-		expect(tileOwners(grid.with(5, { kind: 'read', direction: 0 }), 4)).toBeUndefined();
+		expect(tileOwners(grid.with(5, { kind: 'ethernet', direction: 0 }), 4)).toBeUndefined();
+		expect(tileOwners(grid.with(5, { kind: 'query', direction: 0 }), 4)).toBeUndefined();
 	});
 
 });
@@ -426,7 +426,7 @@ describe('Placeable floor', () => {
 		expect(floor.connect('db', 'app')).toBeUndefined();
 
 		// A module sits on its host's deck and moves with it.
-		const intake = floor.mount('app', 'in', { col: 0, row: 0 }, 'right', 'intake');
+		const intake = floor.mount('app', 'ethernet', { col: 0, row: 0 }, 'right', 'intake');
 		const grid = buildings.nodejs.deck;
 		if (!grid) throw new Error("A server platform carries a module deck");
 		// The corner cell's center is half a cell in from the platform's corner.
@@ -623,10 +623,10 @@ describe('live service', () => {
 		// The floor decided the service: its buildings are the machines, its cables the routes, its modules the program.
 		const third = coarse.world.board.nodes.find(n => n.id === 'nodejs-3');
 		expect(third?.kind).toBe('app');
-		expect(third?.program?.grid.filter(Boolean).map(b => b!.kind).sort()).toEqual(['in', 'read', 'reply', 'turn', 'turn', 'turn']);
+		expect(third?.program?.grid.filter(Boolean).map(b => b!.kind).sort()).toEqual(['ethernet', 'query', 'reply', 'turn', 'turn', 'turn']);
 		// Every request crossed a platform's modules, In to Call and on from the Call to the Reply.
 		const walk = coarse.world.traffic.walks!.find(w => w.trace.end < 2400)!.trace;
-		expect(walk.steps.map(s => third!.program!.grid[s.index]!.kind)).toEqual(['in', 'turn', 'turn', 'read', 'turn', 'reply']);
+		expect(walk.steps.map(s => third!.program!.grid[s.index]!.kind)).toEqual(['ethernet', 'turn', 'turn', 'query', 'turn', 'reply']);
 		expect(coarse.world.board.links.map(([a, b]) => a + '>' + b)).toEqual(
 			['modem>nginx', 'nginx>nodejs-2', 'nodejs>postgresql', 'nodejs-2>postgresql', 'nginx>nodejs-3', 'nodejs-3>postgresql']);
 		expect(coarse.world.meters.value('uptime')).toBeGreaterThan(90);
@@ -675,11 +675,11 @@ describe('live service', () => {
 		}
 		expect(joined).toBeGreaterThan(10);
 		// Lifting the Call unplugs the database cable: the service stops reaching storage.
-		const call = served.floor.toRecord().buildings.find(b => b.id === 'app')!.modules!.find(m => m.type === 'read')!;
+		const call = served.floor.toRecord().buildings.find(b => b.id === 'app')!.modules!.find(m => m.type === 'query')!;
 		expect(served.run({ kind: 'unmount', id: call.id, host: 'app' })).toBeUndefined();
 		expect(served.world.board.links.map(([a, b]) => a + '>' + b)).toEqual(['modem>app']);
 		// A cable seated on an edge cell with no Call carries nothing, even with a Call elsewhere.
-		expect(served.run({ kind: 'mount', ...call, host: 'app', type: 'read' })).toBeUndefined();
+		expect(served.run({ kind: 'mount', ...call, host: 'app', type: 'query' })).toBeUndefined();
 		expect(served.run({ kind: 'disconnect', id: 'c2' })).toBeUndefined();
 		expect(served.run({ kind: 'connect', id: 'c3', from: 'app', to: 'db', seats: { from: { side: 'u+', cell: 2 } } })).toBeUndefined();
 		expect(served.world.board.links.map(([a, b]) => a + '>' + b)).toEqual(['modem>app']);
@@ -1008,10 +1008,10 @@ describe('live service', () => {
 		// In, up to a Call on the cache. Found goes down to the Reply. Miss goes to a Call on the database, whose row
 		// goes to a second Call on the cache, which keeps it, and on to the same Reply.
 		const modules = [
-			at('in', 0, 3, 'up'), at('turn', 0, 2, 'up'), at('turn', 0, 1, 'up'), at('read', 0, 0, 'up'),
+			at('ethernet', 0, 3, 'up'), at('turn', 0, 2, 'up'), at('turn', 0, 1, 'up'), at('query', 0, 0, 'up'),
 			at('turn', 1, 1, 'down'), at('turn', 1, 2, 'down'), at('reply', 1, 3, 'right'),
-			at('turn', 2, 1, 'right'), at('turn', 3, 1, 'up'), at('read', 3, 0, 'up'),
-			at('turn', 4, 1, 'right'), at('turn', 5, 1, 'right'), at('read', 6, 1, 'right'),
+			at('turn', 2, 1, 'right'), at('turn', 3, 1, 'up'), at('query', 3, 0, 'up'),
+			at('turn', 4, 1, 'right'), at('turn', 5, 1, 'right'), at('query', 6, 1, 'right'),
 			at('turn', 5, 2, 'left'), at('turn', 4, 2, 'left'), at('turn', 3, 2, 'left'), at('turn', 2, 2, 'left'),
 		];
 		const start: FloorRecord = {
@@ -1033,12 +1033,12 @@ describe('live service', () => {
 		const live = LiveFloor.open(floorSetup);
 		live.advanceTo(3000);
 		const app = live.world.board.nodes.find(n => n.id === 'app')!;
-		const calls = app.program!.grid.filter(b => b?.kind === 'read').map(b => b!.to);
+		const calls = app.program!.grid.filter(b => b?.kind === 'query').map(b => b!.to);
 		expect(calls).toEqual([['cache'], ['db'], ['cache']]);
 		const kinds = (w: { steps: readonly { index: number }[] }) => w.steps.map(s => app.program!.grid[s.index]!.kind).join(' ');
 		const walks = live.world.traffic.walks!.filter(w => w.trace.end < 2900).map(w => kinds(w.trace));
-		const hit = 'in turn turn read turn turn reply';
-		const miss = 'in turn turn read turn turn read turn turn read turn turn turn turn turn reply';
+		const hit = 'ethernet turn turn query turn turn reply';
+		const miss = 'ethernet turn turn query turn turn query turn turn query turn turn turn turn turn reply';
 		// A cold key takes the long way round once; after the cache keeps the row, the same key is answered by the cache.
 		expect(walks).toContain(miss);
 		expect(walks).toContain(hit);
@@ -1052,7 +1052,7 @@ describe('live service', () => {
 		const cold = LiveFloor.open({ ...floorSetup, start: forgetful });
 		cold.advanceTo(3000);
 		const coldWalks = new Set(cold.world.traffic.walks!.filter(w => w.trace.end < 2900).map(w => kinds(w.trace)));
-		expect([...coldWalks]).toEqual(['in turn turn read turn turn read turn turn turn turn turn reply']);
+		expect([...coldWalks]).toEqual(['ethernet turn turn query turn turn query turn turn turn turn turn reply']);
 		// With the miss lift leading nowhere, a cold key's tray spills there and the request fails.
 		const dead: FloorRecord = { ...start, cables: start.cables.filter(c => c.id === 'in' || c.id === 'look'),
 			buildings: start.buildings.map(b => b.id !== 'app' ? b : { ...b, modules: modules.slice(0, 7) }) };
@@ -1066,11 +1066,11 @@ describe('live service', () => {
 		expect(outcome(resumed.world)).toEqual(outcome(live.world));
 	});
 	it('answers a list with its rows, one to a tray, and a Pack makes them the one page a Reply sends', () => {
-		const at = (type: string, col: number, row: number, direction: 'up' | 'right' | 'down' | 'left') =>
-			({ id: 'app/' + col + ',' + row, type, cell: { col, row }, direction });
-		// In, a Query Builder, a Call. The rows come up the found lift and go down through a Pack to the Reply.
-		const layout = (query = 'query', pack = 'pack') => [
-			at('in', 0, 3, 'up'), at('turn', 0, 2, 'up'), at(query, 0, 1, 'up'), at('read', 0, 0, 'up'),
+		const at = (type: string, col: number, row: number, direction: 'up' | 'right' | 'down' | 'left', config?: PartConfig) =>
+			({ id: 'app/' + col + ',' + row, type, cell: { col, row }, direction, ...(config ? { config } : {}) });
+		// Ethernet, belts, a Query set to fetch the whole page. The rows come up the found lift and go down through a Pack to the Reply.
+		const layout = (page = true, pack = 'pack') => [
+			at('ethernet', 0, 3, 'up'), at('turn', 0, 2, 'up'), at('turn', 0, 1, 'up'), at('query', 0, 0, 'up', page ? { page } : undefined),
 			at('turn', 1, 1, 'down'), at(pack, 1, 2, 'down'), at('reply', 1, 3, 'right'),
 		];
 		const floor = (modules: ReturnType<typeof layout>, cache = false): FloorRecord => ({
@@ -1102,22 +1102,22 @@ describe('live service', () => {
 		expect(listed.uptime).toBeGreaterThan(90);
 		// The request's own tray carries the first row into the Pack; the last row closes the page and carries it on.
 		const shapes = new Set(listed.trays.map(t => t.kinds + (t.filed ? ' #' + t.filed : '') + (t.page ? ' page' : '')));
-		expect([...shapes].sort()).toEqual(['in turn query read turn pack #1', 'read turn pack #2', 'read turn pack reply page']);
+		expect([...shapes].sort()).toEqual(['ethernet turn turn query turn pack #1', 'query turn pack #2', 'query turn pack reply page']);
 		// Each row is the processor's work and the list is the database's: the same page costs more than one keyed read.
 		const keyed = LiveFloor.open({ ...feed, classes: rest.classes, start: floor(layout()) });
 		keyed.advanceTo(3000);
 		expect(listed.live.world.meters.value('p95')).toBeGreaterThan(keyed.world.meters.value('p95') ?? Infinity);
-		// Without the Query Builder the Call fetches one row, and the page is short.
-		expect(open(floor(layout('turn'))).uptime).toBe(0);
+		// Not set to fetch the page, the Query fetches one row, and the page is short.
+		expect(open(floor(layout(false))).uptime).toBe(0);
 		// Without the Pack the rows reach the Reply loose, and it sends none of them.
-		const loose = open(floor(layout('query', 'turn')));
+		const loose = open(floor(layout(true, 'turn')));
 		expect(loose.uptime).toBe(0);
 		expect(loose.trays.some(t => t.stop === 'loose-rows')).toBe(true);
 		// A cache keeps the page whole: a hit comes back as one tray and passes the Pack alone.
 		const cached = open(floor(layout(), true));
 		expect(cached.uptime).toBeGreaterThan(90);
-		expect(cached.trays.map(t => t.kinds)).toContain('in turn query read turn pack reply');
-		expect(cached.trays.map(t => t.kinds)).toContain('read turn pack reply');
+		expect(cached.trays.map(t => t.kinds)).toContain('ethernet turn turn query turn pack reply');
+		expect(cached.trays.map(t => t.kinds)).toContain('query turn pack reply');
 		// Rows saved on their way to the Pack go on from where they stood.
 		const whole: LiveFloorSetup = { ...feed, start: floor(layout()) };
 		const half = LiveFloor.replay(whole, [], 1203.5);
@@ -1143,10 +1143,10 @@ describe('live service', () => {
 			buildings: [
 				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
 				{ id: 'app', type: 'nodejs', at: { u: 8, v: 0 }, size: { tiles: 7, depth: 4 }, modules: [
-					at('in', 0, 3, 'up'), at('turn', 0, 2, 'up'), at('turn', 0, 1, 'up'), at('read', 0, 0, 'up'),
+					at('ethernet', 0, 3, 'up'), at('turn', 0, 2, 'up'), at('turn', 0, 1, 'up'), at('query', 0, 0, 'up'),
 					at('turn', 1, 1, 'down'), at('turn', 1, 2, 'down'), at('reply', 1, 3, 'right'),
-					at('turn', 2, 1, 'right'), at('turn', 3, 1, 'up'), at('read', 3, 0, 'up'),
-					at('turn', 5, 1, 'right'), at('read', 6, 1, 'right'),
+					at('turn', 2, 1, 'right'), at('turn', 3, 1, 'up'), at('query', 3, 0, 'up'),
+					at('turn', 5, 1, 'right'), at('query', 6, 1, 'right'),
 					at('turn', 4, 2, 'left'), at('turn', 3, 2, 'left'), at('turn', 2, 2, 'left'), ...fill] },
 				{ id: 'cache', type: 'redis', at: { u: 8, v: -8 } },
 				{ id: 'db', type: 'postgresql', at: { u: 18, v: 0 } },
@@ -1165,11 +1165,11 @@ describe('live service', () => {
 		expect(split.uptime).toBeGreaterThan(90);
 		const shapes = new Set(split.trays.map(t => split.kinds(t.steps)));
 		// The tray that came in ends at the Splitter, and the two that leave it go their own ways.
-		expect(shapes).toContain('in turn turn read turn turn read splitter');
-		expect(shapes).toContain('splitter turn read empty');
+		expect(shapes).toContain('ethernet turn turn query turn turn query splitter');
+		expect(shapes).toContain('splitter turn query empty');
 		expect(shapes).toContain('splitter turn turn turn turn reply');
 		// The fill still happens: later reads of the key are answered by the cache.
-		expect(shapes).toContain('in turn turn read turn turn reply');
+		expect(shapes).toContain('ethernet turn turn query turn turn reply');
 		// One customer request, one outcome, however many trays it became.
 		const replies = (r: typeof split) => r.live.world.log.length;
 		expect(replies(split)).toBe(replies(inline));
@@ -1187,7 +1187,7 @@ describe('live service', () => {
 			buildings: [
 				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
 				{ id: 'app', type: 'nodejs', at: { u: 8, v: 0 }, size: { tiles: 5, depth: 4 }, modules: [
-					at('in', 0, 2, 'right'), at('splitter', 1, 2, 'right'), at('turn', 1, 1, 'up'), at('read', 1, 0, 'up'),
+					at('ethernet', 0, 2, 'right'), at('splitter', 1, 2, 'right'), at('turn', 1, 1, 'up'), at('query', 1, 0, 'up'),
 					at('turn', 2, 1, 'down'), at(merge, 2, 2, 'right'), at('turn', 3, 2, 'right'), at('reply', 4, 2, 'right')] },
 				{ id: 'db', type: 'postgresql', at: { u: 18, v: 0 } },
 			],
@@ -1200,7 +1200,7 @@ describe('live service', () => {
 		expect(joined.kinds(waited.steps)).toBe('splitter merge');
 		expect(waited.parkedAtMerge).toBe(false);
 		expect(joined.kinds(one.steps)).toBe('merge turn reply');
-		expect(one.mergeInputs!.map(t => joined.kinds(t.steps))).toEqual(['splitter merge', 'splitter turn read turn merge']);
+		expect(one.mergeInputs!.map(t => joined.kinds(t.steps))).toEqual(['splitter merge', 'splitter turn query turn merge']);
 		// A belt in the Merge's place lets the empty tray through first: it reaches the Reply with nothing and stops there.
 		expect(run(gather('turn')).trays.some(t => t.stop === 'no-value')).toBe(true);
 
@@ -1209,8 +1209,8 @@ describe('live service', () => {
 			buildings: [
 				{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
 				{ id: 'app', type: 'nodejs', at: { u: 8, v: 0 }, size: { tiles: 7, depth: 4 }, modules: [
-					at('in', 0, 3, 'up'), at('turn', 0, 2, 'up'), at('turn', 0, 1, 'up'), at('read', 0, 0, 'up'),
-					...(second ? [at('turn', 1, 1, 'right'), at('turn', 2, 1, 'right'), at('turn', 3, 1, 'up'), at('read', 3, 0, 'up'),
+					at('ethernet', 0, 3, 'up'), at('turn', 0, 2, 'up'), at('turn', 0, 1, 'up'), at('query', 0, 0, 'up'),
+					...(second ? [at('turn', 1, 1, 'right'), at('turn', 2, 1, 'right'), at('turn', 3, 1, 'up'), at('query', 3, 0, 'up'),
 						at('turn', 4, 1, 'down'), at('reply', 4, 2, 'right')] : [at('turn', 1, 1, 'down'), at('reply', 1, 2, 'right')])] },
 				{ id: 'profiles', type: 'postgresql', at: { u: 8, v: -8 } },
 				{ id: 'feeds', type: 'postgresql', at: { u: 18, v: 0 } },
@@ -1242,11 +1242,11 @@ describe('live service', () => {
 		// In, then a Filter on the save endpoint: saves go up to one Call, everything else along to another. Each Call
 		// answers down a belt to a Reply of its own.
 		const modules = (save: Statement, load: Statement) => [
-			at('in', 0, 4, 'up'), at('turn', 0, 3, 'right'), at('filter', 1, 3, 'right', { match: 'POST /notes' }),
-			at('turn', 1, 2, 'up'), at('turn', 1, 1, 'up'), at('read', 1, 0, 'up', { statement: save }),
+			at('ethernet', 0, 4, 'up'), at('turn', 0, 3, 'right'), at('filter', 1, 3, 'right', { match: 'POST /notes' }),
+			at('turn', 1, 2, 'up'), at('turn', 1, 1, 'up'), at('query', 1, 0, 'up', { statement: save }),
 			at('turn', 2, 1, 'down'), at('reply', 2, 2, 'right'),
 			at('turn', 2, 3, 'right'), at('turn', 3, 3, 'right'), at('turn', 4, 3, 'right'), at('turn', 5, 3, 'up'),
-			at('turn', 5, 2, 'up'), at('turn', 5, 1, 'up'), at('read', 5, 0, 'up', { statement: load }),
+			at('turn', 5, 2, 'up'), at('turn', 5, 1, 'up'), at('query', 5, 0, 'up', { statement: load }),
 			at('turn', 6, 1, 'down'), at('reply', 6, 2, 'right'),
 		];
 		const start = (save: Statement, load: Statement, settings?: Record<string, number>): FloorRecord => ({
@@ -1289,7 +1289,7 @@ describe('live service', () => {
 			const grid = floor.world.board.nodes.find(n => n.id === 'app')!.program!.grid;
 			return new Set(floor.world.traffic.walks!.filter(w => w.trace.end < 2900).map(w => w.trace.steps.map(s => grid[s.index]!.kind).join(' ')));
 		};
-		expect([...kinds(good)].sort()).toEqual(['in turn filter turn turn read turn reply', 'in turn filter turn turn turn turn turn turn read turn reply']);
+		expect([...kinds(good)].sort()).toEqual(['ethernet turn filter turn turn query turn reply', 'ethernet turn filter turn turn turn turn turn turn query turn reply']);
 
 		// A select where the save belongs answers, but nothing is saved: the customer who saved cannot accept that reply.
 		const unsaved = uptime({ ...notes, start: start(select, select) });
@@ -1329,11 +1329,11 @@ describe('live service', () => {
 		const at = (type: string, col: number, row: number, direction: 'up' | 'right' | 'down' | 'left', config?: PartConfig) =>
 			({ id: 'app/' + col + ',' + row, type, cell: { col, row }, direction, ...(config ? { config } : {}) });
 		const modules = [
-			at('in', 0, 4, 'up'), at('turn', 0, 3, 'right'), at('filter', 1, 3, 'right', { match: 'POST /notes' }),
-			at('turn', 1, 2, 'up'), at('turn', 1, 1, 'up'), at('read', 1, 0, 'up', { statement: { verb: 'insert', table: 'notes' } }),
+			at('ethernet', 0, 4, 'up'), at('turn', 0, 3, 'right'), at('filter', 1, 3, 'right', { match: 'POST /notes' }),
+			at('turn', 1, 2, 'up'), at('turn', 1, 1, 'up'), at('query', 1, 0, 'up', { statement: { verb: 'insert', table: 'notes' } }),
 			at('turn', 2, 1, 'down'), at('reply', 2, 2, 'right'),
 			at('turn', 2, 3, 'right'), at('turn', 3, 3, 'right'), at('turn', 4, 3, 'right'), at('turn', 5, 3, 'up'),
-			at('turn', 5, 2, 'up'), at('turn', 5, 1, 'up'), at('read', 5, 0, 'up', { statement: { verb: 'select', table: 'notes' } }),
+			at('turn', 5, 2, 'up'), at('turn', 5, 1, 'up'), at('query', 5, 0, 'up', { statement: { verb: 'select', table: 'notes' } }),
 			at('turn', 6, 1, 'down'), at('reply', 6, 2, 'right'),
 		];
 		// Saves go to the writer and loads to a read-only copy. Only a trigger carries the saves across.
@@ -1526,8 +1526,8 @@ describe('live service', () => {
 				buildings: [
 					{ id: 'cron', type: 'cron', at: { u: 0, v: 0 }, config: { endpoint: 'POST /reports' } },
 					{ id: 'lb', type: 'nginx', at: { u: 6, v: 0 }, ...(routes ? { config: { routes } } : {}) },
-					{ id: 'app1', type: 'nodejs', at: { u: 12, v: -6 }, modules: [{ id: 'in1', type: 'in', cell: { col: 0, row: 3 }, direction: 'up' }] },
-					{ id: 'app2', type: 'nodejs', at: { u: 12, v: 6 }, modules: [{ id: 'in2', type: 'in', cell: { col: 0, row: 3 }, direction: 'up' }] },
+					{ id: 'app1', type: 'nodejs', at: { u: 12, v: -6 }, modules: [{ id: 'in1', type: 'ethernet', cell: { col: 0, row: 3 }, direction: 'up' }] },
+					{ id: 'app2', type: 'nodejs', at: { u: 12, v: 6 }, modules: [{ id: 'in2', type: 'ethernet', cell: { col: 0, row: 3 }, direction: 'up' }] },
 				],
 				cables: [{ id: 'w1', type: 'cable', from: 'cron', to: 'lb' }, { id: 'w2', type: 'cable', from: 'lb', to: 'app1' }, { id: 'w3', type: 'cable', from: 'lb', to: 'app2' }],
 			},

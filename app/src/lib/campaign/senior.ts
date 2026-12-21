@@ -64,7 +64,7 @@ const regional = [
 	building('s3', 's3', 31, -6), building('rabbitmq', 'rabbitmq', 31, 0), building('ffmpeg', 'ffmpeg', 36, -2), building('ffmpeg-2', 'ffmpeg', 36, 2),
 	building('kafka', 'kafka', 31, 6), building('clickhouse', 'clickhouse', 36, 7),
 ];
-/** In the drill the database holds the videos table and the platforms' Calls select from it. */
+/** In the drill the database holds the videos table and the platforms' Query modules select from it. */
 const videos: TableDef = { name: 'videos', key: 'id', rows: 256, columns: [{ name: 'title', values: ['Bread', 'Stock', 'Knife skills', 'Dumplings', 'Pie crust'] }, { name: 'minutes', range: [2, 20] }] };
 const selectVideo = { verb: 'select', table: 'videos' } as const;
 const inSiteA = [building('nodejs', 'nodejs', 15, -7, undefined, selectVideo), building('nodejs-2', 'nodejs', 15, -13, undefined, selectVideo), building('postgresql', 'postgresql', 22, -7),
@@ -134,7 +134,7 @@ export const senior: LiveChapter = {
 			id: 'zone-drill', title: 'Zone drill',
 			brief: 'The cloud provider runs a drill: Site A loses power, then Site B. Every platform, database and cache stands in Site A, so the first blackout takes the whole site down. The load balancer, CDN and managed services span both sites. Requests in flight on a machine that loses power are lost, so keep 90% on time and stay within $120 an hour.',
 			hints: ['Build in Site B: a server platform behind NGINX, a second PostgreSQL and Redis. Nobody edits watch pages here, so the second database already holds the same videos table.',
-				'Cable the new platform to that PostgreSQL, Redis, S3, RabbitMQ and Kafka, and set its Call to SELECT from videos. It answers watch pages while Site A is dark.',
+				'Cable the new platform to that PostgreSQL, Redis, S3, RabbitMQ and Kafka, and set its Query to SELECT from videos. It answers watch pages while Site A is dark.',
 				'While Site A is dark, the Site B platform carries every request alone: size its tier for the whole load.',
 				'Moving everything to Site B fails when Site B goes dark.'],
 			start: floor([...regional, ...inSiteA], drillCables),

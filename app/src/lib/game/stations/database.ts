@@ -112,8 +112,8 @@ export class DatabaseStation implements Station {
 		t.dataset = machineDataset(db, k.board);
 		const table = tableOf(db, k.board), s = t.statement;
 		if (s && table && s.table !== table.name) return k.path.reject(t, at, db.label + ' holds no table named ' + s.table + '.');
-		// A database that holds a declared table answers statements: a Call that is not set asks it nothing.
-		if (table && !s) return k.path.reject(t, at, db.label + ' was sent no statement. Set what the Call asks.');
+		// A database that holds a declared table answers statements: a Query that is not set asks it nothing.
+		if (table && !s) return k.path.reject(t, at, db.label + ' was sent no statement. Set what the Query asks.');
 		if (scans(t, db, table)) t.steps.at(-1)!.operation = scanNote(t, table);
 		let record: StoredRecord | undefined;
 		if (saving(t)) {

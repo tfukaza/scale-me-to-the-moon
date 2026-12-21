@@ -12,15 +12,17 @@ export type Block = {
 	direction: Direction;
 	source?: string;
 	priority?: boolean;
-	/** A read Call may send a refused request out through its Miss lift. */
+	/** A read Query may send a refused request out through its Miss lift. */
 	refusalOnMiss?: boolean;
 	/** Optional deadline from dispatch to receipt, and a specific wired SQL server. */
 	waitForReadMs?: number;
-	/** SQL commit receipt. An unset Call inherits its service's default. */
+	/** SQL commit receipt. An unset Query inherits its service's default. */
 	writeAck?: 'local' | 'replica';
-	/** What this Call asks its store. Unset, it does what the request asks: saves a loaded tray, fetches for an empty one. */
+	/** A Query set to fetch the whole page the request asks for brings back every row of it, one to a tray. */
+	page?: true;
+	/** What this Query asks its store. Unset, it does what the request asks: saves a loaded tray, fetches for an empty one. */
 	statement?: Statement;
-	/** The machines this Call's cables reach. Unset on a platform whose cables name no Call. */
+	/** The machines this Query's cables reach. Unset on a platform whose cables name no Query. */
 	to?: readonly string[];
 	/** Store the supplied related component alongside the written row. */
 	copyRelated?: true;
@@ -41,10 +43,10 @@ export type Block = {
 };
 export type Grid = readonly (Block | null)[];
 
-/** The Intake buffer holds a ticket after arrival and before its first booking. */
-export function waitingIntake(grid: Grid, trace: Trace, at: number) {
+/** The Ethernet module's buffer holds a ticket after arrival and before its first booking. */
+export function waitingEthernet(grid: Grid, trace: Trace, at: number) {
 	const first = trace.steps[0];
-	return first && grid[first.index]?.kind === 'in' && first.arrive <= at && at < first.start
+	return first && grid[first.index]?.kind === 'ethernet' && first.arrive <= at && at < first.start
 		? first.index : undefined;
 }
 
@@ -52,12 +54,12 @@ export type Stop = 'no-input' | 'multiple-inputs' | 'unwired' | 'backwards' | 'n
 /** Why a request stopped on a platform, for the player. */
 export const stopText: Record<Stop, string> = {
 	'packet-loss': 'The packet was lost on the fiber.',
-	schema: 'Call received a package of the wrong type.',
-	'no-input': 'Add an intake to receive requests.',
-	'multiple-inputs': 'Keep just one intake.',
+	schema: 'Query received a package of the wrong type.',
+	'no-input': 'Add an Ethernet module to receive requests.',
+	'multiple-inputs': 'Keep just one Ethernet module.',
 	unwired: 'The outgoing belt has no connection.',
 	backwards: 'The belt meets an output. Turn the inlet toward it.',
-	'no-source': 'Connect the Call to storage.',
+	'no-source': 'Connect the Query to storage.',
 	cycle: 'A loop sent the pallet back to the same module.',
 	'no-value': 'Reply has no receipt or copy.',
 	'loose-rows': 'The rows arrived loose. A Pack makes them one page for the Reply.',
@@ -115,7 +117,7 @@ export interface Call {
 	found?: boolean;
 	/** A negative acknowledgement carries a reply even on the Miss belt. */
 	rejected?: boolean;
-	/** Position within this Call's result stream. Scalar replies have no position. */
+	/** Position within this Query's result stream. Scalar replies have no position. */
 	row?: number;
 	/** When the departing pallet clears the lift for another response. */
 	cleared?: number;
@@ -134,7 +136,7 @@ export interface PackVisit {
 	readonly products: readonly string[];
 }
 export interface Step {
-	/** Return lift tile of the selected Call outcome. Index stays the inlet. */
+	/** Return lift tile of the selected Query outcome. Index stays the inlet. */
 	port?: number;
 	index: number;
 	/** Another row in the same response, with no second inbound trip. */
@@ -148,7 +150,7 @@ export interface Step {
 	call?: Call;
 	/** A remote accepted the outbound leg, but no pallet came back. */
 	unanswered?: Pick<Call, 'source' | 'depart' | 'arrive' | 'lookup' | 'train'>;
-	/** Repeated key probes can return more than one train through this Call. */
+	/** Repeated key probes can return more than one train through this Query. */
 	trains?: TrainTrace[];
 	/** Travel between the return lift and the receiving machine. */
 	belt?: BeltMove[];
@@ -219,7 +221,7 @@ function matches(block: Block, stamp: string | undefined, value: string | undefi
 // replay can then follow a turn or diverter before its CPU work ends.
 export function routeStep(step: Step, block: Block, stamp?: string, value?: string, rows?: number,
 	headlineRequested?: boolean) {
-	if (block.kind === 'in' || block.kind === 'turn' || block.kind === 'query' || block.kind === 'merge') step.out = block.direction;
+	if (block.kind === 'ethernet' || block.kind === 'turn' || block.kind === 'merge') step.out = block.direction;
 	if (block.kind === 'filter' && !isSplitter(block)) {
 		if (block.match !== undefined)
 			step.valueCheck = { expected: block.match, received: block.source === 'stamp' ? stamp : value };
@@ -234,18 +236,18 @@ export function routeStep(step: Step, block: Block, stamp?: string, value?: stri
 	}
 }
 
-export function intakeIndex(grid: Grid): number | 'multiple-inputs' | 'no-input' {
+export function ethernetIndex(grid: Grid): number | 'multiple-inputs' | 'no-input' {
 	let index = -1;
 	for (let i = 0; i < grid.length; i++) {
-		if (grid[i]?.kind !== 'in') continue;
+		if (grid[i]?.kind !== 'ethernet') continue;
 		if (index !== -1) return 'multiple-inputs';
 		index = i;
 	}
 	return index === -1 ? 'no-input' : index;
 }
 
-export function isRouter(block: Block | null | undefined): block is Block & { kind: 'read' | 'filter' | 'splitter' } {
-	return block?.kind === 'read' || block?.kind === 'filter' || block?.kind === 'splitter';
+export function isRouter(block: Block | null | undefined): block is Block & { kind: 'query' | 'filter' | 'splitter' } {
+	return block?.kind === 'query' || block?.kind === 'filter' || block?.kind === 'splitter';
 }
 
 export function isSplitter(block: Block | null | undefined) {
@@ -254,7 +256,7 @@ export function isSplitter(block: Block | null | undefined) {
 
 /** By default, send a match left and a miss straight ahead. */
 export function exitFor(block: Block, found: boolean): Direction {
-	if (block.kind === 'read') {
+	if (block.kind === 'query') {
 		const right = clockwise[block.direction];
 		const hit = block.found === opposite[right] ? opposite[right] : right;
 		return found || block.miss === hit ? hit : opposite[hit];
@@ -265,7 +267,7 @@ export function exitFor(block: Block, found: boolean): Direction {
 /** Both outcomes can use the same physical lift. A miss stays a miss,
  * and a rejected write still carries its negative acknowledgement. */
 export function sharedLift(block: Block) {
-	return block.kind === 'read' && exitFor(block, true) === exitFor(block, false);
+	return block.kind === 'query' && exitFor(block, true) === exitFor(block, false);
 }
 
 export function neighbor(index: number, dir: Direction, width: number, size: number) {
@@ -298,14 +300,14 @@ export function returnTile(index: number, direction: Direction, side: Direction,
 	return index + (along === side ? 1 : 2) * stride;
 }
 
-/** Each Call is saved once at the send well. Reserve both adjacent
+/** Each Query is saved once at the send well. Reserve both adjacent
  * tiles even if a result never comes back on that side. */
 export function tileOwners(grid: Grid, width: number) {
 	if (!Number.isInteger(width) || width < 1 || grid.length % width) return;
 	const owners = grid.map((_, i) => i);
 	for (const [i, block] of grid.entries()) {
-		if (block?.kind === 'in' && !perimeter(i, width, grid.length)) return;
-		if (block?.kind !== 'read') continue;
+		if (block?.kind === 'ethernet' && !perimeter(i, width, grid.length)) return;
+		if (block?.kind !== 'query') continue;
 		if (wall(i, width, grid.length) !== block.direction) return;
 		const near = clockwise[block.direction];
 		for (const side of [near, opposite[near]]) {
@@ -322,14 +324,14 @@ export function tileOwners(grid: Grid, width: number) {
 export function coupling(grid: Grid, width: number, index: number, out: Direction) {
 	const from = grid[index];
 	if (isRouter(from) && out === opposite[from.direction]) return 'backwards';
-	if (from?.kind === 'read') {
+	if (from?.kind === 'query') {
 		index = returnTile(index, from.direction, out, width);
 		out = opposite[from.direction];
 	}
 	const next = neighbor(index, out, width, grid.length);
 	const block = grid[next];
 	if (!block) return 'unwired';
-	if (block.kind === 'in' || ((block.kind === 'turn' || block.kind === 'pack' || block.kind === 'query' || block.kind === 'merge') && opposite[out] === block.direction)
+	if (block.kind === 'ethernet' || ((block.kind === 'turn' || block.kind === 'pack' || block.kind === 'merge') && opposite[out] === block.direction)
 		|| (isRouter(block) && out !== block.direction)) return 'backwards';
 	return next;
 }
@@ -356,22 +358,22 @@ export function nextModule(grid: Grid, width: number, index: number, out: Direct
 }
 
 /**
- * Where a walk ends: at a Call that must hear back from storage (`list` when a Query Builder before it asked for
+ * Where a walk ends: at a Query that must hear back from storage (`list` when it is set to fetch the whole page,
  * every row), at a Splitter that sends a second tray another way, at a Merge where the two meet again, at a Reply
  * (`empty` for one that answers without a record), or stopped with a reason.
  */
 export type WalkEnd = { readonly call: number; readonly list?: true } | { readonly split: number } | { readonly merge: number }
 	| { readonly reply: number; readonly empty?: true } | { readonly stop: Stop | 'unsupported' };
 /**
- * Where a stretch starts when not at the In: out of a Call that heard back (`found` whether storage had the row),
+ * Where a stretch starts when not at the Ethernet module: out of a Query that heard back (`found` whether storage had the row),
  * out of a Splitter by its first or second exit, or out of a Merge.
  */
 export type WalkStart = { readonly call: number; readonly found: boolean } | { readonly split: number; readonly way: 0 | 1 }
 	| { readonly merge: number };
 
 /**
- * The modules a tray crosses on a platform, from the In (`from` unset) or from where the last stretch ended, until
- * it reaches the next Call, Splitter or Merge, the Reply or a stop. `value` is what
+ * The modules a tray crosses on a platform, from the Ethernet module (`from` unset) or from where the last stretch ended, until
+ * it reaches the next Query, Splitter or Merge, the Reply or a stop. `value` is what
  * the tray carries, which a Filter tests, and `stamp` the endpoint the request names, which a Filter set to one tests instead. `visited` is the tray's path so far, plain data so a saved run can resume
  * it. `pack` counts the cells up to and through the first Pack on the way: several rows of one answer each cross
  * those, and leave the Pack as one page. This is the one routing rule for every service that runs a platform's modules.
@@ -383,8 +385,6 @@ export function walkModules(grid: Grid, width: number, visited: readonly number[
 	if (!tileOwners(grid, width)) return { cells, outs, end: { stop: 'unwired' } };
 	const path = [...visited];
 	let index: number, out: Direction | undefined, pack: number | undefined;
-	// A Query Builder on the way makes the next Call ask for every row.
-	let list = false;
 	const side = !from ? undefined : 'call' in from ? exitFor(grid[from.call]!, from.found)
 		: 'split' in from ? exitFor(grid[from.split]!, from.way === 0) : grid[from.merge]!.direction;
 	const done = (end: WalkEnd) => ({ cells, outs, side, pack, end });
@@ -392,7 +392,7 @@ export function walkModules(grid: Grid, width: number, visited: readonly number[
 		index = 'call' in from ? from.call : 'split' in from ? from.split : from.merge;
 		out = side;
 	} else {
-		const intake = intakeIndex(grid);
+		const intake = ethernetIndex(grid);
 		if (typeof intake !== 'number') return done({ stop: intake });
 		index = intake;
 	}
@@ -403,14 +403,13 @@ export function walkModules(grid: Grid, width: number, visited: readonly number[
 			path.push(index);
 			const block = grid[index]!;
 			const packs = block.kind === 'pack';
-			if (block.kind === 'read' && cells.length > 1) return done(list ? { call: index, list: true } : { call: index });
+			if (block.kind === 'query' && cells.length > 1) return done(block.page ? { call: index, list: true } : { call: index });
 			if (block.kind === 'reply') return done({ reply: index });
 			if (block.kind === 'empty') return done({ reply: index, empty: true });
 			if (isSplitter(block)) return done({ split: index });
 			if (block.kind === 'merge') return done({ merge: index });
-			if (block.kind === 'query') list = true;
-			else if (packs) pack ??= cells.length;
-			else if (block.kind !== 'in' && block.kind !== 'turn' && block.kind !== 'filter') return done({ stop: 'unsupported' });
+			if (packs) pack ??= cells.length;
+			else if (block.kind !== 'ethernet' && block.kind !== 'turn' && block.kind !== 'filter') return done({ stop: 'unsupported' });
 			const step = { index, arrive: 0, start: 0, end: 0 } as Step;
 			routeStep(step, block, stamp, value);
 			out = step.out ?? (packs ? block.direction : undefined);

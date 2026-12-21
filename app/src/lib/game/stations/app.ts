@@ -15,8 +15,8 @@ import { routeStore, selfFetching, send, stores, targets } from './routing';
  * database. It also does the caller's half of every cache policy: querying the database after a miss, filling
  * the cache with what came back, and updating or deleting a cached copy after an edit commits.
  *
- * A server platform runs its modules: a request walks from the In across the belts to a Call, which is where the
- * server asks for data as above, and on from the Call to the Reply once the answer is back. Its processor does each
+ * A server platform runs its modules: a request walks from the Ethernet module across the belts to a Query, which is where the
+ * server asks for data as above, and on from the Query to the Reply once the answer is back. Its processor does each
  * module's work. A platform without a working path turns requests away with the reason (`modules.ts`).
  */
 export interface ApplicationOperation {
@@ -52,7 +52,7 @@ export class AppStation implements Station {
 			if (walk.end.empty) return k.path.reject(t, at, 'The platform answered without the record.');
 			if (!k.claim(t, at)) return;
 			const want = t.kind === 'edit' ? 1 : t.rows ?? 1, got = t.got ?? 1;
-			if (got < want) return k.path.reject(t, at, 'The page lists ' + got + ' of ' + want + ' rows. A Query Builder before the Call asks for every row.');
+			if (got < want) return k.path.reject(t, at, 'The page lists ' + got + ' of ' + want + ' rows. Set the Query to fetch the whole page.');
 			const stores = t.kind === 'edit' ? 1 : t.sources ?? 1, answered = t.from?.length ?? 0;
 			if (stores > 1 && answered < stores)
 				return k.path.reject(t, at, 'The page needs records from ' + stores + ' stores and carries ' + answered + '.');
@@ -99,7 +99,7 @@ export class AppStation implements Station {
 	}
 
 	/**
-	 * The machines a request may use from `app`: the ones the Call it stands at is cabled to, or every machine the
+	 * The machines a request may use from `app`: the ones the Query it stands at is cabled to, or every machine the
 	 * app has a cable to on a server without modules.
 	 */
 	private reach(t: Trace, app: Machine, k: Kernel) {
@@ -108,7 +108,7 @@ export class AppStation implements Station {
 		return only ? all.filter(n => only.includes(n.id)) : all;
 	}
 
-	/** Asks for the request's data: at a platform's Call, or straight away on a server without modules. */
+	/** Asks for the request's data: at a platform's Query, or straight away on a server without modules. */
 	private call(t: Trace, app: Machine, at: number, _hop: Hop, k: Kernel) {
 		const operation = this.operations[t.op ?? 'page'];
 		if (operation) return operation.route(k, t, app, at);
@@ -116,12 +116,12 @@ export class AppStation implements Station {
 		const reach = this.reach(t, app, k);
 		const cache = cacheFor(reach, t.key);
 		const walk = app.program && t.walk?.node === app.id ? t.walk : undefined;
-		// The Call's statement says what is asked of the store. A save needs the row the request carries.
+		// The Query's statement says what is asked of the store. A save needs the row the request carries.
 		t.statement = callStatement(walk, app);
 		if (t.statement && saving(t) && t.kind !== 'edit')
-			return k.path.reject(t, at, 'This Call saves a row, and the request carries none.');
+			return k.path.reject(t, at, 'This Query saves a row, and the request carries none.');
 		const saves = saving(t);
-		// A Call after a Query Builder asks the database for every row of the page, not just one.
+		// A Query set to fetch the whole page asks the database for every row of it, not just one.
 		t.list = !!walk && 'call' in walk.end && !!walk.end.list && !saves;
 		// A read that already carries its record hands it to the cache to keep: the fill of a cache-aside read.
 		if (cache && !saves && walk?.loaded && t.dataset)
@@ -144,7 +144,7 @@ export class AppStation implements Station {
 	}
 
 	/**
-	 * Who chooses the database for the Call the tray stands at. A server writes to one configured database; a Call
+	 * Who chooses the database for the Query the tray stands at. A server writes to one configured database; a Query
 	 * cabled to another database instead asks that one.
 	 */
 	private asker(t: Trace, app: Machine, reach: readonly Machine[]): Machine {
@@ -155,7 +155,7 @@ export class AppStation implements Station {
 	returned(t: Trace, app: Machine, at: number, reply: ReplyContext, link: InstalledHop, k: Kernel) {
 		if (reply.miss) {
 			const reach = this.reach(t, app, k);
-			// A Call cabled to the cache alone has nowhere else to ask: its tray leaves empty by the miss lift.
+			// A Query cabled to the cache alone has nowhere else to ask: its tray leaves empty by the miss lift.
 			if (callReach(app.program ? t.walk : undefined, app) && !stores(k, app, reach).some(n => n.kind === 'primary'))
 				return this.resume(t, app, at, k, false);
 			// Cache-aside: the cache had no copy, so the app queries its own store and fills the cache afterwards.
@@ -176,23 +176,23 @@ export class AppStation implements Station {
 	}
 
 	/**
-	 * The answer to a platform's Call is back: the tray goes on from the Call's found or miss exit. The platform takes the request
-	 * in again for the next stretch of modules, which ends at the Reply or at another Call. Returns false when the
+	 * The answer to a platform's Query is back: the tray goes on from the Query's found or miss exit. The platform takes the request
+	 * in again for the next stretch of modules, which ends at the Reply or at another Query. Returns false when the
 	 * request is not walking this platform, so the reply goes on back.
 	 */
 	private resume(t: Trace, app: Machine, at: number, k: Kernel, found: boolean, rows = 1) {
 		const walk = app.program ? t.walk : undefined;
 		if (!walk || walk.node !== app.id || !('call' in walk.end)) return false;
 		if (t.failure) {
-			// Storage never answered: the tray waits in the Call and the request ends there.
+			// Storage never answered: the tray waits in the Query and the request ends there.
 			walk.view.stop = 'no-value';
 			walk.view.end = at;
 			return false;
 		}
 		afterCall(walk, app, found, at, rows);
-		// The Call's cable is behind the request now; it re-enters the platform over the cable it came in on.
+		// The Query's cable is behind the request now; it re-enters the platform over the cable it came in on.
 		t.path!.pop();
-		this.carryOn(t, app, at, k, 'Carry the answer on from the Call');
+		this.carryOn(t, app, at, k, 'Carry the answer on from the Query');
 		return true;
 	}
 

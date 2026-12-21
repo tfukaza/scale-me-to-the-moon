@@ -125,14 +125,13 @@ export type BuildingType = keyof typeof buildings;
 
 /** Modules on a server platform. A packet spends `durationMs` in each one. */
 export const modules = {
-	in: { name: 'Intake', durationMs: 7 },
+	ethernet: { name: 'Ethernet', durationMs: 7 },
 	turn: { name: 'Belt / Turn', durationMs: 4 },
 	reply: { name: 'Reply', durationMs: 7 },
 	empty: { name: 'Empty reply', durationMs: 7 },
-	read: { name: 'Call / SQL', durationMs: 10 },
+	query: { name: 'Query', durationMs: 10 },
 	filter: { name: 'Filter', durationMs: 8 },
 	pack: { name: 'Pack / Assembler', durationMs: 8 },
-	query: { name: 'Query Builder', durationMs: 4 },
 	splitter: { name: 'Splitter', durationMs: 8 },
 	merge: { name: 'Merge', durationMs: 0 },
 } satisfies Record<string, ModuleDef>;

@@ -31,9 +31,10 @@ export function moduleProgram(platform: Platform): { grid: Grid; width: number }
 	for (const m of platform.modules) {
 		if ((m.cell.storey ?? 0) !== 0) continue;
 		const block: Block = { kind: m.type as Block['kind'], direction: directionOf[m.direction] };
-		// A Filter set to an endpoint matches the request's stamp; a Call set to a statement asks its store that.
+		// A Filter set to an endpoint matches the request's stamp; a Query set to a statement asks its store that.
 		if (m.type === 'filter' && m.config?.match !== undefined) { block.source = 'stamp'; block.match = m.config.match; }
-		if (m.type === 'read' && m.config?.statement) block.statement = m.config.statement;
+		if (m.type === 'query' && m.config?.statement) block.statement = m.config.statement;
+		if (m.type === 'query' && m.config?.page) block.page = true;
 		grid[m.cell.row * cols + m.cell.col] = block;
 	}
 	return { grid, width: cols };
@@ -104,17 +105,17 @@ export function requestDirection(a: Pick<Machine, 'id' | 'kind'>, b: Pick<Machin
 	if (compatible(b.kind, a.kind)) return [b.id, a.id];
 }
 
-/** Records on the Call a cable plugs into which machine that cable reaches, so the Call asks only there. */
+/** Records on the Query a cable plugs into which machine that cable reaches, so the Query asks only there. */
 function reaches(caller: Machine, cable: Cable, target: string) {
 	const platform = cable.from;
 	if (!caller.program || !(platform instanceof Platform) || platform.id !== caller.id) return;
 	const port = portOf(cable, platform);
-	if (port?.type !== 'read') return;
+	if (port?.type !== 'query') return;
 	const block = caller.program.grid[port.cell.row * platform.grid.cols + port.cell.col];
 	if (block && !block.to?.includes(target)) block.to = [...(block.to ?? []), target];
 }
 
-/** Records on each Call of platform `machine` the machines its cables reach on `floor`. */
+/** Records on each Query of platform `machine` the machines its cables reach on `floor`. */
 export function plugCalls(machine: Machine, floor: Floor) {
 	const platform = floor.get(machine.id);
 	if (!(platform instanceof Platform) || !machine.program) return;
@@ -138,7 +139,7 @@ export function boardOf(floor: Floor, profile: Pick<Board, 'tables' | 'users'> =
 	const board: Board = { nodes, links: [], authorPrimary: true, ...profile };
 	for (const cable of floor.cables()) {
 		const a = byId.get(cable.from.id), b = byId.get(cable.to.id);
-		// On a server platform a cable is a module's connector: without its In or Call it carries nothing.
+		// On a server platform a cable is a module's connector: without its In or Query it carries nothing.
 		const direction = a && b && cableLive(cable) && requestDirection(a, b);
 		if (!direction) continue;
 		reaches(byId.get(direction[0])!, cable, direction[1]);

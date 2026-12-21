@@ -21,7 +21,7 @@
 	import { buildingDef, platformDeck, portsMatch, type BuildingType } from '$lib/game/placeables/catalog';
 	import { playCue, playPull } from '$lib/audio/cues';
 	import type { CableRecord, PartConfig, PlaneRecord } from '$lib/game/placeables/defs';
-	import { edgeSeat, handSeat, intakeSeat, seatCell } from '../../floor/cable/cable';
+	import { edgeSeat, handSeat, ethernetSeat, seatCell } from '../../floor/cable/cable';
 	import type { ModuleType } from '$lib/game/placeables/catalog';
 	import { machines } from '$lib/game/service/topology';
 	import { liveCourse } from '$lib/campaign/course';
@@ -218,7 +218,7 @@
 			if (b instanceof Platform) for (const m of b.modules) {
 				fitted.add(m.type);
 				fittedCount.set(m.type, (fittedCount.get(m.type) ?? 0) + 1);
-				if (m.type === 'read' && m.config?.statement) asks.add(m.config.statement.verb);
+				if (m.type === 'query' && m.config?.statement) asks.add(m.config.statement.verb);
 				if (m.type === 'filter' && m.config?.match !== undefined) matches.add(m.config.match);
 			}
 		}
@@ -326,28 +326,28 @@
 		if (typeof result === 'string') result = live.connect(b, a, 'cable', seats && { from: seats.to, to: seats.from });
 		if (typeof result === 'string') return say(result);
 		const inverse: FloorCommand[] = [{ kind: 'disconnect', id: result.id }];
-		// A cable that brings requests into a server platform plugs into its In module: the In appears where it lands.
+		// A cable that brings requests into a server platform plugs into its Ethernet module: the Ethernet module appears where it lands.
 		const cable = live.floor.cables().find(c => c.id === result.id);
 		const host = cable?.to;
-		if (cable && host instanceof Platform && !intakeSeat(host)) {
+		if (cable && host instanceof Platform && !ethernetSeat(host)) {
 			const { col, row, inward } = seatCell(host, cable.seats?.to ?? edgeSeat(host, cable.from.at));
-			if (!moduleAt(host, col, row) && typeof live.mount(host.id, 'in', { col, row }, inward) !== 'string')
+			if (!moduleAt(host, col, row) && typeof live.mount(host.id, 'ethernet', { col, row }, inward) !== 'string')
 				inverse.unshift({ kind: 'unmount', id: host.id + '/' + col + ',' + row, host: host.id });
 		}
-		// A cable out of a platform to storage plugs into a Call: the Call appears on the edge cell it leaves from,
-		// when a Call fits there (it faces out through its wall and needs the two cells beside it free).
+		// A cable out of a platform to storage plugs into a Query: the Query appears on the edge cell it leaves from,
+		// when a Query fits there (it faces out through its wall and needs the two cells beside it free).
 		const caller = cable?.from;
 		if (cable && caller instanceof Platform && !portOf(cable, caller)) {
 			const { col, row } = seatCell(caller, cable.seats?.from ?? edgeSeat(caller, cable.to.at));
 			const { cols, rows } = caller.grid, index = row * cols + col;
-			const call = seated({ kind: 'read', source: 'storage', direction: 3 }, index, cols, rows, 0);
+			const call = seated({ kind: 'query', source: 'storage', direction: 3 }, index, cols, rows, 0);
 			const grid = [...moduleProgram(caller).grid];
 			grid[index] = call;
 			if (!moduleAt(caller, col, row) && tileOwners(grid, cols)) {
 				const { type, direction } = mounting(call);
 				if (typeof live.mount(caller.id, type, { col, row }, direction) !== 'string')
 					inverse.unshift({ kind: 'unmount', id: caller.id + '/' + col + ',' + row, host: caller.id });
-			} else say('A Call does not fit on that edge cell, so the cable carries nothing yet. Fit a Call where it plugs in.');
+			} else say('A Query does not fit on that edge cell, so the cable carries nothing yet. Fit a Query where it plugs in.');
 		}
 		undo.push(inverse);
 		snapshot = live.world.snapshot();
@@ -443,21 +443,21 @@
 		playCue('snap');
 	}
 
-	/** Moves a platform's In module to another edge cell. The cable plugged into it moves with it. */
+	/** Moves a platform's Ethernet module to another edge cell. The cable plugged into it moves with it. */
 	function moveIntake(platform: Platform, to?: { col: number; row: number; inward: 'right' | 'down' | 'left' | 'up' }) {
-		const intake = platform.modules.find(m => m.type === 'in' && !m.cell.storey);
+		const intake = platform.modules.find(m => m.type === 'ethernet' && !m.cell.storey);
 		if (!intake || !to || (intake.cell.col === to.col && intake.cell.row === to.row)) return;
 		if (moduleAt(platform, to.col, to.row)) return say('Another module stands on that cell');
 		const host = platform.id, id = host + '/' + to.col + ',' + to.row;
-		act([{ kind: 'unmount', id: intake.id, host }, { kind: 'mount', id, host, type: 'in', cell: { col: to.col, row: to.row }, direction: to.inward }],
-			[{ kind: 'unmount', id, host }, { kind: 'mount', id: intake.id, host, type: 'in', cell: intake.cell, direction: intake.direction }]);
+		act([{ kind: 'unmount', id: intake.id, host }, { kind: 'mount', id, host, type: 'ethernet', cell: { col: to.col, row: to.row }, direction: to.inward }],
+			[{ kind: 'unmount', id, host }, { kind: 'mount', id: intake.id, host, type: 'ethernet', cell: intake.cell, direction: intake.direction }]);
 		playCue('connect');
 	}
 
 	/** A press either pans the floor (on empty deck), pulls a cable out of the building under it, or, with a server
 	 * platform armed, drags out the platform's rectangle from the cell it started on. */
 	let drag: { x: number; y: number; pan: { x: number; y: number }; moved: boolean; from?: string; corner?: PlaneRecord; at?: PlaneRecord;
-		/** A press on a platform's In module slides the In (and the cable plugged into it) along the platform's edge. */
+		/** A press on a platform's Ethernet module slides the Ethernet module (and the cable plugged into it) along the platform's edge. */
 		intake?: { platform: Platform; to?: { col: number; row: number; inward: 'right' | 'down' | 'left' | 'up' } } } | undefined;
 	/** Server platforms are dragged out between 3 and 8 cells a side; both end cells count. */
 	const platformSide = { min: 3, max: 8 };
@@ -483,7 +483,7 @@
 		const corner = tool.kind === 'build' && sized(tool.type) ? cellOf(deck) : undefined;
 		const host = tool.kind === 'select' && !armed && under ? live.floor.get(under) : undefined;
 		const pressed = host instanceof Platform ? moduleCell(host, top) : undefined;
-		const intake = host instanceof Platform && pressed && moduleAt(host, pressed.col, pressed.row)?.type === 'in' ? { platform: host } : undefined;
+		const intake = host instanceof Platform && pressed && moduleAt(host, pressed.col, pressed.row)?.type === 'ethernet' ? { platform: host } : undefined;
 		drag = { x: e.clientX, y: e.clientY, pan: { ...pan }, moved: false, from: intake ? undefined : from, corner, at: deck, intake };
 		if (corner && tool.kind === 'build') ghost = rectangle(tool.type, corner, corner);
 	}
@@ -505,7 +505,7 @@
 			if (!changed) return;
 			const taken = moduleAt(platform, target.col, target.row);
 			drag.intake.to = target;
-			cellHover = { at: platform.at, cols, rows, tiles: [target.row * cols + target.col], ok: !taken || taken.type === 'in' };
+			cellHover = { at: platform.at, cols, rows, tiles: [target.row * cols + target.col], ok: !taken || taken.type === 'ethernet' };
 			playCue('snap');
 			return;
 		}
@@ -522,7 +522,7 @@
 				const target = buildingAt(live.floor, view, 1, b => fits(from, b.id)), to = target?.id;
 				// Each building chooses its own seat: a platform the edge cell under the pointer, others the closest edge.
 				const source = live.floor.get(from);
-				const fromSeat = source && drag.at ? handSeat(source, drag.at) : undefined, toSeat = target ? (target instanceof Platform && intakeSeat(target)) || handSeat(target, deck) : undefined;
+				const fromSeat = source && drag.at ? handSeat(source, drag.at) : undefined, toSeat = target ? (target instanceof Platform && ethernetSeat(target)) || handSeat(target, deck) : undefined;
 				const seats = fromSeat || toSeat ? { ...(fromSeat ? { from: fromSeat } : {}), ...(toSeat ? { to: toSeat } : {}) } : undefined;
 				const moved = seats?.to && (seats.to.side !== lead?.seats?.to?.side || seats.to.cell !== lead?.seats?.to?.cell);
 				if (to && (to !== lead?.to || moved)) playCue('snap');
@@ -648,7 +648,7 @@
 		void version;
 		const platform = inspected?.building;
 		const module = platform instanceof Platform && !armed ? platform.modules.find(m => m.id === moduleSelected) : undefined;
-		return module && (module.type === 'read' || module.type === 'filter') ? { id: module.id, host: platform!.id, type: module.type, config: module.config } : undefined;
+		return module && (module.type === 'query' || module.type === 'filter') ? { id: module.id, host: platform!.id, type: module.type, config: module.config } : undefined;
 	});
 	/** The cell of the module whose settings show, marked on the platform. */
 	const moduleMark = $derived.by((): LiveView['cell'] => {

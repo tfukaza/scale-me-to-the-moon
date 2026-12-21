@@ -3,11 +3,11 @@
 	import { sqlOf, type Statement, type TableDef, type Verb } from '$lib/game/resources/statement';
 
 	/**
-	 * How one fitted module is set: what a Call asks its store, or which requests a Filter picks out. It shows what
+	 * How one fitted module is set: what a Query asks its store, or which requests a Filter picks out. It shows what
 	 * the floor declares (its tables and the endpoints its requests name) and reports the choice; the floor applies it.
 	 */
-	let { type, config, tables, endpoints, onconfigure, legend = 'This Call asks' }: {
-		/** The module's type: `read` for a Call, `filter` for a Filter. */
+	let { type, config, tables, endpoints, onconfigure, legend = 'This Query asks' }: {
+		/** The module's type: `read` for a Query, `filter` for a Filter. */
 		type: string;
 		config?: PartConfig;
 		tables: readonly TableDef[];
@@ -36,7 +36,7 @@
 	}
 </script>
 
-{#if type === 'read' && table}
+{#if type === 'query' && table}
 	<fieldset class="settings" data-ui="module.statement">
 		<legend>{legend}</legend>
 		<div class="row" role="group" aria-label="Statement">

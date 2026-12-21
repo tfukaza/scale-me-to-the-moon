@@ -4,7 +4,7 @@
 import { Platform, type Building, type Cable } from '../../game/placeables/entities';
 import type { CableRecord, CableSeat, PlaneRecord } from '../../game/placeables/defs';
 import type { LightSample } from './cable-pulse';
-import { intakeOf, moduleSeat, portOf, seatCell } from '../../game/placeables/ports';
+import { ethernetOf, moduleSeat, portOf, seatCell } from '../../game/placeables/ports';
 import type { Point } from '../../game/polyline';
 import { fiber, fiberColors } from './fiber';
 import { ethernetArt } from './ethernet-jack';
@@ -53,22 +53,22 @@ function seatJack(b: Building, seat: CableSeat) {
 	return { wall, lead, alongU };
 }
 
-/** The seat of a platform's In module: a cable that brings requests into the platform plugs in there, so moving the
+/** The seat of a platform's Ethernet module: a cable that brings requests into the platform plugs in there, so moving the
  * In moves the plug with it. */
-export function intakeSeat(platform: Platform): CableSeat | undefined {
-	const intake = intakeOf(platform);
+export function ethernetSeat(platform: Platform): CableSeat | undefined {
+	const intake = ethernetOf(platform);
 	return intake && moduleSeat(intake);
 }
 export { seatCell };
 
 /** Deck points from one building to another building or to a free deck point. An end without a seat of its own
  * takes the seat facing the other end (that end's seat when it has one). A cable's `to` end feeds requests into it,
- * so on a platform with an In module it plugs into the In. */
+ * so on a platform with an Ethernet module it plugs into the Ethernet module. */
 function route(from: Building, to: Building | PlaneRecord, seats?: CableRecord['seats']) {
 	const end = 'footprint' in to ? box(to) : point(to);
-	const toSeat = (to instanceof Platform && intakeSeat(to)) || seats?.to;
+	const toSeat = (to instanceof Platform && ethernetSeat(to)) || seats?.to;
 	const far = 'footprint' in to && toSeat ? seatJack(to, toSeat) : undefined;
-	// A cable out of a platform with no seat of its own plugs into the Call that carries it.
+	// A cable out of a platform with no seat of its own plugs into the Query that carries it.
 	const call = !seats?.from && 'footprint' in to ? portOf({ from, to, seats }, from) : undefined;
 	const out = seatJack(from, seats?.from ?? (call && moduleSeat(call)) ?? edgeSeat(from, far ? far.lead : end));
 	const pts = [out.wall, out.lead];

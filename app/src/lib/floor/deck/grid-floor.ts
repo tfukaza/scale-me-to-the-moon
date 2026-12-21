@@ -1,9 +1,9 @@
-import { opposite, exitFor, coupling, tileOwners, clockwise, returnTile, isRouter, waitingIntake, type Block, type Direction, type Grid, type Trace } from '../../game/resources/module-grid';
+import { opposite, exitFor, coupling, tileOwners, clockwise, returnTile, isRouter, waitingEthernet, type Block, type Direction, type Grid, type Trace } from '../../game/resources/module-grid';
 import { aperture } from '../buildings/cargo';
 import { settledQueueShutter } from '../buildings/vault';
 import { WorkshopCamera, halfTile } from '$lib/floor/camera/workshop-camera';
 import { Platform } from '../../game/placeables/entities';
-import { type QueryOptions, claimStaging, commitLamps, coupled, departureStaging, followStaging, gridDrives, inBelt, intakeInlet, liftDepth, mergeTrays, outBelt, packRack, packTrays, refusedPackMotion, trainMotion, type Drive, type GridMotion } from './grid-motion';
+import { type QueryOptions, claimStaging, commitLamps, coupled, departureStaging, followStaging, gridDrives, inBelt, ethernetInlet, liftDepth, mergeTrays, outBelt, packRack, packTrays, refusedPackMotion, trainMotion, type Drive, type GridMotion } from './grid-motion';
 import { elapsedFrames } from '../../ui/animation-frames';
 import { gridCargo as cargo, gridLoad, kitFrame, pipeFrame } from './grid-cargo';
 import frames from './module-grid.json';
@@ -16,30 +16,32 @@ const verticalScale = Math.sqrt(1 - (halfTile.y / halfTile.x) ** 2);
 const folios = [0, 1, 2, 3, 4].map(n => ({ frame: 28 + n, height: (1.4 + 3.2 * n) * verticalScale }));
 const sheet = '/machines/module-grid.webp';
 export { sheet as moduleArt };
-export const intakeShutterArt = '/machines/intake-shutters.png';
+export const ethernetShutterArt = '/machines/intake-shutters.png';
 export const packHatchArt = '/machines/pack-hatch.png';
 const atlas: Record<string, number[]> = frames;
 export async function gridArt() {
 	const images: Record<string, HTMLImageElement> = {};
-	const urls = [sheet, cargo, intakeShutterArt, packHatchArt];
+	const urls = [sheet, cargo, ethernetShutterArt, packHatchArt];
 	await Promise.all(urls.map(async url => {
 		const image = new Image();
 		image.src = url;
 		await image.decode();
 		images[url] = image;
 	}));
-	return { images, cargo: images[cargo], atlas: images[sheet], shutters: images[intakeShutterArt] };
+	return { images, cargo: images[cargo], atlas: images[sheet], shutters: images[ethernetShutterArt] };
 }
 type Art = Awaited<ReturnType<typeof gridArt>>;
 type Pen = CanvasRenderingContext2D;
 
 // All parts of one machine share the camera and foot of its casting.
 // Wiring selects painted ports. Motion is sampled separately per actuator.
+// The module sheet still names Ethernet and Query by the Ethernet module and Query they were baked as, until it is rebaked.
+const sheetKind: Partial<Record<Block['kind'], string>> = { ethernet: 'in', query: 'read' };
 function casting(block: Block | null, inputs = 0) {
 	if (!block) return 'socket:0:0';
-	const kind = block.kind;
-	if (kind === 'read') return kind + ':' + block.direction + ':0';
-	if (kind === 'filter' || kind === 'splitter') {
+	const kind = sheetKind[block.kind] ?? block.kind;
+	if (block.kind === 'query') return kind + ':' + block.direction + ':0';
+	if (block.kind === 'filter' || block.kind === 'splitter') {
 		// The two results pick lanes relative to the physical inlet.
 		const found = (exitFor(block, true) + 4 - block.direction) % 4;
 		const miss = (exitFor(block, false) + 4 - block.direction) % 4;
@@ -65,7 +67,7 @@ function paintPackRefusal(ctx: Pen, image: CanvasImageSource | undefined, facing
 }
 
 function selector(block: Block | null, key: string, query?: QueryOptions) {
-	if (!block?.query || (block.kind !== 'read' && block.kind !== 'query')) return;
+	if (!block?.query || block.kind !== 'query') return;
 	const { field, and } = block.query;
 	// Each physical slot belongs to a field, independent of fit order.
 	// Unbound stock has both slots empty.
@@ -84,7 +86,7 @@ function selector(block: Block | null, key: string, query?: QueryOptions) {
 
 function stockCells(block: Block | null, inputs = 0) {
 	const machine = registerMachine(block, inputs);
-	if (block?.kind !== 'read') return [{ machine, x: 0, y: 0 }];
+	if (block?.kind !== 'query') return [{ machine, x: 0, y: 0 }];
 	const dir = clockwise[block.direction];
 	const x = (dir === 0 || dir === 3 ? 2 : -2) * halfTile.x;
 	const y = (dir < 2 ? 2 : -2) * halfTile.y;
@@ -194,7 +196,7 @@ export function registerMachine(block: Block | null, inputs: number, query?: Que
 		layers.push(layer);
 		controls.set(part, layer);
 	}
-	const intake = block?.kind === 'in' ? inlet ?? block.direction : undefined;
+	const intake = block?.kind === 'ethernet' ? inlet ?? block.direction : undefined;
 	const berth = intake === undefined ? undefined : atlas['intake-berth:' + intake];
 	// A side outlet takes the shoulder on its side. The instrument uses
 	// the other one, in the same frame as the exterior approach.
@@ -226,10 +228,10 @@ export function paintCasting(ctx: Pen, art: Pick<Art, 'atlas'> & Partial<Pick<Ar
 	}
 	if (keys) stamp(ctx, art, keys.strip, keys.pose, x, y);
 	if (berth) stamp(ctx, art, berth, 0, x, y);
-	if (shutter !== null && mount) paintIntakeShutters(ctx, art.shutters, mount, x, y, shutter);
+	if (shutter !== null && mount) paintEthernetShutters(ctx, art.shutters, mount, x, y, shutter);
 }
 
-export function paintIntakeShutters(ctx: Pen, art: Art['shutters'] | undefined, mount: typeof shutterMounts[number],
+export function paintEthernetShutters(ctx: Pen, art: Art['shutters'] | undefined, mount: typeof shutterMounts[number],
 	x: number, y: number, pose: number) {
 	if (art) ctx.drawImage(art, mount.column * 56, pose * 64, 56, 64, x - 28, y - 42, 56, 64);
 }
@@ -253,7 +255,7 @@ function drawbar(ctx: Pen, x: number, y: number, u: number, v: number) {
 	}
 }
 
-/** Resolve the shared belt joints and all three seats of each Call once
+/** Resolve the shared belt joints and all three seats of each Query once
  * at installation. Fixed handlers and editors use the same rim as replay. */
 export function gridCastings(grid: Grid, width: number, query?: QueryOptions) {
 	const inputs = grid.map(() => 0);
@@ -262,7 +264,7 @@ export function gridCastings(grid: Grid, width: number, query?: QueryOptions) {
 	function attach(index: number, out: Direction) {
 		const next = coupling(grid, width, index, out);
 		const from = grid[index]!;
-		const call = from.kind === 'read';
+		const call = from.kind === 'query';
 		const connected = typeof next === 'number';
 		const origin = call ? returnTile(index, from.direction, out, width) : index;
 		const side = call ? opposite[from.direction] : out;
@@ -284,7 +286,7 @@ export function gridCastings(grid: Grid, width: number, query?: QueryOptions) {
 	const owners = tileOwners(grid, width)!;
 	const cells = grid.map((b, i) => {
 		if (owners[i] === i) {
-			const inlet = b?.kind === 'in' ? intakeInlet(i, b.direction, width, grid.length) : undefined;
+			const inlet = b?.kind === 'ethernet' ? ethernetInlet(i, b.direction, width, grid.length) : undefined;
 			return registerMachine(b, inputs[i], query, undefined, inlet);
 		}
 		const call = grid[owners[i]]!;
@@ -308,7 +310,7 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 	const { w, h, centers, order, width } = layout;
 	const { images } = art;
 	const { cells, inputs, owners, outlets, belts } = gridCastings(grid, width, query);
-	const lamps = paired && grid.map((b, i) => b?.kind === 'read' ? {
+	const lamps = paired && grid.map((b, i) => b?.kind === 'query' ? {
 		strip: atlas[casting(b) + ':proof'], signal: commitLamps(i, b.source === 'paired', traces),
 	} : undefined);
 	const racks = grid.map((b, i) => b?.kind === 'pack' ? packRack(i, traces, grid).sample : undefined);
@@ -325,7 +327,7 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 		return [{ x, y, mount, index, depth: y + mount.depth }];
 	}).sort((a, b) => a.depth - b.depth);
 	const paintRegister = ({ x, y, mount, index }: typeof registers[number]) =>
-		paintIntakeShutters(ctx, art.shutters, mount, x, y, settledQueueShutter(intakeWaiting[index]));
+		paintEthernetShutters(ctx, art.shutters, mount, x, y, settledQueueShutter(intakeWaiting[index]));
 	const drives: Drive[] = [];
 	const loads: GridMotion[] = [];
 	const holding = new Map<number, GridMotion>();
@@ -368,7 +370,7 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 			// A solo replay can freeze on a broken contact. During a rush
 			// its error stays on the ticket after the slot changes hands.
 			if (now < trace.at || (traces.length > 1 && now > trace.end && !trace.parkedAtPack && !trace.parkedAtMerge)) continue;
-			const waiting = waitingIntake(grid, trace, now);
+			const waiting = waitingEthernet(grid, trace, now);
 			if (waiting !== undefined && intakeWaiting[waiting] < 3 && !buffered.has(trace.id)) {
 				intakeWaiting[waiting]++;
 				buffered.add(trace.id);

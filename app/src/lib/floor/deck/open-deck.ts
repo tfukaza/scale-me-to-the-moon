@@ -1,6 +1,6 @@
 import { exitFor, sharedLift, returnTile, tileOwners, type Grid, type Trace } from '../../game/resources/module-grid';
 import { spillMotion } from './grid-motion';
-import { conveyorPhase, gridLayout, gridPainter, intakeShutterArt, moduleArt, packHatchArt, paintDeckEdge, paintDeckLoadWindow } from './grid-floor';
+import { conveyorPhase, gridLayout, gridPainter, ethernetShutterArt, moduleArt, packHatchArt, paintDeckEdge, paintDeckLoadWindow } from './grid-floor';
 import { serviceDeckRise } from '../camera/deck-grid';
 import { gridCargo } from './grid-cargo';
 import { halfTile } from '$lib/floor/camera/workshop-camera';
@@ -41,13 +41,13 @@ export function deckMount(grid: Grid, width: number) {
 	const labels = owners.map((owner, i) => {
 		const block = grid[owner];
 		if (!block) return 'Vacant';
-		if (block.kind === 'in') return 'Intake';
+		if (block.kind === 'ethernet') return 'Ethernet';
 		if (block.kind === 'turn') return 'Conveyor';
 		if (block.split) return 'Split';
-		if (block.kind !== 'read') return block.kind;
+		if (block.kind !== 'query') return block.kind;
 		const hit = returnTile(owner, block.direction, exitFor(block, true), width);
 		const port = i === owner ? 'Send' : sharedLift(block) ? i === hit ? 'Shared return' : 'Idle lift' : i === hit ? 'Hit return' : 'Miss return';
-		return port + ' · ' + (block.source ?? 'Call');
+		return port + ' · ' + (block.source ?? 'Query');
 	});
 	return { owners, labels, center, layout };
 }
@@ -64,7 +64,7 @@ export function deckCellOffset(cols: number, rows: number, index: number) {
 
 export type MountedDeck = { program: OpenDeck; mount: NonNullable<ReturnType<typeof deckMount>> };
 
-export const deckAssets = [moduleArt, gridCargo, supportArt, intakeShutterArt, packHatchArt] as const;
+export const deckAssets = [moduleArt, gridCargo, supportArt, ethernetShutterArt, packHatchArt] as const;
 const storeyPitch = Math.round(tierRise / 3);
 export const storeyRise = (storeys = 1) => (storeys - 1) * storeyPitch;
 type DeckArt = Parameters<typeof gridPainter>[1];
@@ -141,9 +141,9 @@ export function deckRenderer(image: (url: string) => HTMLImageElement | undefine
 	return (ctx: CanvasRenderingContext2D, x: number, y: number, now: number, still: boolean,
 		program: DeckProgram, open?: MountedDeck, belt = conveyorPhase(now, still), offline = false, spills?: TraySpill[]) => {
 		if (!art) {
-			const atlas = image(moduleArt), cargo = image(gridCargo), shutters = image(intakeShutterArt), hatch = image(packHatchArt);
+			const atlas = image(moduleArt), cargo = image(gridCargo), shutters = image(ethernetShutterArt), hatch = image(packHatchArt);
 			if (!atlas || !cargo || !shutters || !hatch) return false;
-			art = { atlas, cargo, shutters, images: { [moduleArt]: atlas, [gridCargo]: cargo, [intakeShutterArt]: shutters, [packHatchArt]: hatch } };
+			art = { atlas, cargo, shutters, images: { [moduleArt]: atlas, [gridCargo]: cargo, [ethernetShutterArt]: shutters, [packHatchArt]: hatch } };
 		}
 		const { grid, width, storeys = 1 } = program;
 		let fitted = fittings.get(grid);
