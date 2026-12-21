@@ -386,7 +386,7 @@ export class Factory {
 	}
 	promote(n: Machine) { return this.records.promote(n); }
 	inspectRouting(n: Machine) {
-		const graph = new Connections(this.board, null, id => this.offline(id));
+		const graph = new Connections(this.board, id => this.offline(id));
 		return graph.inspect(n, n.kind === 'replica' ? this.records.read(n, 0)?.version : undefined);
 	}
 	machineSnapshot(n: Machine) {
@@ -967,14 +967,14 @@ export class Factory {
 	/** Reads the installed board into the routes in force, and those in force while the incident's target is out. */
 	private route() {
 		this.graph = new Connections(this.board);
-		this.faultGraph = this.incident ? new Connections(this.board, null, id => this.faults.strikes(id)) : this.graph;
+		this.faultGraph = this.incident ? new Connections(this.board, id => this.faults.strikes(id)) : this.graph;
 		this.outageGraphs.clear();
 	}
 	/** The routes in force while `outage`'s site is down, read once per routing change. */
 	private readonly outageGraphs = new Map<SiteOutage, Connections>();
 	private outageGraph(outage: SiteOutage) {
 		let graph = this.outageGraphs.get(outage);
-		if (!graph) this.outageGraphs.set(outage, graph = new Connections(this.board, null, undefined, id => outage.machines.has(id)));
+		if (!graph) this.outageGraphs.set(outage, graph = new Connections(this.board, undefined, id => outage.machines.has(id)));
 		return graph;
 	}
 	private openSecond(traffic: 'live' | 'manual'): SecondPlan {

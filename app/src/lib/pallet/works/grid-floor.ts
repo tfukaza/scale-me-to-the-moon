@@ -5,7 +5,7 @@ import { WorkshopCamera, halfTile } from '$lib/render/workshop-camera';
 import { Platform } from '../../game/placeables/entities';
 import { type QueryOptions, claimStaging, commitLamps, coupled, departureStaging, followStaging, gridDrives, inBelt, intakeInlet, liftDepth, mergeTrays, outBelt, packRack, packTrays, refusedPackMotion, trainMotion, type Drive, type GridMotion } from './grid-motion';
 import { elapsedFrames } from '../../ui/animation-frames';
-import { gridCargo as cargo, gridLoad, kitFrame, pipeFrame, renditionFrame } from './grid-cargo';
+import { gridCargo as cargo, gridLoad, kitFrame, pipeFrame } from './grid-cargo';
 import frames from './module-grid.json';
 
 export { kitFrame };
@@ -358,7 +358,6 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 						hatches[clearance.index] = clearance.opening;
 						const pallet = clearance.pallet;
 						if (pallet) {
-							if (!pallet.receipt && pallet.value === trace.initial) pallet.rendition = renditionFrame(trace.submission);
 							loads.push(pallet);
 							if (trace === focus) followed = pallet;
 						}
@@ -380,7 +379,6 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 			const car = trainMotion(trace, now, layout.stride, grid, width, loads, drives);
 			if (trace === focus && car) followed = car;
 			if (pallet) {
-				if (!pallet.receipt && pallet.value === trace.initial) pallet.rendition = renditionFrame(trace.submission);
 				if (pallet.filing !== undefined) {
 					if (reduced) pallet.lift = 0;
 					else hatches[pallet.index] = Math.min(1, 4 * pallet.filing);
@@ -478,12 +476,12 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 				// Off the belt's end there is no well to sink into: the tray tips over the edge and drops in the open.
 				const alpha = ctx.globalAlpha;
 				ctx.globalAlpha = alpha * Math.max(0, 1 + pallet.lift / (liftDepth * 1.6));
-				gridLoad(ctx, art.cargo, pallet.rendition ?? frame, x, y + Math.round(-pallet.lift), false);
+				gridLoad(ctx, art.cargo, frame, x, y + Math.round(-pallet.lift), false);
 				ctx.globalAlpha = alpha;
 			} else if (pallet.spilling === 'stall') {
 				// Jammed against a module that will not take it: the tray judders in place.
-				gridLoad(ctx, art.cargo, pallet.rendition ?? frame, x + (Math.floor(now / 0.6) % 2 ? 1 : -1), y, false);
-			} else drawLoad(ctx, art.cargo, pallet.rendition ?? frame, x, y, pallet.lift + (filing ? rise : 0), pallet === followed);
+				gridLoad(ctx, art.cargo, frame, x + (Math.floor(now / 0.6) % 2 ? 1 : -1), y, false);
+			} else drawLoad(ctx, art.cargo, frame, x, y, pallet.lift + (filing ? rise : 0), pallet === followed);
 			if (filing)
 				paintPackHatch(ctx, hatchArt, grid[pallet.index]!.direction, hatches[pallet.index], center.x, center.y, true);
 			const jaw = cells[pallet.index].jaw, pose = jawPoses[pallet.index];

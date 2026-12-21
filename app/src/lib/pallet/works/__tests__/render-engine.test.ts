@@ -1,7 +1,6 @@
 import { clampPlacement, footprintOf, project, rimEdge, socketRadius } from '../../../factory/isometric';
 import { gridMachine, footprintRadius, occupiedAt, tileSize, type Machine } from '../../../factory/topology';
 import { expect, it } from 'vitest';
-import { inspectOrder, piece, requestSlip } from '../../../game/resources/order';
 import { waitingIntake, type Grid, type Trace } from '../../../game/resources/module-grid';
 import type { AddressLookup } from '../../../game/infrastructure/regions';
 import { socketRise } from '../../../factory/floor-cable';

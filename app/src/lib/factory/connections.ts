@@ -1,7 +1,5 @@
 import { RegionalNetwork, regionOf, connects } from '../game/infrastructure/regions';
-import { backbonePaths } from './components/backbone-paths';
 import { compatible, cableMismatch, type Board, type Machine } from './topology';
-import type { WorldIncident } from './world-events';
 
 export interface InstalledHop {
 	from: string;
@@ -24,8 +22,7 @@ export class Connections {
 	private forwarding = new Map<string, Machine[]>();
 	constructor(
 		board: Board,
-		incident: WorldIncident | null = null,
-		offline = (id: string) => incident?.kind === 'app-outage' && incident.target === id,
+		offline: (id: string) => boolean = () => false,
 		/** Machines every route leaves out, such as a site without power once health checks have noticed. */
 		gone: (id: string) => boolean = () => false,
 	) {
@@ -44,8 +41,6 @@ export class Connections {
 			return false;
 		};
 		for (const [from, to, id, replyPolicy] of board.links) {
-			if (id && id === incident?.wireId) continue;
-			if (incident?.kind === 'device-down' && (from === incident.target || to === incident.target)) continue;
 			if (gone(from) || gone(to)) continue;
 			const dest = nodes.get(to);
 			const source = nodes.get(from);
@@ -70,20 +65,6 @@ export class Connections {
 					rejected: true,
 				});
 				continue;
-			}
-			if (incident?.kind === 'backbone-isolation') {
-				const source = nodes.get(from);
-				if (source?.kind === 'client') {
-					const paths = backbonePaths(
-						true,
-						!!source.externalAuthority,
-						dest.kind === 'router' && !!dest.independentTransit,
-					);
-					if (!paths.dns || !paths.secondary) {
-						this.cables.delete(from + '>' + to);
-						continue;
-					}
-				}
 			}
 			const list = this.adjacency.get(from) ?? [];
 			list.push(dest);

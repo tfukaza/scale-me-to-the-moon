@@ -1,28 +1,8 @@
 import { halfTile } from '$lib/render/workshop-camera';
-import { kitInsert, type RequestSlip } from '../../game/resources/order';
 import { labels } from './grid-cargo.json';
 import { pipeColors } from './blueprint-catalog';
 
 export const gridCargo = '/machines/grid-cargo.png';
-
-const singleReel = 33;
-export const fullReel = singleReel + 1;
-export const fullMaster = fullReel + 2;
-export const filmMasterLight = '#9fffd1'; // Matches the proof stripe on the finished reel.
-
-export const fullModel = 38;
-
-/** The submitted data determines the load, independently of the routing
- * stamp. Only a completed operation may light the mint proof. */
-export function renditionFrame(request: RequestSlip | undefined, finished = false) {
-	if (!request?.rendition) return;
-	const pair = request.rendition.media === 'film' ? singleReel : fullModel - 1;
-	return pair + Number(request.order.actual.length > 1) + (finished ? 2 : 0);
-}
-
-export function filmReelLight(request: RequestSlip | undefined) {
-	return renditionFrame(request) === singleReel ? '#58f5ff' : '#ff8250';
-}
 
 /** The pallet foot is the center of a half-tile bed in both views. */
 export function gridLoad(ctx: CanvasRenderingContext2D, image: HTMLImageElement, frame: number, x: number, y: number, followed = false) {
@@ -81,6 +61,18 @@ export function pipeLight(value?: string) {
  * though it never received a program trace on the host. */
 export function dispatchFrame(part: number | undefined, loaded: boolean) {
 	return !loaded ? 0 : part === undefined ? 7 : carrier[part] ?? 7;
+}
+
+const partCount = 6;
+/** A kit's family stamp stays on the ticket. Expose the interchangeable
+ * part only if the actual supplied value contains exactly one beside it.
+ * Unknown shapes and ambiguous bundles stay sealed. No expected revision
+ * or customer entitlement is available to the machinery. */
+function kitInsert(contents?: number, stamp?: number) {
+	if (!contents || stamp === undefined || !Number.isInteger(stamp) || stamp < 0 || stamp >= partCount ||
+		!Number.isInteger(contents) || contents < 1 || contents >= (1 << partCount) || !(contents & (1 << stamp))) return;
+	const insert = contents ^ (1 << stamp);
+	if (insert && (insert & (insert - 1)) === 0) return Math.log2(insert);
 }
 
 export function kitFrame(value?: string, receipt = false, broker = false, stamp?: string) {

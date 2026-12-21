@@ -1,12 +1,10 @@
 import type { Mount } from './tracking';
 import { box, tray, stamp, boxSeat, traySeat } from './cargo';
 import type { Item, Tray } from './yard';
-import type { Mark } from '../game/packet-mark';
 import anchors from './vault.json';
-import { shelfSeats, type VaultMounts } from './vault-mounts';
+import { shelfSeats } from './vault-mounts';
 import { groundOffset } from '$lib/render/workshop-camera';
 import { gridLoad, pipeFrame } from './works/grid-cargo';
-import type { ReplayScale } from '../game/pace';
 
 export const vaultArt = '/machines/pallet-vault.png';
 // Full travel of the hoist and the bolted replica coupling, in native pixels.
@@ -19,41 +17,8 @@ export function settledQueueShutter(waiting: number) {
 	return 3 * Math.min(waiting, 3);
 }
 
-// A queued request is still optical. The three amber shutters on the
-// jamb signal the backlog until a real carrier rises inside the machine.
-export function queueShutter(waiting: readonly Mark[], pace: ReplayScale, screen: number, still: boolean) {
-	const count = Math.min(waiting.length, 3);
-	if (!count || still) return settledQueueShutter(count);
-	const mark = waiting[count - 1];
-	const start = pace.screenAt(mark.at);
-	const duration = mark.until === undefined ? 120 : Math.min(120, (pace.screenAt(mark.until) - start) / 2);
-	const t = duration > 0 ? Math.min(1, Math.max(0, (screen - start) / duration)) : 1;
-	return 3 * (count - 1) + 1 + Math.round(2 * t * (2 - t));
-}
-
 export function drawQueueRegister(ctx: Pen, art: CanvasImageSource, x: number, y: number, step: number) {
 	stamp(ctx, art, x, y, anchors.register[step]);
-}
-
-// The side presses work independently. A read goes in empty and comes out
-// with a clone. A write drops its load inside. A miss stays empty throughout.
-function engaged(job: Mark | undefined, now: number): job is Mark & { until: number } {
-	return job?.until !== undefined && now >= job.at && now < job.until;
-}
-
-export function drawerReach(job: Mark | undefined, now: number, still: boolean) {
-	if (!engaged(job, now)) return 0;
-	const t = (now - job.at) / (job.until - job.at);
-	// One outward stroke on each side of the transfer. Retract behind the
-	// hatch at admission, exchange and release, even for back-to-back work.
-	const entry = t / 0.18;
-	return still ? 5 : Math.round(5 * Math.min(1, entry, (1 - t) / 0.18, Math.abs(t - 0.5) / 0.18));
-}
-
-function drawerLoad(job: Mark, now: number) {
-	if (!engaged(job, now) || job.readMiss) return 0;
-	const received = now - job.at >= (job.until - job.at) / 2;
-	return (job.op === 'write' || job.op === 'copy') !== received ? job.version ?? 0 : 0;
 }
 
 function depth(version?: number) {
@@ -96,44 +61,6 @@ function receiveCargo(
 	if (showTray) tray(ctx, x + u, y + datum + v + traySeat + drop, key, 1, false, carrier === 'write');
 	if (showBox) recordCargo(ctx, x + home[0], y + datum + home[1] + boxSeat + drop, item, art);
 	if (drop) ctx.restore();
-}
-
-export function drawDrives(
-	ctx: Pen,
-	art: HTMLImageElement,
-	mounts: VaultMounts,
-	drives: readonly (Mark | undefined)[],
-	now: number,
-	still: boolean,
-) {
-	// Paint from the bottom up so the next shelf hides the back of the lower one.
-	const { casing, parked, positions } = anchors.magazine;
-	for (let i = 1; i < drives.length && i <= mounts.drawers.length; i++) {
-		const { x, y: base, slots } = mounts.drawers[i - 1];
-		const job = drives[i];
-		stamp(ctx, art, x, base, casing);
-		if (!engaged(job, now)) {
-			stamp(ctx, art, x, base, parked);
-			continue;
-		}
-		// The carriage retracts during the exchange, but this disk is busy
-		// until its reservation ends. Keep its fixed window lit throughout.
-		const reach = drawerReach(job, now, still);
-		const write = job.op === 'write' || job.op === 'copy';
-		stamp(ctx, art, x, base, positions[Number(write)][reach]);
-		const key = job.stockKey ?? job.key;
-		const version = drawerLoad(job, now);
-		if (reach && version) {
-			const { x: u, y: v, runs } = slots[reach - 1];
-			ctx.save();
-			ctx.beginPath();
-			for (let k = 0; k < runs.length; k += 3)
-				ctx.rect(x + runs[k], base + datum + runs[k + 1], runs[k + 2], 1);
-			ctx.clip();
-			box(ctx, u, v, key, version, false, job.kitPart);
-			ctx.restore();
-		}
-	}
 }
 
 function moduleFrame(ctx: Pen, art: CanvasImageSource, x: number, y: number, index: number) {

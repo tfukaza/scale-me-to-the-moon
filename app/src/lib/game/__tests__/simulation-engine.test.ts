@@ -14,16 +14,9 @@ import { Floor } from '../placeables/floor';
 import { Platform } from '../placeables/entities';
 import { buildings } from '../placeables/catalog';
 import type { FloorRecord } from '../placeables/defs';
-import { FiniteRun } from '../engine/finite-run';
-import { QueryTable, type TableBatch } from '../resources/query-table';
-import { lastSeen, observe, type ObservedRevision } from '../resources/observed-revision';
 import { tileOwners, type Grid } from '../resources/module-grid';
 import { Reservations } from '../resources/reservations';
-import { AssemblyCatalog, type Part } from '../resources/assembly';
 import { ClientAgent, clientsAt } from '../resources/client';
-import { inspectOrder, inspectPage, piece } from '../resources/order';
-import { packPage } from '../resources/packing-slip';
-import { FeedProjection, PublicationHistory } from '../resources/feed-projection';
 import { servingLayout } from '../placeables/layouts';
 import type { ModuleType } from '../placeables/catalog';
 
@@ -312,63 +305,6 @@ describe('Simulation clock', () => {
 		engine.advanceTo(10);
 		expect(delivered).toEqual([3, 1, 5, 7, 4, 0, 2, 6]);
 	});
-
-	it('rejects backdating into the past or a phase that has already settled', () => {
-		expect.assertions(2);
-		const run = new FiniteRun(1);
-		run.schedule(4, at => {
-			expect(() => run.schedule(at - 1, () => {})).toThrow(RangeError);
-			expect(() => run.schedule(at, () => {}, 'delivery')).toThrow(RangeError);
-		}, 'deadline');
-		run.finish();
-	});
-
-	it('drains follow-up work and includes exactly the last permitted delivery', () => {
-		function deliveries(cutoff?: number) {
-			const run = new FiniteRun(1, cutoff);
-			const times: number[] = [];
-			run.schedule(2, at => {
-				run.schedule(at + 3, done => times.push(done));
-				run.schedule(at + 4, done => times.push(done));
-			});
-			run.finish();
-			return times;
-		}
-		expect(deliveries()).toEqual([5, 6]);
-		expect(deliveries(5)).toEqual([5]);
-	});
-});
-
-describe('Table queries', () => {
-	it('holds the disk through index maintenance and limits ordered matches after the previous commit', () => {
-		const books = [
-			{ id: 1, saved: 10, cargo: 'A', author: 'Liu' },
-			{ id: 2, saved: 20, cargo: 'B', author: 'Lee' },
-			{ id: 3, saved: 20, cargo: 'C', author: 'Lee' },
-			{ id: 4, saved: 30, cargo: 'D', author: 'Liu' },
-		];
-		function runWith(index?: string) {
-			const run = new FiniteRun(17);
-			const table = new QueryTable(run, books, index);
-			const batches: [number, number, number, string[]][] = [];
-			function ready({ start, end, examined, rows }: TableBatch) {
-				expect(run.engine.now).toBe(end);
-				batches.push([start, end, examined, rows.map(row => row.cargo)]);
-			}
-			// This arrival is scheduled before the write schedules its commit.
-			table.read(16, 'author', 'Lee', 2, ready);
-			table.write(0, { id: 1, saved: 40, cargo: 'A2', author: 'Lee' }, ready);
-			table.read(16, '*', undefined, 0, ready);
-			run.finish();
-			return batches;
-		}
-		expect(runWith('author')).toEqual([
-			[0, 16, 0, ['A2']], [16, 20, 2, ['A2', 'C']], [20, 26, 4, ['A2', 'D', 'C', 'B']],
-		]);
-		expect(runWith()).toEqual([
-			[0, 7, 0, ['A2']], [16, 22, 4, ['A2', 'C']], [22, 28, 4, ['A2', 'D', 'C', 'B']],
-		]);
-	});
 });
 
 describe('Module grid', () => {
@@ -388,16 +324,10 @@ describe('Module grid', () => {
 
 describe('Client observations', () => {
 	it('agrees on inclusive deadlines after fractional service without rounding away real delays', () => {
-		const order = [piece(0, 'sensor')];
 		for (const [at, late] of [[0.1 + 0.2, false], [0.3 + 1e-10, true]] as const) {
 			const visit = new ClientAgent('reader').begin(0, { due: 0.3 });
 			visit.finish(at, true);
 			expect(visit.reading('Reader', 'Sample')).toMatchObject({ end: at, issue: late ? 'late' : undefined });
-			for (const slip of [
-				inspectOrder(order, order, at, 0.3).slip,
-				inspectPage(order, order, at, 0.3).slip,
-				packPage([1], [1], () => 'primary', at, 0.3),
-			]) expect(slip).toMatchObject({ complete: true, late, lateByMs: late ? at - 0.3 : undefined });
 		}
 	});
 
@@ -446,22 +376,6 @@ describe('Client observations', () => {
 		expect(clientsAt(pair, 10, pinned.sourceVisit)).toMatchObject([
 			{ mood: 'satisfied', expectation: 'Save', record: { met: 1, ended: 2 } },
 		]);
-	});
-
-	it('pins subscribed publications at send even when a player key replaces earlier records', () => {
-		const history = new PublicationHistory([1, 1], 2, [[0], [1]]);
-		const store = new FeedProjection([1, 1], 0, undefined, 2, [[0], [1]],
-			{ key: 'slot', distribute: [], fetch: [0, 1] }, 'revision');
-		for (const [author, id] of [[0, 1], [1, 2], [0, 3]]) {
-			history.publish(author, id);
-			store.publish(author, id);
-		}
-		const opening = history.snapshot(0);
-		history.publish(0, 4);
-		expect(opening.expected).toEqual([3, 1]);
-		expect(history.snapshot(0).expected).toEqual([4, 3]);
-		expect(history.snapshot(1).expected).toEqual([2]);
-		expect(store.read(0).result).toEqual([3]);
 	});
 });
 

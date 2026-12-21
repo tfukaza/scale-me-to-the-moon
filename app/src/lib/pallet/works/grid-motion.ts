@@ -8,7 +8,6 @@ export interface QueryOptions {
 }
 
 export interface GridMotion {
-	rendition?: number;
 	index: number;
 	x: number;
 	y: number;

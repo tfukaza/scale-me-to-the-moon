@@ -1,10 +1,7 @@
 
 import { modules, type ModuleType } from '../placeables/catalog';
-import { meetsRevision, type RevisionCheck } from './observed-revision';
 import type { RowBinding } from './row-binding';
 import type { Value } from './rows';
-import type { RequestSlip } from './order';
-import type { CollectionFitting, CollectionAssemblyVisit, ResultLabel } from './collection-assembly';
 
 /** Clockwise from the right. A call faces forward, with its inlet behind. */
 export type Direction = 0 | 1 | 2 | 3;
@@ -12,10 +9,6 @@ export type Block = {
 	/** The roof module this cell holds; its service time comes from the catalog. */
 	kind: ModuleType;
 	direction: Direction;
-	/** A Pack chassis can fit a typed assembly recipe. */
-	assembly?: CollectionFitting;
-	/** A completed Call or Assembler can stamp one named result. */
-	resultLabel?: ResultLabel;
 	source?: string;
 	priority?: boolean;
 	/** A read Call may send a refused request out through its Miss lift. */
@@ -37,7 +30,7 @@ export type Block = {
 	audienceAbove?: number;
 	/** An unconfigured filter tests presence. An empty string is a value. */
 	match?: string;
-	condition?: 'known-revision' | 'multiple-rows' | 'headline-requested';
+	condition?: 'multiple-rows' | 'headline-requested';
 	/** Old layouts and admitted checkpoints encoded Splitter on a Filter. */
 	split?: true;
 	found?: Direction;
@@ -114,8 +107,6 @@ export interface Call {
 	liftAt: number;
 	resume: number;
 	value?: string;
-	resultLabel?: ResultLabel;
-	resultLabelError?: string;
 	/** Printed package. Routes and matching always use the logical value. */
 	cargo?: string;
 	found?: boolean;
@@ -161,17 +152,12 @@ export interface Step {
 	/** The completed output replaces the last input under the closed jaws. */
 	packed?: string;
 	pack?: PackVisit;
-	assembly?: CollectionAssemblyVisit;
 	merge?: { readonly received: number; readonly total: number; readonly lane?: 0 | 1 };
 	matched?: boolean;
 	/** The value presented to an exact-match Filter, even when the pallet is diverted. */
 	valueCheck?: { expected: string; received?: string };
-	/** The actual comparison on a revision Filter, for inspection and replay. */
-	revisionCheck?: RevisionCheck;
-	revisionKind?: 'headline';
 }
 export interface Trace {
-	minimumRevision?: number;
 	/** A write enters the host with a value. A pickup carries only its key. */
 	initial?: string;
 	/** Catalog cargo shown on the incoming pallet. Routing uses initial. */
@@ -203,8 +189,6 @@ export interface Trace {
 	pair?: { readonly local?: number; readonly ack?: number };
 	/** When the request's result was settled, if before the walk's end. */
 	outcome?: { readonly at: number };
-	/** What the customer asked for, for the label on the tray. */
-	submission?: RequestSlip;
 }
 export const clockwise = [1, 2, 3, 0] as const;
 export const opposite = [2, 3, 0, 1] as const;
@@ -223,20 +207,18 @@ export function returnDuration(speed = 1): number {
 	return resumeMs / speed;
 }
 
-function matches(block: Block, stamp: string | undefined, value: string | undefined, revisions?: RevisionCheck): boolean {
-	if (block.condition === 'known-revision') return revisions !== undefined && meetsRevision(revisions);
+function matches(block: Block, stamp: string | undefined, value: string | undefined): boolean {
 	const field = block.source === 'stamp' ? stamp : value;
 	return block.match === undefined ? field !== undefined : field === block.match;
 }
 
 // Resolve the local outlet from this ticket as it arrives. Mid-stroke
 // replay can then follow a turn or diverter before its CPU work ends.
-export function routeStep(step: Step, block: Block, stamp?: string, value?: string, revisions?: RevisionCheck, rows?: number,
+export function routeStep(step: Step, block: Block, stamp?: string, value?: string, rows?: number,
 	headlineRequested?: boolean) {
 	if (block.kind === 'in' || block.kind === 'turn' || block.kind === 'query' || block.kind === 'merge') step.out = block.direction;
 	if (block.kind === 'filter' && !isSplitter(block)) {
-		if (block.condition === 'known-revision') step.revisionCheck = revisions;
-		else if (block.match !== undefined)
+		if (block.match !== undefined)
 			step.valueCheck = { expected: block.match, received: block.source === 'stamp' ? stamp : value };
 		if (block.condition === 'multiple-rows') {
 			step.valueCheck = { expected: '2 or more', received: rows === undefined ? undefined : String(rows) };
@@ -244,7 +226,7 @@ export function routeStep(step: Step, block: Block, stamp?: string, value?: stri
 		} else if (block.condition === 'headline-requested') {
 			step.valueCheck = { expected: 'Headline', received: headlineRequested ? 'Headline' : 'Posts only' };
 			step.matched = headlineRequested === true;
-		} else step.matched = matches(block, stamp, value, revisions);
+		} else step.matched = matches(block, stamp, value);
 		step.out = exitFor(block, step.matched);
 	}
 }
@@ -417,7 +399,7 @@ export function walkModules(grid: Grid, width: number, visited: readonly number[
 			outs.push(undefined);
 			path.push(index);
 			const block = grid[index]!;
-			const packs = block.kind === 'pack' && !block.assembly;
+			const packs = block.kind === 'pack';
 			if (block.kind === 'read' && cells.length > 1) return done(list ? { call: index, list: true } : { call: index });
 			if (block.kind === 'reply') return done({ reply: index });
 			if (block.kind === 'empty') return done({ reply: index, empty: true });

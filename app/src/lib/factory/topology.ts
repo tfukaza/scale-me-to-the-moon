@@ -70,8 +70,6 @@ export interface Machine {
 	replicationPaused?: boolean;
 	replicationCable?: boolean;
 	role?: 'mirror';
-	externalAuthority?: boolean;
-	independentTransit?: boolean;
 	splitRouting?: boolean;
 	fiberSlot?: number;
 	cachePolicy?: { ttl: number; entries: number; eviction?: 'fifo' | 'lru' };
