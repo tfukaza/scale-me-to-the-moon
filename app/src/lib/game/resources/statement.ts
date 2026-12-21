@@ -1,15 +1,49 @@
-// What a Call asks a database, and the table a database holds. A statement is plain data set on a module; a table
+// What a Query asks a database, and the table a database holds. A statement is plain data set on a module; a table
 // is plain data a level declares. Rows are real: a database stores the values a customer saved and returns them.
 import type { Row, Value } from './rows';
 
 /** `select` reads rows, `insert` saves the row the request carries, `apply` saves a row unless a newer one is there. */
 export type Verb = 'select' | 'insert' | 'apply';
 
+/** How a condition compares a row's value with the one it is given. */
+export type Op = '=' | '≠' | '<' | '>' | '≤' | '≥';
+export const ops: readonly Op[] = ['=', '≠', '<', '>', '≤', '≥'];
+
+/**
+ * One test of a row or a request: its `field` compared by `op` with a fixed `value`, or with the request's own value
+ * for field `from` (the customer it is for, the row it carries, its id). A Query's WHERE and a Router's rules are lists
+ * of these, read by the one evaluator `holds`.
+ */
+export type Condition =
+	| { readonly field: string; readonly op: Op; readonly value: Value }
+	| { readonly field: string; readonly op: Op; readonly from: string };
+
+/** The value a request gives for one of its fields, or undefined when it gives none. */
+export type RequestValues = (field: string) => Value | undefined;
+
+/** Whether `fields` (a row, or a request's own values) passes `condition`. A field with no value passes nothing. */
+export function holds(condition: Condition, fields: RequestValues, request: RequestValues): boolean {
+	const left = fields(condition.field), right = 'from' in condition ? request(condition.from) : condition.value;
+	if (left === undefined || right === undefined) return false;
+	const order = typeof left === 'number' && typeof right === 'number' ? left - right : String(left).localeCompare(String(right));
+	switch (condition.op) {
+		case '=': return left === right;
+		case '≠': return left !== right;
+		case '<': return order < 0;
+		case '>': return order > 0;
+		case '≤': return order <= 0;
+		case '≥': return order >= 0;
+	}
+}
+
+/** A condition as the player reads it, the request's own values written as `:field`. */
+export const conditionText = (c: Condition) => c.field + ' ' + c.op + ' ' + ('from' in c ? ':' + c.from : typeof c.value === 'string' ? "'" + c.value + "'" : String(c.value));
+
 export interface Statement {
 	readonly verb: Verb;
 	readonly table: string;
-	/** The column a select finds its rows by. Unset, the table's key. */
-	readonly where?: string;
+	/** The rows a select returns: those that pass every condition. Unset or empty, the request's own row, by the table's key. */
+	readonly where?: readonly Condition[];
 	/** The most rows a select returns. Unset, every match. */
 	readonly limit?: number;
 }
@@ -86,6 +120,6 @@ export function sameRow(a: Row, b: Row) {
 export function sqlOf(s: Statement, key = 'id') {
 	if (s.verb === 'insert') return 'INSERT INTO ' + s.table;
 	if (s.verb === 'apply') return 'UPSERT INTO ' + s.table + ' IF NEWER';
-	const column = s.where ?? key;
-	return 'SELECT * FROM ' + s.table + ' WHERE ' + column + ' = :' + column + (s.limit ? ' LIMIT ' + s.limit : '');
+	const where = s.where?.length ? s.where.map(conditionText).join(' AND ') : key + ' = :' + key;
+	return 'SELECT * FROM ' + s.table + ' WHERE ' + where + (s.limit ? ' LIMIT ' + s.limit : '');
 }

@@ -1,13 +1,14 @@
 <script lang="ts">
 	import type { PartConfig } from '$lib/game/placeables/defs';
-	import { sqlOf, type Statement, type TableDef, type Verb } from '$lib/game/resources/statement';
+	import { sqlOf, type Condition, type Statement, type TableDef, type Verb } from '$lib/game/resources/statement';
+	import ConditionList from './ConditionList.svelte';
 
 	/**
 	 * How one fitted module is set: what a Query asks its store, or which requests a Filter picks out. It shows what
 	 * the floor declares (its tables and the endpoints its requests name) and reports the choice; the floor applies it.
 	 */
 	let { type, config, tables, endpoints, onconfigure, legend = 'This Query asks' }: {
-		/** The module's type: `read` for a Query, `filter` for a Filter. */
+		/** The module's type: `query` for a Query, `filter` for a Filter. */
 		type: string;
 		config?: PartConfig;
 		tables: readonly TableDef[];
@@ -26,13 +27,18 @@
 	const statement = $derived(config?.statement);
 	const table = $derived(tables.find(t => t.name === statement?.table) ?? tables[0]);
 	const columns = $derived(table ? [table.key, ...(table.owner ? [table.owner] : []), ...table.columns.map(c => c.name)] : []);
+	/** What a request gives to compare with: the row it asks for and the customer it is for. */
+	const sources = $derived(table ? [table.key, ...(table.owner ? [table.owner] : [])] : []);
+	const limits: readonly (number | undefined)[] = [undefined, 1, 5, 20];
 
-	function ask(next: Partial<Statement>) {
+	function ask(next: { verb?: Verb; table?: string; where?: readonly Condition[]; limit?: number | undefined }) {
 		if (!table) return;
 		const verb = next.verb ?? statement?.verb ?? 'select', name = next.table ?? statement?.table ?? table.name;
-		const key = tables.find(t => t.name === name)?.key;
-		const where = verb === 'select' ? ('where' in next ? next.where : statement?.where) : undefined;
-		onconfigure({ ...config, endpoint: undefined, statement: { verb, table: name, ...(where && where !== key ? { where } : {}) } });
+		const select = verb === 'select';
+		const where = select ? ('where' in next ? next.where : statement?.where) : undefined;
+		const limit = select ? ('limit' in next ? next.limit : statement?.limit) : undefined;
+		const asked: Statement = { verb, table: name, ...(where?.length ? { where } : {}), ...(limit ? { limit } : {}) };
+		onconfigure({ ...config, endpoint: undefined, statement: asked });
 	}
 </script>
 
@@ -54,11 +60,14 @@
 				</label>
 			{/if}
 			{#if statement.verb === 'select'}
-				<label>Find the row by
-					<select value={statement.where ?? table.key} onchange={e => ask({ where: e.currentTarget.value })}>
-						{#each columns as column (column)}<option value={column}>{column}</option>{/each}
-					</select>
-				</label>
+				<p class="where">WHERE {statement.where?.length ? '' : '(the row the request asks for)'}</p>
+				<ConditionList label="WHERE" conditions={statement.where ?? []} fields={columns} {sources} onchange={where => ask({ where })} />
+				<div class="limit" role="group" aria-label="Rows">
+					<span>Rows</span>
+					{#each limits as limit (limit ?? 0)}
+						<button type="button" aria-pressed={statement.limit === limit} onclick={() => ask({ limit })}>{limit ?? 'All'}</button>
+					{/each}
+				</div>
 			{/if}
 			<code>{sqlOf(statement, table.key)}</code>
 		{:else}
@@ -88,6 +97,8 @@
 	button[aria-pressed='true'] { background: var(--desktop-title); color: white; }
 	label { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 6px; font-size: 12px; }
 	select { min-width: 0; font: 11px 'Space Mono', monospace; }
+	.where { font-weight: bold; }
+	.limit { display: grid; grid-template-columns: auto repeat(4, 1fr); gap: var(--ui-gap, 4px); align-items: center; margin-top: 6px; font-size: 12px; }
 	code { display: block; margin-top: 6px; padding: 3px 4px; background: #fff; box-shadow: inset 1px 1px #0a0a0a; font: 11px/1.35 'Space Mono', monospace; overflow-wrap: anywhere; }
 	p { margin: 6px 0 0; font-size: 11px; line-height: 1.35; }
 </style>

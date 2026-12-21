@@ -319,6 +319,7 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 		c.globalAlpha = 1;
 		const queued = waiting.get(b.id) ?? 0;
 		if (queued) queue(c, groundOf(b.at), queued);
+		if (b instanceof Platform) verbTags(c, b);
 		if (b.id === view.selected || b.id === view.hover || down.has(b.id)) label(c, b, down.has(b.id));
 	}
 
@@ -560,6 +561,27 @@ function queue(c: CanvasRenderingContext2D, p: Point, count: number) {
 	if (count > shown) {
 		c.font = '9px "Space Mono", monospace';
 		c.fillText('+' + (count - shown), Math.round(p.x + 52), Math.round(p.y - 4));
+	}
+}
+
+/** What a Query asks, as the request it answers reads it: GET a row, POST a new one, PUT one copied from elsewhere. */
+const verbTag = { select: 'GET', insert: 'POST', apply: 'PUT' } as const;
+
+/** A tag over each set Query of a platform, naming its verb, at the cell the deck painter draws it on. */
+function verbTags(c: CanvasRenderingContext2D, platform: Platform) {
+	const { cols, rows } = platform.grid;
+	const anchor = liveCamera.anchor({ u: platform.at.u, v: platform.at.v, z: 0 });
+	c.font = '9px "Space Mono", monospace';
+	for (const m of platform.modules) {
+		const verb = m.type === 'query' ? m.config?.statement?.verb : undefined;
+		const o = verb && deckCellOffset(cols, rows, m.cell.row * cols + m.cell.col);
+		if (!verb || !o) continue;
+		const text = verbTag[verb], w = Math.ceil(c.measureText(text).width) + 6;
+		const x = Math.round(anchor.x + o.x - w / 2), y = Math.round(anchor.y - groundOffset + o.y - 30);
+		c.fillStyle = ink;
+		c.fillRect(x, y, w, 11);
+		c.fillStyle = '#fff';
+		c.fillText(text, x + 3, y + 8);
 	}
 }
 

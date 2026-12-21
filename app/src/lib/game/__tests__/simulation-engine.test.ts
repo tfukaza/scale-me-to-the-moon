@@ -16,7 +16,7 @@ import { Floor } from '../placeables/floor';
 import { Platform } from '../placeables/entities';
 import { buildings } from '../placeables/catalog';
 import type { FloorRecord, PartConfig } from '../placeables/defs';
-import type { Statement } from '../resources/statement';
+import { holds, type Statement } from '../resources/statement';
 import { tileOwners, type Grid } from '../resources/module-grid';
 import { Reservations } from '../resources/reservations';
 import { ClientAgent, clientsAt } from '../resources/client';
@@ -1351,11 +1351,26 @@ describe('live service', () => {
 		expect(uptime({ ...notes, start: start(insert, { verb: 'select', table: 'orders' }) })).toBeLessThan(40);
 		// Selecting by the author returns that author's first row, which is the one asked for only half the time, and
 		// with no index on the column every such read scans the table.
-		const byAuthor: LiveFloorSetup = { ...notes, start: start(insert, { verb: 'select', table: 'notes', where: 'author', limit: 1 }) };
-		const scanned = run(byAuthor), indexed = run({ ...byAuthor, start: start(insert, { verb: 'select', table: 'notes', where: 'author', limit: 1 }, { 'index:author': 1 }) });
+		const byAuthor: LiveFloorSetup = { ...notes, start: start(insert, { verb: 'select', table: 'notes', where: [{ field: 'author', op: '=', from: 'author' }], limit: 1 }) };
+		const scanned = run(byAuthor), indexed = run({ ...byAuthor, start: start(insert, { verb: 'select', table: 'notes', where: [{ field: 'author', op: '=', from: 'author' }], limit: 1 }, { 'index:author': 1 }) });
 		expect(indexed.world.meters.value('uptime')).toBeLessThan(80);
 		expect(indexed.world.meters.value('uptime')).toBeGreaterThan(30);
 		expect(scanned.world.meters.value('p95')!).toBeGreaterThan(indexed.world.meters.value('p95')!);
+		// Conditions combine. The author's row by its own id passes both, and the condition on the key makes it a seek;
+		// one that compares a column with a fixed value no row reaches returns nothing, and the customer refuses that.
+		const sample: Record<string, number> = { stars: 4, author: 2 };
+		expect(holds({ field: 'stars', op: '≥', value: 3 }, f => sample[f], () => undefined)).toBe(true);
+		expect(holds({ field: 'author', op: '=', from: 'author' }, f => sample[f], () => 3)).toBe(false);
+		const both: Statement = { verb: 'select', table: 'notes', where: [{ field: 'author', op: '=', from: 'author' }, { field: 'id', op: '=', from: 'id' }], limit: 1 };
+		const exact = run({ ...notes, start: start(insert, both) });
+		expect(exact.world.meters.value('uptime')).toBeGreaterThan(95);
+		expect(exact.world.meters.value('p95')!).toBeLessThan(scanned.world.meters.value('p95')!);
+		const never: Statement = { ...both, where: [both.where![0], { field: 'stars', op: '>', value: 5 }] };
+		expect(uptime({ ...notes, start: start(insert, never) })).toBeLessThan(50);
+		const asked: LiveFloorSetup = { ...notes, start: start(insert, both) };
+		const midway = LiveFloor.restore(asked, JSON.parse(JSON.stringify(LiveFloor.replay(asked, [], 1407.5).checkpoint())));
+		midway.advanceTo(3000);
+		expect(outcome(midway.world)).toEqual(outcome(exact.world));
 
 		// Setting a Call on a running floor takes effect at that moment, and the attempt replays from its journal.
 		const fixed = LiveFloor.open({ ...notes, start: start(select, select) });

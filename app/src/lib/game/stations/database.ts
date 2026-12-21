@@ -5,7 +5,7 @@ import type { Hop } from '../service/request-path';
 import { isPooler, type Machine } from '../service/topology';
 import { saving, type Trace } from '../service/workload';
 import type { Board } from '../service/topology';
-import { seedRow, type TableDef } from '../resources/statement';
+import { holds, seedRow, type Condition, type TableDef } from '../resources/statement';
 import type { Row, Value } from '../resources/rows';
 import type { Capacity, Kernel } from '../engine/kernel';
 import type { Admission, Message, Station } from '../engine/station';
@@ -20,21 +20,34 @@ const listWork = (rows: number) => (rowReadBaseMs + rowScanMs * rows) / (rowRead
 /** The table `db` holds, on a floor that declares its tables. */
 export const tableOf = (db: Machine, board: Board) => db.table === undefined ? undefined : board.tables?.find(t => t.name === db.table);
 
-/** The column the query finds its rows by, when that is not the table's key: its statement's, or else the request's own. */
-function findsBy(t: Trace, table?: TableDef) {
+const none: readonly Condition[] = [];
+const byColumn = new Map<string, readonly Condition[]>();
+const keyRead = (c: Condition, table?: TableDef) => !!table && c.field === table.key && c.op === '=' && 'from' in c && c.from === table.key;
+/**
+ * The conditions a select finds its rows by: its statement's WHERE, or else the request class's own column, equal to
+ * the value the request gives for it. None means the request's own row, by the table's key, and so does a lone
+ * `key = :key`.
+ */
+function conditionsOf(t: Trace, table?: TableDef): readonly Condition[] {
 	const where = t.statement?.where;
-	return where === undefined ? t.column : where === table?.key ? undefined : where;
+	if (where?.length) return where.length === 1 && keyRead(where[0], table) ? none : where;
+	if (!t.column || t.column === table?.key) return none;
+	let made = byColumn.get(t.column);
+	if (!made) byColumn.set(t.column, made = [{ field: t.column, op: '=', from: t.column }]);
+	return made;
 }
 /** The rows of the table the query is asked of. */
 const tableRows = (t: Trace, table?: TableDef) => (t.statement && table ? table.rows : t.tableRows) ?? 1;
 
-/** Whether `db` has to read the whole table for `t`: it finds its rows by a column `db` keeps no index on. */
+/** Whether `db` has to read the whole table for `t`: no condition is an `=` on the key or on a column `db` keeps an index on. */
 function scans(t: Trace, db: Machine, table?: TableDef) {
-	const column = findsBy(t, table);
-	return !saving(t) && !!column && !db.indexes?.includes(column);
+	if (saving(t)) return false;
+	const where = conditionsOf(t, table);
+	return where.length > 0 && !where.some(c => c.op === '=' && (c.field === table?.key || db.indexes?.includes(c.field)));
 }
 
-const scanNote = (t: Trace, table?: TableDef) => 'Scan of ' + tableRows(t, table) + ' rows: no index on ' + findsBy(t, table);
+const scanNote = (t: Trace, table?: TableDef) =>
+	'Scan of ' + tableRows(t, table) + ' rows: no index on ' + [...new Set(conditionsOf(t, table).map(c => c.field))].join(', ');
 
 /** What the request gives for `column`: its own row's number, its customer, or a value of the row it carries. */
 function given(t: Trace, table: TableDef, column: string): Value | undefined {
@@ -143,12 +156,12 @@ export class DatabaseStation implements Station {
 		// A list read brings back every row of the page; a keyed read brings one.
 		t.got = t.list ? t.rows ?? 1 : 1;
 		if (table && !saving(t)) {
-			const column = s && findsBy(t, table);
-			if (column) {
-				// A select by another column answers with the rows that hold the value the request gives for it.
-				const wanted = given(t, table, column);
-				if (wanted === undefined) return k.path.reject(t, at, 'The request gives no value for ' + column + '.');
-				const found = this.matching(db, table, column, wanted, s.limit, k);
+			const where = s ? conditionsOf(t, table) : none;
+			if (where.length) {
+				// A select by conditions answers with the rows that pass all of them, up to its limit.
+				for (const c of where) if ('from' in c && given(t, table, c.from) === undefined)
+					return k.path.reject(t, at, 'The request gives no value for ' + c.from + '.');
+				const found = this.matching(db, table, where, t, s?.limit, k);
 				t.got = found.count;
 				t.result = found.first;
 			} else t.result = this.row(db, table, t.key, k);
@@ -170,12 +183,13 @@ export class DatabaseStation implements Station {
 	private row(db: Machine, table: TableDef, key: number, k: Kernel): Row {
 		return k.records.read(db, key)?.values ?? seedRow(table, key, k.board.users);
 	}
-	/** The rows of `db` whose `column` holds `wanted`, up to `limit`: how many, and the first. */
-	private matching(db: Machine, table: TableDef, column: string, wanted: Value, limit: number | undefined, k: Kernel) {
-		let count = 0, first: Row | undefined;
+	/** The rows of `db` that pass every condition of `where` for request `t`, up to `limit`: how many, and the first. */
+	private matching(db: Machine, table: TableDef, where: readonly Condition[], t: Trace, limit: number | undefined, k: Kernel) {
+		let count = 0, first: Row | undefined, row: Row = {};
+		const fields = (field: string) => row[field], request = (field: string) => given(t, table, field);
 		for (let key = 0; key < table.rows && (!limit || count < limit); key++) {
-			const row = this.row(db, table, key, k);
-			if (row[column] !== wanted) continue;
+			row = this.row(db, table, key, k);
+			if (!where.every(c => holds(c, fields, request))) continue;
 			first ??= row;
 			count++;
 		}

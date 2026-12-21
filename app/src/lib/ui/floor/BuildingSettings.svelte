@@ -94,7 +94,7 @@
 		{/if}
 	</fieldset>
 	{#if config?.on !== undefined}
-		<ModuleSettings type="read" {config} {tables} {endpoints} legend="Or asks a database" {onconfigure} />
+		<ModuleSettings type="query" {config} {tables} {endpoints} legend="Or asks a database" {onconfigure} />
 	{/if}
 {:else if (kind === 'balance' || kind === 'router' || kind === 'datarouter') && routeKeys.length && targets.length}
 	<fieldset class="settings" data-ui="building.routes">
@@ -126,7 +126,7 @@
 			</div>
 		{/if}
 	</fieldset>
-	<ModuleSettings type="read" {config} {tables} {endpoints} legend="Or asks a database" {onconfigure} />
+	<ModuleSettings type="query" {config} {tables} {endpoints} legend="Or asks a database" {onconfigure} />
 {/if}
 
 <style>
