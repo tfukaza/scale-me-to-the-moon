@@ -10,7 +10,12 @@ import type { CablePorts, ModuleRecord } from './defs';
 export interface CableSeat {
 	readonly side: 'u-' | 'u+' | 'v-' | 'v+';
 	readonly cell: number;
+	/** How far past the wall, in tiles, the jack stands: at the tip of a connector housing. */
+	readonly reach?: number;
 }
+/** How far an Ethernet module's or a Query's connector housing reaches past the deck's wall, in tiles. The art
+ * (`connectorHousing` in tools/art/lunar/module-grid.js) is modeled to the same length. */
+export const connectorOverhang = 0.4;
 type Side = CableSeat['side'];
 /** The wall a module's connector faces through, by the way the module faces. An Ethernet module faces into the platform, so its
  * connector is on the wall behind it; a Query faces out through its own wall. */
@@ -33,7 +38,7 @@ export function seatCell(platform: Platform, seat: CableSeat) {
 export function moduleSeat(module: Pick<Module, 'type' | 'cell' | 'direction'>): CableSeat | undefined {
 	const side = module.type === 'ethernet' ? behind[module.direction] : module.type === 'query' ? through[module.direction] : undefined;
 	if (!side) return;
-	return { side, cell: side[0] === 'u' ? module.cell.row : module.cell.col };
+	return { side, cell: side[0] === 'u' ? module.cell.row : module.cell.col, reach: connectorOverhang };
 }
 
 const ground = (m: Module) => !m.cell.storey;

@@ -1,4 +1,4 @@
-// One deck tile per casting. A Call bolts three of these together along
+// One deck tile per casting. A Query bolts three of these together along
 // one wall. Local +X follows travel, and the whole model rotates before bake.
 import { bedHeight, rollerPitch, rollers } from './roller-bed.js';
 import { conveyor, repeat, safetyOrange } from './conveyor.js';
@@ -80,7 +80,7 @@ function intake(m, lift) {
 
 function transfer(m, kind, lift, proof, keys) {
 	const { block, post, drum } = m;
-	const send = kind === 'read';
+	const send = kind === 'query';
 	const tint = lift ? cream : nickel;
 	elevator(m, lift, tint);
 	// The continuous nickel casing runs parallel to the outer wall.
@@ -135,6 +135,31 @@ export function beltJoint(facing, connected) {
 			m.block(0, 0, -0.1, 2.1, 15.4, 0.65, pewter);
 		}
 		rotate(scene, start, -facing * Math.PI / 2);
+	}, 104, 80, 52, 46, 4).data;
+}
+
+/**
+ * The connector housing of an Ethernet module or a Query: a jack box bolted to the deck at its wall that reaches past
+ * the rim by `overhang` of a tile, so the platform shows where a cable can plug in. Local +X points out of the wall.
+ * The cable's jack meets the socket at its tip.
+ */
+export const connectorOverhang = 0.4;
+export function connectorHousing(kind, outward) {
+	return releaseFrame((m, count, _move, scene) => {
+		const start = count(), reach = connectorOverhang * 2 * half, tip = half + reach;
+		const body = kind === 'ethernet' ? enamel : 0x214967, light = kind === 'ethernet' ? 0xffb84a : glass;
+		const from = half - 6, length = tip - from, middle = (from + tip) / 2;
+		// A bracket under the overhang carries it from the deck's skirting.
+		for (const z of [-5.5, 5.5]) m.block(half + reach / 2, z, -7, reach - 1, 1.6, 9, iron);
+		m.block(middle, 0, 1.6, length, 15, 8.4, body);
+		m.block(middle - 0.5, 0, 10, length - 2, 13, 1.3, nickel);
+		m.block(from + 2.2, 0, 11.3, 3, 11, 1.4, dark);
+		// The socket face: a cream bezel around a dark jack.
+		m.block(tip - 0.7, 0, 2.4, 1.4, 11, 6.8, cream);
+		m.block(tip - 0.15, 0, 3.8, 0.6, 6, 3.6, dark);
+		m.box(tip - 4.5, 0, 11.3, 3.4, 3.4, 1.2, lamp(light));
+		for (const z of [-5.2, 5.2]) m.post(tip - 4.5, z, 11.3, 0.8, 0.6, pewter);
+		rotate(scene, start, -outward * Math.PI / 2);
 	}, 104, 80, 52, 46, 4).data;
 }
 
@@ -222,11 +247,11 @@ function rotate(scene, start, angle) {
 	}
 }
 
-function junction(m, drive, pose, count, scene, filter) {
+function junction(m, drive, pose, count, scene, gate) {
 	const { post, block, box, ring } = m;
 	post(0, 0, 6, 11, 3, enamel);
 	ring(0, 0, 9, 10.5, 1, pewter);
-	if (filter) {
+	if (gate) {
 		// A broad polished dial around the roller cassette.
 		ring(0, 0, 10.8, 11.8, 1.1, nickel);
 		for (const s of [-1, 1]) post(-10, 10 * s, 7, 2.7, 5, iron);
@@ -237,15 +262,15 @@ function junction(m, drive, pose, count, scene, filter) {
 	post(0, 0, 9, 9, 2, iron);
 	rollers(m, -rollerPitch, 0, bedHeight, 3, 15);
 	for (const s of [-1, 1]) {
-		block(0, s * 8, 11, 12, 2, 3, filter ? cream : enamel);
+		block(0, s * 8, 11, 12, 2, 3, gate ? cream : enamel);
 		box(0, s * 8, 13.8, 10, 1.7, 0.8, lamp(safetyOrange));
 	}
-	if (filter) {
+	if (gate) {
 		const rise = Math.max(0, t * 2 - 1) * 5;
 		block(-8, 0, 10, 2, 13, 3 + rise, red);
 		block(-8, 0, 13 + rise, 2, 13, 1, nickel);
 	}
-	rotate(scene, start, (filter ? -side * Math.min(1, t * 1.5) : 1 - t) * Math.PI / 2);
+	rotate(scene, start, (gate ? -side * Math.min(1, t * 1.5) : 1 - t) * Math.PI / 2);
 }
 
 function branchTable(m, outlets) {
@@ -259,28 +284,6 @@ function branchTable(m, outlets) {
 		m.strut([0, 0, 11.7], [x, z, 11.7], 2.2, nickel);
 	}
 	m.post(0, 0, 11, 1.7, 1.8, cream);
-}
-
-function queryStamp(m, count, scene, stroke, keys) {
-	const { block, post, drum } = m;
-	block(0, 0, 6, 17, 17, 4, enamel);
-	rollers(m, -rollerPitch, 0, bedHeight, 3, 15);
-	for (const z of [-10, 10]) {
-		post(-1, z, 7, 2.65, 19, pewter);
-		post(-1, z, 10, 3.7, 9, enamel);
-		post(-1, z, 24, 2.9, 2, nickel);
-	}
-	const cover = count();
-	block(-1, 0, 25, 9, 24, 2.1, iron);
-	block(-1, 0, 27, 7, 22, 2, cream);
-	drum(-1, 0, 29, 3.4, 2.5, pewter);
-	post(-1, 0, 21 - 5 * stroke, 2.7, 6 + 5 * stroke, nickel);
-	block(-1, 0, 20 - 5 * stroke, 7, 10, 1.5, enamel);
-	for (let i = cover; i < count(); i++) scene.children[i].userData.stamp = true;
-	for (const side of [-1, 1]) {
-		const fitted = keys !== undefined && keys & (side < 0 ? 1 : 2);
-		block(-1, side * 7, 29, 3.1, 3.1, 0.8, fitted ? lamp(glass) : pewter);
-	}
 }
 
 function mergeTray(m, slots) {
@@ -381,12 +384,12 @@ export function moduleFrame(kind, facing, ports, drive = '', pose = -1, gate) {
 			m.block(0, 0, 6, 23, 23, 2, iron);
 			m.block(0, 0, 8, 19, 19, 1.4, enamel);
 			for (const x of [-5, 0, 5]) m.block(x, 0, 9.4, 1.3, 12, 0.6, dark);
-		} else if (kind === 'read' || kind === 'hit' || kind === 'miss') {
-			const send = kind === 'read';
+		} else if (kind === 'query' || kind === 'hit' || kind === 'miss') {
+			const send = kind === 'query';
 			feed(m, send ? 2 : 0, drive === (send ? 'inlet' : 'belt' + facing) ? pose : -1,
 				send ? -1 : 1, send ? 'in' : kind === 'hit' ? 'found' : 'miss');
 			transfer(m, kind, send ? lift : drive === 'return' ? (pose + 1) / 4 : 0, gate, drive === 'keys' ? pose : undefined);
-		} else if (kind === 'filter' || kind === 'splitter') {
+		} else if (kind === 'router' || kind === 'splitter') {
 			const found = Math.floor(ports / 4), miss = ports % 4;
 			for (const side of new Set([found, miss]))
 				feed(m, side, drive === 'out' + side ? pose : -1, 1, side === found ? side === miss ? 'both' : 'found' : 'miss');
@@ -398,7 +401,7 @@ export function moduleFrame(kind, facing, ports, drive = '', pose = -1, gate) {
 		} else {
 			for (let side = 0; side < 4; side++) {
 				const direction = (facing + side) % 4;
-				const out = ['in', 'turn', 'pack', 'query', 'merge'].includes(kind) && side === 0;
+				const out = ['ethernet', 'turn', 'pack', 'merge'].includes(kind) && side === 0;
 				if (out || (ports & (1 << direction)))
 					feed(m, side, drive === 'belt' + direction ? pose : -1, out ? 1 : -1, out ? 'through' : 'in');
 			}
@@ -412,9 +415,8 @@ export function moduleFrame(kind, facing, ports, drive = '', pose = -1, gate) {
 				pack(m, lift, count, scene, file);
 				if (drive === 'witness' || drive === 'file-witness') packWitness(m);
 			}
-			if (kind === 'query') queryStamp(m, count, scene, drive === 'tool' || drive === 'jaw' ? (pose + 1) / 4 : 0, drive === 'keys' ? pose : undefined);
 			if (kind === 'merge') mergeTray(m, drive === 'tool' ? pose : 0);
-			if (kind === 'in') intake(m, lift);
+			if (kind === 'ethernet') intake(m, lift);
 			if (kind === 'turn') junction(m, drive, pose, count, scene, false);
 			if (kind === 'empty') {
 				m.block(0, 0, 6, 17, 17, 6, 0x973827);

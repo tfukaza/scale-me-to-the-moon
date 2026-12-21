@@ -24,7 +24,7 @@ import { liveCamera, LossSignals } from '../paint';
 import { cablePath, cableSeats } from '../cable/cable';
 import { Floor } from '../../game/placeables/floor';
 import { Platform } from '../../game/placeables/entities';
-import { portOf } from '../../game/placeables/ports';
+import { connectorOverhang, portOf } from '../../game/placeables/ports';
 import { servingLayout } from '../../game/placeables/layouts';
 import { lossHoldMs } from '../effects/packet-burst';
 
@@ -585,7 +585,7 @@ it('shows each lost packet once where it was lost: on a deck, at a building or o
 	expect([...losses.places()]).toEqual([]);
 });
 
-it('ends every cable on a platform at the edge of the cell its In or Call stands on', () => {
+it('ends every cable on a platform at the tip of the housing of its Ethernet module or Query, past the cell\'s edge', () => {
 	const floor = Floor.fromRecord({
 		buildings: [
 			{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
@@ -600,10 +600,11 @@ it('ends every cable on a platform at the edge of the cell its In or Call stands
 		const port = portOf(cable, end)!;
 		const path = cablePath(cable.from, cable.to, cableSeats(cable));
 		const tip = end === cable.from ? path[0] : path.at(-1)!;
-		// The light in the fiber stops where the tray appears: under the module, half a tile from its centre.
+		// The light in the fiber stops at the connector's socket: half a tile from the module's centre to the deck's
+		// wall, then the length of the housing that reaches past it.
 		const cell = end.cellPosition(port.cell);
 		const foot = liveCamera.project({ u: cell.u, v: cell.v, z: 0 });
-		const half = liveCamera.project({ u: cell.u + 0.5, v: cell.v, z: 0 });
+		const half = liveCamera.project({ u: cell.u + 0.5 + connectorOverhang, v: cell.v, z: 0 });
 		const reach = Math.hypot(half.x - foot.x, half.y - foot.y);
 		expect(Math.hypot(tip.x - foot.x, tip.y - foot.y)).toBeCloseTo(reach, 0);
 		ends++;

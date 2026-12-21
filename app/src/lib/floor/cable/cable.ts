@@ -42,13 +42,14 @@ export function edgeSeat(b: Building, at: PlaneRecord): CableSeat {
 	return { side, cell: Math.max(0, Math.min(count - 1, Math.floor(offset * count))) };
 }
 
-/** The jack at a seat: the wall point at the middle of its cell and the stub out from it. */
+/** The jack at a seat: the wall point at the middle of its cell (or the tip of the connector housing reaching past
+ * it) and the stub out from it. */
 function seatJack(b: Building, seat: CableSeat) {
 	const a = box(b), { cols, rows } = edgeCells(b);
-	const alongU = seat.side[0] === 'u', sign = seat.side[1] === '+' ? 1 : -1;
+	const alongU = seat.side[0] === 'u', sign = seat.side[1] === '+' ? 1 : -1, reach = seat.reach ?? 0;
 	const count = alongU ? rows : cols, half = alongU ? a.hv : a.hu;
 	const t = (alongU ? a.v : a.u) - half + (Math.min(seat.cell, count - 1) + 0.5) * 2 * half / count;
-	const wall = alongU ? { u: a.u + sign * a.hu, v: t } : { u: t, v: a.v + sign * a.hv };
+	const wall = alongU ? { u: a.u + sign * (a.hu + reach), v: t } : { u: t, v: a.v + sign * (a.hv + reach) };
 	const lead = alongU ? { u: wall.u + sign * stub, v: t } : { u: t, v: wall.v + sign * stub };
 	return { wall, lead, alongU };
 }

@@ -1,6 +1,6 @@
 import { exitFor, sharedLift, returnTile, tileOwners, type Grid, type Trace } from '../../game/resources/module-grid';
 import { spillMotion } from './grid-motion';
-import { conveyorPhase, gridLayout, gridPainter, ethernetShutterArt, moduleArt, packHatchArt, paintDeckEdge, paintDeckLoadWindow } from './grid-floor';
+import { conveyorPhase, gridLayout, gridPainter, ethernetShutterArt, moduleArt, packHatchArt, paintDeckEdge, paintDeckLoadWindow, paintHousings } from './grid-floor';
 import { serviceDeckRise } from '../camera/deck-grid';
 import { gridCargo } from './grid-cargo';
 import { halfTile } from '$lib/floor/camera/workshop-camera';
@@ -163,6 +163,8 @@ export function deckRenderer(image: (url: string) => HTMLImageElement | undefine
 			const occupied = fitted.draw(ctx, x, at, now, still, floor?.traces ?? program.traces, top ? open?.program.selected : undefined,
 				open?.program.focus, floor?.ready === false ? -1 : belt, !top);
 			paintDeckEdge(ctx, art, fitted.layout, 'rim-light', x - fitted.center.x, at - fitted.center.y);
+			// The connectors on the near walls stand in front of the rim's light as well.
+			paintHousings(ctx, art, fitted.layout, grid, true, x - fitted.center.x, at - fitted.center.y);
 			if (shed) tierSupport(ctx, shed, x, at - serviceDeckRise, offline, true, fitted.span);
 			paintDeckLoadWindow(ctx, art, fitted.layout, occupied, x - fitted.center.x, at - fitted.center.y);
 		}

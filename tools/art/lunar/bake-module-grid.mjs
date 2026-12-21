@@ -6,22 +6,26 @@ import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import { artStudio } from './studio.mjs';
 import { raster } from './raster.mjs';
-import { serviceDeckRise } from '../../../app/src/lib/floor/camera/deck-grid.ts';
 
 process.chdir(import.meta.dirname);
+// The deck's height above its floor, read from the catalog (deck-grid.ts imports it without an extension, which
+// plain Node cannot follow).
+const catalog = readFileSync('../../../app/src/lib/game/placeables/catalog.ts', 'utf8');
+const serviceDeckRise = Number(/platformDeck = \{[^}]*\brise: ([\d.]+)/.exec(catalog)?.[1]);
+assert.ok(serviceDeckRise > 0, 'No platform deck rise in the catalog');
 const path = '../../../app/static/machines/module-grid.webp';
 const manifest = '../../../app/src/lib/floor/deck/module-grid.json';
 const width = 104, height = 80, columns = 39;
 const exits = [0, 1, 3];
 const rows = [];
-for (const kind of ['socket', 'in', 'read', 'hit', 'miss', 'park', 'filter', 'turn', 'reply', 'empty', 'pack', 'query', 'splitter', 'merge']) {
+for (const kind of ['socket', 'ethernet', 'query', 'hit', 'miss', 'park', 'router', 'turn', 'reply', 'empty', 'pack', 'splitter', 'merge']) {
 	for (let dir = 0; dir < (kind === 'socket' ? 1 : 4); dir++) {
-		if (kind === 'filter' || kind === 'splitter') {
+		if (kind === 'router' || kind === 'splitter') {
 			for (const found of exits) for (const miss of exits) rows.push([kind, dir, found * 4 + miss]);
 			continue;
 		}
 		for (let mask = 0; mask < 16; mask++) {
-			if (['socket', 'in', 'read', 'hit', 'miss', 'park'].includes(kind) && mask) continue;
+			if (['socket', 'ethernet', 'query', 'hit', 'miss', 'park'].includes(kind) && mask) continue;
 			if (kind === 'reply' || kind === 'empty') {
 				const facing = mask === 0 ? 0 : (Math.log2(mask & -mask) + 2) % 4;
 				if (dir !== facing) continue;
@@ -93,13 +97,13 @@ async function bake(page, spec) {
 		layers[key + ':' + drive] = frames;
 		return frames;
 	}
-	if (kind === 'filter' || kind === 'splitter') {
+	if (kind === 'router' || kind === 'splitter') {
 		await strip('inlet');
 		for (const side of new Set([Math.floor(mask / 4), mask % 4])) {
-			if (kind === 'filter') await strip('sort' + side);
+			if (kind === 'router') await strip('sort' + side);
 			await strip('out' + side);
 		}
-	} else if (kind === 'read') {
+	} else if (kind === 'query') {
 		await strip('inlet');
 		await strip('send');
 		await strip('keys');
@@ -111,12 +115,11 @@ async function bake(page, spec) {
 		await strip('belt' + dir);
 	} else {
 		for (let side = 0; side < 4; side++) {
-			const outlet = ['turn', 'in', 'pack', 'query', 'merge'].includes(kind) && side === dir;
+			const outlet = ['turn', 'ethernet', 'pack', 'merge'].includes(kind) && side === dir;
 			if ((mask & (1 << side)) || outlet) await strip('belt' + side);
 		}
 		const tool = await strip('tool');
-		if (kind === 'query') await strip('keys');
-		if (kind === 'pack' || kind === 'query') {
+		if (kind === 'pack') {
 			// Paint the near jaw over the load. Take the color at each masked
 			// pixel from the assembled frame, including shadows at the edges.
 			const jaws = [];
@@ -152,6 +155,12 @@ try {
 		const data = await pages[0].evaluate(async ([direction, connected]) =>
 			(await import('/module-grid.js')).beltJoint(direction, connected), [dir, coupled]);
 		const key = 'joint:' + dir + ':' + Number(coupled);
+		attachments[key] = [raster(PNG.sync.read(Buffer.from(data, 'base64')), 4, key)];
+	}
+	for (const kind of ['ethernet', 'query']) for (let dir = 0; dir < 4; dir++) {
+		const key = 'housing:' + kind + ':' + dir;
+		const data = await pages[0].evaluate(async ([k, outward]) =>
+			(await import('/module-grid.js')).connectorHousing(k, outward), [kind, dir]);
 		attachments[key] = [raster(PNG.sync.read(Buffer.from(data, 'base64')), 4, key)];
 	}
 	for (let dir = 0; dir < 4; dir++) {

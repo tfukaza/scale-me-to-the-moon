@@ -23,7 +23,7 @@ import { WorkshopCamera } from '$lib/floor/camera/workshop-camera';
 import type { Point } from '../game/polyline';
 import { cablePath, cableSeats, distanceTo, fiberFor, jackets, legCable, paintCable, type CableSeats, type CraneLead } from './cable/cable';
 import { light } from './deck/flight-light';
-import { conveyorPhase, gridCastings, moduleArt, paintCasting, registerMachine } from './deck/grid-floor';
+import { conveyorPhase, gridCastings, moduleArt, paintCasting, paintHousing, registerMachine } from './deck/grid-floor';
 import type { Trace as GridTrace } from '../game/resources/module-grid';
 import { messageHopMs, type TrafficLeg } from '../game/traffic';
 
@@ -392,7 +392,9 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 			c.globalAlpha = fits ? 0.6 : 0.35;
 			for (const { machine, index } of ghostCastings(ghost.grid, cols, tiles)) {
 				const p = centerOf(index);
-				if (p) paintCasting(c, { atlas }, machine, Math.round(p.x), Math.round(p.y), null);
+				if (!p) continue;
+				paintCasting(c, { atlas }, machine, Math.round(p.x), Math.round(p.y), null);
+				paintHousing(c, { atlas }, ghost.grid, cols, index, Math.round(p.x), Math.round(p.y));
 			}
 			c.globalAlpha = 1;
 		}

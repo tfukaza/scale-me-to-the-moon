@@ -35,12 +35,10 @@ type Pen = CanvasRenderingContext2D;
 
 // All parts of one machine share the camera and foot of its casting.
 // Wiring selects painted ports. Motion is sampled separately per actuator.
-// The module sheet still names Ethernet and Query by the Ethernet module and Query they were baked as, until it is rebaked.
-const sheetKind: Partial<Record<Block['kind'], string>> = { ethernet: 'in', query: 'read', router: 'filter' };
 function casting(block: Block | null, inputs = 0) {
 	if (!block) return 'socket:0:0';
-	const kind = sheetKind[block.kind] ?? block.kind;
-	if (block.kind === 'query') return kind + ':' + block.direction + ':0';
+	const kind = block.kind;
+	if (kind === 'query') return kind + ':' + block.direction + ':0';
 	if (block.kind === 'router' || block.kind === 'splitter') {
 		// The two results pick lanes relative to the physical inlet.
 		const found = (exitFor(block, true) + 4 - block.direction) % 4;
@@ -149,6 +147,36 @@ export function gridLayout(width: number, height: number, yard?: { w: number; h:
 		}
 	}
 	return { w, h, centers, order, width, stride, edges };
+}
+
+/**
+ * The connector housing of an Ethernet module or a Query on cell `index`, which reaches out of the deck's wall, and
+ * which way. Undefined for any other module, or one not standing on the edge it faces out of.
+ */
+export function housingOf(grid: Grid, width: number, index: number) {
+	const block = grid[index];
+	if (block?.kind !== 'ethernet' && block?.kind !== 'query') return;
+	const outward = block.kind === 'ethernet' ? opposite[block.direction] : block.direction;
+	const col = index % width, rows = grid.length / width, row = Math.floor(index / width);
+	const onEdge = outward === 0 ? col === width - 1 : outward === 1 ? row === rows - 1 : outward === 2 ? col === 0 : row === 0;
+	const frame = onEdge ? atlas['housing:' + block.kind + ':' + outward] : undefined;
+	return frame && { frame, outward };
+}
+
+/** Paints the housing of the connector on cell `index`, if it has one, with the cell's center at `x`, `y`. */
+export function paintHousing(ctx: Pen, art: Pick<Art, 'atlas'>, grid: Grid, width: number, index: number, x: number, y: number) {
+	const housing = housingOf(grid, width, index);
+	if (housing) stamp(ctx, art, housing.frame, 0, x, y);
+}
+
+/** Paints the housings that reach out of the far walls (`near` false), behind the rear rim, or the near walls, over the rim. */
+export function paintHousings(ctx: Pen, art: Pick<Art, 'atlas'>, layout: ReturnType<typeof gridLayout>, grid: Grid, near: boolean, x = 0, y = 0) {
+	for (const index of layout.order) {
+		const housing = housingOf(grid, layout.width, index);
+		if (!housing || (housing.outward < 2) !== near) continue;
+		const p = layout.centers[index];
+		stamp(ctx, art, housing.frame, 0, x + p.x, y + p.y);
+	}
 }
 
 /** Only the ground floor has skirting. The gray trim shares its lip's pivot. */
@@ -401,6 +429,7 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 				layer.pose = part === 'tool' && grid[index]?.kind === 'merge' ? Math.max(0, layer.pose) | pose : pose;
 		}
 		if (skirting) paintDeckEdge(ctx, art, layout, 'skirt');
+		paintHousings(ctx, art, layout, grid, false);
 		paintDeckEdge(ctx, art, layout, 'rear-rim');
 		for (const index of order) {
 			const { x, y } = centers[index];
@@ -428,6 +457,7 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 			for (const layer of layers) layer.pose = -1;
 		}
 		paintDeckRim(ctx, art, layout, 0, 0, skirting);
+		paintHousings(ctx, art, layout, grid, true);
 		const occupied = loads.some(load => load.lift > -liftDepth);
 		if (skirting) paintDeckLoadWindow(ctx, art, layout, occupied);
 		for (const { index, side, connected } of outlets) {
