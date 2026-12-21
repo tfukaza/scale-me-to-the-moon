@@ -14,7 +14,7 @@ import type { ServiceArt } from '../game/placeables/service-art';
 import { engineKindOf, moduleProgram } from '../game/live/floor-board';
 import { deckCellOffset, deckAssets, deckRenderer, type TraySpill } from './deck/open-deck';
 import { lossHoldMs, lossLabels, paintPacketBurst } from './effects/packet-burst';
-import type { Block } from '../game/resources/module-grid';
+import { tileOwners, type Block, type Grid } from '../game/resources/module-grid';
 import { vault, vaultArt } from './buildings/vault';
 import { registerVault } from './buildings/vault-mounts';
 import { gridCargo } from './deck/grid-cargo';
@@ -23,7 +23,7 @@ import { WorkshopCamera } from '$lib/floor/camera/workshop-camera';
 import type { Point } from '../game/polyline';
 import { cablePath, distanceTo, fiberFor, jackets, legCable, paintCable, type CraneLead } from './cable/cable';
 import { light } from './deck/flight-light';
-import { conveyorPhase, moduleArt, paintCasting, stockCells } from './deck/grid-floor';
+import { conveyorPhase, gridCastings, moduleArt, paintCasting, registerMachine } from './deck/grid-floor';
 import type { Trace as GridTrace } from '../game/resources/module-grid';
 import { messageHopMs, type TrafficLeg } from '../game/traffic';
 import type { CableRecord } from '../game/placeables/defs';
@@ -55,14 +55,30 @@ export interface LiveView {
 	readonly losses?: LossSignals;
 	/** Sites on the deck, drawn under everything; a zone whose id is in `down` is dark. */
 	readonly zones?: readonly Zone[];
-	/** The module cell an armed module would go on, on top of its platform's deck. */
+	/** Module cells marked on a platform's deck: where an armed module would go, or the module whose settings show.
+	 * `at` is the platform's position; cells are counted row by row, as the deck painter lays them out. */
 	readonly cell?: {
-		readonly at: PlaneRecord; readonly z: number; readonly ok: boolean;
-		/** Every cell the armed module would take, when it is bigger than one. */
-		readonly tiles?: readonly PlaneRecord[];
-		/** The armed module itself, drawn faintly where it would stand. */
-		readonly ghost?: { readonly block: Block; readonly at: PlaneRecord; readonly cols: number; readonly rows: number; readonly index: number };
+		readonly at: PlaneRecord; readonly cols: number; readonly rows: number; readonly ok: boolean;
+		readonly tiles: readonly number[];
+		/** The deck as it would be with the armed module fitted on cell `index`; the module is drawn faintly from it. */
+		readonly ghost?: { readonly grid: Grid; readonly index: number };
 	};
+}
+
+/** The castings of the module on cell `index` of `grid`, one per cell it takes, as the deck painter fits them. A
+ * module that does not fit there shows its own cell only. The last deck is kept, since it changes only as the pointer
+ * moves to another cell. */
+let ghostFit: { grid: Grid; index: number; castings: { machine: ReturnType<typeof registerMachine>; index: number }[] } | undefined;
+function ghostCastings(grid: Grid, width: number, index: number) {
+	if (ghostFit?.grid === grid && ghostFit.index === index) return ghostFit.castings;
+	const owners = tileOwners(grid, width);
+	let castings: { machine: ReturnType<typeof registerMachine>; index: number }[];
+	if (owners) {
+		const { cells } = gridCastings(grid, width);
+		castings = owners.flatMap((owner, i) => owner === index ? [{ machine: cells[i], index: i }] : []);
+	} else castings = [{ machine: registerMachine(grid[index] ?? null, 0), index }];
+	ghostFit = { grid, index, castings };
+	return castings;
 }
 
 const ink = '#1b2332', reply = '#2f6fdf', lost = '#d64545', ok = '#2e9e5b', warn = '#e08a1e';
@@ -348,27 +364,40 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 	}
 
 	if (view.cell) {
-		const { at, z, ok: fits, tiles, ghost } = view.cell;
-		for (const tile of tiles ?? [at]) {
-			const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([du, dv]) =>
-				liveCamera.project({ u: tile.u + du / 2, v: tile.v + dv / 2, z }));
-			c.beginPath();
-			corners.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
-			c.closePath();
-			c.fillStyle = fits ? 'rgba(46,158,91,0.3)' : 'rgba(214,69,69,0.3)';
-			c.fill();
-			c.strokeStyle = fits ? ok : lost;
-			c.lineWidth = 1;
-			c.stroke();
+		const { at, cols, rows, ok: fits, tiles, ghost } = view.cell;
+		const anchor = liveCamera.anchor({ u: at.u, v: at.v, z: 0 });
+		// Every position comes from the deck painter's own layout, so a mark sits exactly on the cell drawn there.
+		const centerOf = (i: number) => {
+			const o = deckCellOffset(cols, rows, i);
+			return o && { x: anchor.x + o.x, y: anchor.y - groundOffset + o.y };
+		};
+		const o0 = deckCellOffset(cols, rows, 0), ou = deckCellOffset(cols, rows, 1), ov = deckCellOffset(cols, rows, cols);
+		if (o0 && ou && ov) {
+			const u = { x: (ou.x - o0.x) / 2, y: (ou.y - o0.y) / 2 }, v = { x: (ov.x - o0.x) / 2, y: (ov.y - o0.y) / 2 };
+			for (const tile of tiles) {
+				const p = centerOf(tile);
+				if (!p) continue;
+				c.beginPath();
+				c.moveTo(p.x - u.x - v.x, p.y - u.y - v.y);
+				c.lineTo(p.x + u.x - v.x, p.y + u.y - v.y);
+				c.lineTo(p.x + u.x + v.x, p.y + u.y + v.y);
+				c.lineTo(p.x - u.x + v.x, p.y - u.y + v.y);
+				c.closePath();
+				c.fillStyle = fits ? 'rgba(46,158,91,0.3)' : 'rgba(214,69,69,0.3)';
+				c.fill();
+				c.strokeStyle = fits ? ok : lost;
+				c.lineWidth = 1;
+				c.stroke();
+			}
 		}
 		const atlas = ghost && sheets.get(moduleArt);
-		const offset = ghost && deckCellOffset(ghost.cols, ghost.rows, ghost.index);
-		if (ghost && atlas && offset) {
-			// The module as it would stand, drawn faintly with the deck painter's own castings.
-			const p = liveCamera.anchor({ u: ghost.at.u, v: ghost.at.v, z: 0 });
+		if (ghost && atlas) {
+			// The module as it would stand, drawn faintly with the castings the deck painter would fit for it.
 			c.globalAlpha = fits ? 0.6 : 0.35;
-			for (const { machine, x, y } of stockCells(ghost.block))
-				paintCasting(c, { atlas }, machine, Math.round(p.x + offset.x + x), Math.round(p.y - groundOffset + offset.y + y));
+			for (const { machine, index } of ghostCastings(ghost.grid, cols, ghost.index)) {
+				const p = centerOf(index);
+				if (p) paintCasting(c, { atlas }, machine, Math.round(p.x), Math.round(p.y), null);
+			}
 			c.globalAlpha = 1;
 		}
 	}
@@ -549,11 +578,17 @@ function label(c: CanvasRenderingContext2D, b: Building, down: boolean) {
 }
 
 /** The building whose plate, grown by `margin` tiles, contains a deck point, front-most first. */
-export function buildingAt(floor: Floor, at: PlaneRecord, margin = 0, accepts: (b: Building) => boolean = () => true) {
+/** The building under a screen point (in view pixels): the one whose visible top is there. A server platform is found
+ * by its raised deck surface, the rest by their ground footprint, widened by `margin` tiles. */
+export function buildingAt(floor: Floor, p: Point, margin = 0, accepts: (b: Building) => boolean = () => true) {
+	const ground = liveCamera.onPlane(p, 0);
+	let raised: PlaneRecord | undefined;
 	let hit: Building | undefined;
 	for (const b of floor.buildings()) {
-		const { tiles, depth } = b.footprint();
 		if (!accepts(b)) continue;
+		const { tiles, depth } = b.footprint();
+		const rise = b.def.deck?.rise;
+		const at = rise ? (raised ??= liveCamera.onPlane(p, rise)) : ground;
 		if (Math.abs(b.at.u - at.u) <= tiles / 2 + margin && Math.abs(b.at.v - at.v) <= depth / 2 + margin)
 			if (!hit || b.at.u + b.at.v > hit.at.u + hit.at.v) hit = b;
 	}

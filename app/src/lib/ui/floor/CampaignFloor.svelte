@@ -18,7 +18,7 @@
 	import { engineKindOf, moduleProgram } from '$lib/game/live/floor-board';
 	import { tileOwners } from '$lib/game/resources/module-grid';
 	import { eventCable, portOf } from '$lib/game/placeables/ports';
-	import { buildingDef, portsMatch, type BuildingType } from '$lib/game/placeables/catalog';
+	import { buildingDef, platformDeck, portsMatch, type BuildingType } from '$lib/game/placeables/catalog';
 	import { playCue, playPull } from '$lib/audio/cues';
 	import type { CableRecord, PartConfig, PlaneRecord } from '$lib/game/placeables/defs';
 	import { edgeSeat, handSeat, intakeSeat, seatCell } from '../../floor/cable/cable';
@@ -281,13 +281,17 @@
 	}
 
 	let lastDeck: PlaneRecord | undefined;
+	/** The pointer on the raised surface of a server platform's deck, where its module cells are drawn. */
+	let lastTop: PlaneRecord | undefined;
 	/** The view point and deck point under the pointer. */
 	function pointer(e: PointerEvent) {
 		const rect = canvas!.getBoundingClientRect();
 		const view = { x: (e.clientX - rect.left - rect.width / 2 - pan.x) / zoom, y: (e.clientY - rect.top - rect.height / 2 - pan.y) / zoom };
 		const deck = liveCamera.onPlane(view, 0);
 		lastDeck = { u: deck.u, v: deck.v };
-		return { view, deck: lastDeck };
+		const raised = liveCamera.onPlane(view, platformDeck.rise);
+		lastTop = { u: raised.u, v: raised.v };
+		return { view, deck: lastDeck, top: lastTop };
 	}
 	const snap = (at: PlaneRecord) => ({ u: Math.round(at.u), v: Math.round(at.v) });
 
@@ -396,7 +400,7 @@
 		version++;
 	}
 
-	/** The module cell of `platform` under a deck point: one cell per tile across its footprint. */
+	/** The module cell of `platform` under a point on its raised deck surface: one cell per tile across its footprint. */
 	function moduleCell(platform: Platform, at: PlaneRecord) {
 		const { tiles, depth } = platform.footprint(), { cols, rows } = platform.grid;
 		const col = Math.floor((at.u - (platform.at.u - tiles / 2)) * cols / tiles);
@@ -408,15 +412,14 @@
 	/** What the armed module would look like on `cell`: the cells it takes, whether it fits, and the module itself. */
 	function moduleGhost(platform: Platform, cell: NonNullable<ReturnType<typeof moduleCell>>): LiveView['cell'] {
 		const block = armed?.choice.block;
-		if (!block) return { at: cell.center, z: cell.z, ok: !!moduleAt(platform, cell.col, cell.row) };
-		const { cols, rows } = platform.grid, { tiles: across, depth } = platform.footprint();
+		const { cols, rows } = platform.grid;
+		if (!block) return { at: platform.at, cols, rows, tiles: [cell.index], ok: !!moduleAt(platform, cell.col, cell.row) };
 		const seat = seated(block, cell.index, cols, rows, armed!.quarter);
 		const { grid } = moduleProgram(platform);
 		const { tiles, ok: fits } = ghostTiles(grid, cols, cell.index, seat);
-		const centerOf = (i: number) => ({ u: platform.at.u - across / 2 + ((i % cols) + 0.5) * across / cols,
-			v: platform.at.v - depth / 2 + (Math.floor(i / cols) + 0.5) * depth / rows });
-		return { at: cell.center, z: cell.z, ok: fits, tiles: tiles.map(centerOf),
-			ghost: { block: seat, at: platform.at, cols, rows, index: cell.index } };
+		const trial = grid.slice();
+		trial[cell.index] = seat;
+		return { at: platform.at, cols, rows, ok: fits, tiles, ghost: { grid: trial, index: cell.index } };
 	}
 	const moduleAt = (platform: Platform, col: number, row: number) =>
 		platform.modules.find(m => m.cell.col === col && m.cell.row === row && !m.cell.storey);
@@ -474,18 +477,18 @@
 		if (e.button !== 0) return;
 		canvas!.setPointerCapture(e.pointerId);
 		const pulls = tool.kind === 'select' || tool.kind === 'cable';
-		const { deck } = pointer(e);
-		const under = pulls ? buildingAt(live.floor, deck)?.id : undefined;
+		const { view, deck, top } = pointer(e);
+		const under = pulls ? buildingAt(live.floor, view)?.id : undefined;
 		const from = armed && under === selected ? undefined : under;
 		const corner = tool.kind === 'build' && sized(tool.type) ? cellOf(deck) : undefined;
 		const host = tool.kind === 'select' && !armed && under ? live.floor.get(under) : undefined;
-		const pressed = host instanceof Platform ? moduleCell(host, deck) : undefined;
+		const pressed = host instanceof Platform ? moduleCell(host, top) : undefined;
 		const intake = host instanceof Platform && pressed && moduleAt(host, pressed.col, pressed.row)?.type === 'in' ? { platform: host } : undefined;
 		drag = { x: e.clientX, y: e.clientY, pan: { ...pan }, moved: false, from: intake ? undefined : from, corner, at: deck, intake };
 		if (corner && tool.kind === 'build') ghost = rectangle(tool.type, corner, corner);
 	}
 	function onpointermove(e: PointerEvent) {
-		const { view, deck } = pointer(e);
+		const { view, deck, top } = pointer(e);
 		if (drag?.corner && tool.kind === 'build') {
 			drag.moved = true;
 			ghost = rectangle(tool.type, drag.corner, cellOf(deck));
@@ -493,8 +496,8 @@
 		}
 		if (drag?.intake) {
 			const { platform } = drag.intake;
-			const target = seatCell(platform, edgeSeat(platform, deck));
-			const { tiles, depth } = platform.footprint(), { cols, rows } = platform.grid;
+			const target = seatCell(platform, edgeSeat(platform, top));
+			const { cols, rows } = platform.grid;
 			const changed = target.col !== drag.intake.to?.col || target.row !== drag.intake.to?.row;
 			if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) <= 4) return;
 			if (!drag.moved) playCue('grab');
@@ -502,10 +505,7 @@
 			if (!changed) return;
 			const taken = moduleAt(platform, target.col, target.row);
 			drag.intake.to = target;
-			cellHover = {
-				at: { u: platform.at.u - tiles / 2 + (target.col + 0.5) * tiles / cols, v: platform.at.v - depth / 2 + (target.row + 0.5) * depth / rows },
-				z: platform.def.deck?.rise ?? 0, ok: !taken || taken.type === 'in',
-			};
+			cellHover = { at: platform.at, cols, rows, tiles: [target.row * cols + target.col], ok: !taken || taken.type === 'in' };
 			playCue('snap');
 			return;
 		}
@@ -519,7 +519,7 @@
 					return;
 				}
 				const from = drag.from;
-				const target = buildingAt(live.floor, deck, 1, b => fits(from, b.id)), to = target?.id;
+				const target = buildingAt(live.floor, view, 1, b => fits(from, b.id)), to = target?.id;
 				// Each building chooses its own seat: a platform the edge cell under the pointer, others the closest edge.
 				const source = live.floor.get(from);
 				const fromSeat = source && drag.at ? handSeat(source, drag.at) : undefined, toSeat = target ? (target instanceof Platform && intakeSeat(target)) || handSeat(target, deck) : undefined;
@@ -531,9 +531,9 @@
 				return;
 			}
 		}
-		hover = buildingAt(live.floor, deck)?.id;
+		hover = buildingAt(live.floor, view)?.id;
 		const platform = armed && selected ? live.floor.get(selected) : undefined;
-		const cell = platform instanceof Platform ? moduleCell(platform, deck) : undefined;
+		const cell = platform instanceof Platform ? moduleCell(platform, top) : undefined;
 		cellHover = cell && platform instanceof Platform ? moduleGhost(platform, cell) : undefined;
 		if (tool.kind === 'build' && sized(tool.type)) {
 			// Before the press, an armed platform shows as one cell where the drag would start.
@@ -569,8 +569,8 @@
 			return;
 		}
 		if (moved) return;
-		const { view, deck } = pointer(e);
-		const hit = buildingAt(live.floor, deck);
+		const { view, deck, top } = pointer(e);
+		const hit = buildingAt(live.floor, view);
 		switch (tool.kind) {
 			case 'build': return place(tool.type, snap(deck));
 			case 'cable':
@@ -586,10 +586,10 @@
 				return;
 			}
 			default: {
-				if (armed && hit && hit.id === selected && hit instanceof Platform) return fitModule(hit, deck);
+				if (armed && hit && hit.id === selected && hit instanceof Platform) return fitModule(hit, top);
 				if (hit?.id !== selected) armed = cellHover = undefined;
 				// A click on a fitted module of the open platform shows that module's settings.
-				const cell = hit instanceof Platform && hit.id === selected ? moduleCell(hit, deck) : undefined;
+				const cell = hit instanceof Platform && hit.id === selected ? moduleCell(hit, top) : undefined;
 				moduleSelected = cell && hit instanceof Platform ? moduleAt(hit, cell.col, cell.row)?.id : undefined;
 				selected = hit?.id;
 			}
@@ -613,7 +613,7 @@
 			armed = { ...armed, quarter: armed.quarter + 1 };
 			// Turn the ghost under the pointer with it.
 			const platform = selected ? live.floor.get(selected) : undefined;
-			const cell = platform instanceof Platform && lastDeck ? moduleCell(platform, lastDeck) : undefined;
+			const cell = platform instanceof Platform && lastTop ? moduleCell(platform, lastTop) : undefined;
 			if (cell && platform instanceof Platform) cellHover = moduleGhost(platform, cell);
 			return;
 		}
@@ -656,9 +656,8 @@
 		const platform = configured ? live.floor.get(configured.host) : undefined;
 		const module = platform instanceof Platform ? platform.modules.find(m => m.id === configured!.id) : undefined;
 		if (!module || !(platform instanceof Platform)) return;
-		const { cols, rows } = platform.grid, { tiles, depth } = platform.footprint();
-		return { at: { u: platform.at.u - tiles / 2 + (module.cell.col + 0.5) * tiles / cols, v: platform.at.v - depth / 2 + (module.cell.row + 0.5) * depth / rows },
-			z: platform.def.deck?.rise ?? 0, ok: true };
+		const { cols, rows } = platform.grid;
+		return { at: platform.at, cols, rows, tiles: [module.cell.row * cols + module.cell.col], ok: true };
 	});
 	/** The buildings the inspected one sends requests to: the far ends of its cables, event cables aside. */
 	const cabledTo = $derived.by(() => {

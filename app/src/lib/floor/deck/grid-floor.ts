@@ -82,7 +82,7 @@ function selector(block: Block | null, key: string, query?: QueryOptions) {
 	return { strip: atlas[key + ':keys'], pose };
 }
 
-export function stockCells(block: Block | null, inputs = 0) {
+function stockCells(block: Block | null, inputs = 0) {
 	const machine = registerMachine(block, inputs);
 	if (block?.kind !== 'read') return [{ machine, x: 0, y: 0 }];
 	const dir = clockwise[block.direction];
