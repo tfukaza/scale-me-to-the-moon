@@ -14,6 +14,9 @@ import type { ServiceArt } from '../game/placeables/service-art';
 import { engineKindOf, moduleProgram } from '../game/live/floor-board';
 import { deckCellOffset, deckAssets, deckRenderer, type TraySpill } from './deck/open-deck';
 import { lossHoldMs, lossLabels, paintPacketBurst } from './effects/packet-burst';
+import { lossesAt } from './effects/losses';
+import { craneFlashMs } from './buildings/lunar-crane';
+import { stageOf } from '../game/pace';
 import { tileOwners, type Block, type Grid } from '../game/resources/module-grid';
 import { vault, vaultArt } from './buildings/vault';
 import { registerVault } from './buildings/vault-mounts';
@@ -34,12 +37,12 @@ export interface LiveView {
 	readonly floor: Floor;
 	readonly board: Board;
 	readonly traffic: TrafficView;
-	/** The simulated time to draw, and the time drawn last frame. */
+	/** The simulated time to draw: the one clock every picture on the floor is read from. */
 	readonly now: number;
+	/** Simulated ms played per ms of screen time at 1×. A loop or a burst is timed in stage ms: `now` over this. */
+	readonly pace: number;
 	/** Machines out of service at `now`. */
 	readonly down: ReadonlySet<string>;
-	/** Real ms, for idle motion that does not depend on the service. */
-	readonly realMs: number;
 	readonly selected?: string;
 	readonly hover?: string;
 	/** The first end of a cable being laid. */
@@ -48,10 +51,6 @@ export interface LiveView {
 	readonly ghost?: { readonly type: string; readonly at: PlaneRecord; readonly ok: boolean; readonly size?: { readonly tiles: number; readonly depth: number } };
 	/** A cable being pulled out of a building: to a view point while it dangles, or onto the building it snapped to. */
 	readonly lead?: { readonly from: string; readonly at: Point; readonly to?: string; readonly seats?: CableSeats };
-	/** Real ms since the crane last sent a request out and last took a reply in; they light its glass cores. */
-	readonly crane?: { readonly sent: number; readonly returned: number };
-	/** When each loss was first shown, in real ms, so its burst and callout play out at screen pace. */
-	readonly losses?: LossSignals;
 	/** Sites on the deck, drawn under everything; a zone whose id is in `down` is dark. */
 	readonly zones?: readonly Zone[];
 	/** Module cells marked on the deck of platform `host`: where an armed module would go, or the module whose settings
@@ -121,7 +120,7 @@ export function paintThumb(c: CanvasRenderingContext2D, sheets: SpriteSheets, ty
 	if (def.art === 'modem') {
 		const art = sheets.get(modemArt);
 		if (!art) return false;
-		modem(art, liveCamera, { u: 0, v: 0, z: 0 }).paint(c, 0, true, Infinity, Infinity);
+		modem(art, liveCamera, { u: 0, v: 0, z: 0 }).paint(c, 0, true, [], []);
 		return true;
 	}
 	return body(c, sheets, type, { u: 0, v: 0 }, 1, 0, 0, true, { id: 'thumb:' + type, cols: Math.round(tiles), rows: Math.round(depth) });
@@ -161,9 +160,9 @@ function programOf(id: string, cols: number, rows: number, platform?: Platform) 
 	return program;
 }
 
-/** Draws a building's body at `at`. Returns false while its art is still loading. */
+/** Draws a building's body at `at`, at stage time `stage`. Returns false while its art is still loading. */
 function body(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string, at: PlaneRecord, level: number, state: 0 | 1 | 2,
-	realMs: number, still: boolean, platform?: { id: string; cols: number; rows: number; entity?: Platform },
+	stage: number, still: boolean, platform?: { id: string; cols: number; rows: number; entity?: Platform },
 	walks?: { readonly now: number; readonly traces: readonly GridTrace[]; readonly spills?: TraySpill[] }, readOnly = false, ghost?: DeckGhost) {
 	const def = buildingDef(type);
 	const p = liveCamera.anchor({ u: at.u, v: at.v, z: 0 });
@@ -172,25 +171,23 @@ function body(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string, a
 		let draw = deckPainters.get(sheets);
 		if (!draw) deckPainters.set(sheets, draw = deckRenderer(url => sheets.get(url)));
 		const program = programOf(platform.id, platform.cols, platform.rows, platform.entity);
-		// Trays move on the service's clock; the belts keep turning on the screen's.
-		if (walks?.traces.length)
-			return draw(c, p.x, p.y - groundOffset, walks.now, still, { ...program, traces: walks.traces }, undefined, conveyorPhase(realMs, still), state === 2, walks.spills, ghost);
-		return draw(c, p.x, p.y - groundOffset, realMs, still, program, undefined, undefined, state === 2, undefined, ghost);
+		return draw(c, p.x, p.y - groundOffset, walks?.now ?? 0, still, walks?.traces.length ? { ...program, traces: walks.traces } : program,
+			undefined, conveyorPhase(stage, still), state === 2, walks?.spills, ghost);
 	}
 	if (def.art === 'postgresql') {
 		const art = sheets.get(vaultArt), cargo = sheets.get(gridCargo);
 		if (!art || !cargo) return false;
 		const mount = registerVault(liveCamera, { u: at.u, v: at.v, z: 0 });
 		// A read-only database carries the vault's receiving coupling: it takes rows a trigger copies to it.
-		vault(c, art, mount.pivot.x, mount.pivot.y, readOnly, [], undefined, realMs, still, -1, false,
+		vault(c, art, mount.pivot.x, mount.pivot.y, readOnly, [], undefined, stage, still, -1, false,
 			state === 2, nothing, false, 'idle', false, true, undefined, cargo);
 		return true;
 	}
-	machine(c, sheets, type, at, level, state, realMs);
+	machine(c, sheets, type, at, level, state, stage);
 	return true;
 }
 
-function machine(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string, at: PlaneRecord, level: number, state: 0 | 1 | 2, realMs: number) {
+function machine(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string, at: PlaneRecord, level: number, state: 0 | 1 | 2, stage: number) {
 	const sprite = spriteOf(type, level);
 	if (!sprite) return;
 	const sheet = sheets.get(sprite.motionUrl);
@@ -202,13 +199,14 @@ function machine(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string
 		return;
 	}
 	const w = sheet.width / 6, h = sheet.height / 3;
-	const col = state ? Math.floor(realMs / 90) % 6 : 0;
+	const col = state ? Math.floor(stage / 90) % 6 : 0;
 	c.drawImage(sheet, col * w, state * h, w, h, g.x - sheetFoot.x, g.y - (h - sheetFoot.fromBottom), w, h);
 }
 
 /** Paints one frame of the floor into a context already translated and scaled to the view. */
 export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: SpriteSheets) {
 	const { floor, board, traffic, now, down } = view;
+	const stage = stageOf(now, view.pace);
 	const buildings = [...floor.buildings()].sort((a, b) => a.at.u + a.at.v - (b.at.u + b.at.v));
 	const carried = new Set(board.links.map(([, , id]) => id));
 
@@ -252,7 +250,7 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 	// The launch dock is the lunar crane: its fiber hangs from the jib down past the deck, so the drop goes first.
 	const craneArt = sheets.get(modemArt);
 	const still = reducedMotion();
-	const pose = modemPose(view.realMs, still);
+	const pose = modemPose(stage, still);
 	const cranes = new Map<string, ReturnType<typeof modem>>();
 	if (craneArt) for (const b of buildings) if (b.def.art === 'modem') {
 		const crane = modem(craneArt, liveCamera, { u: b.at.u, v: b.at.v, z: 0 });
@@ -278,7 +276,7 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 		if (!placing || placing.drawn) return;
 		placing.drawn = true;
 		c.globalAlpha = 0.6;
-		body(c, sheets, placing.type, placing.at, 1, 0, view.realMs, still, { id: 'ghost', cols: Math.round(placing.tiles), rows: Math.round(placing.depth) });
+		body(c, sheets, placing.type, placing.at, 1, 0, stage, still, { id: 'ghost', cols: Math.round(placing.tiles), rows: Math.round(placing.depth) });
 		c.globalAlpha = 1;
 	};
 	// The module an armed tool would fit, or a carried one would be put down as: its deck draws it among its modules.
@@ -313,7 +311,14 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 		if (down.has(b.id)) c.globalAlpha = 0.45;
 		const crane = cranes.get(b.id);
 		if (crane) {
-			crane.paint(c, view.realMs, still, view.crane?.sent ?? Infinity, view.crane?.returned ?? Infinity);
+			// Each request the dock sent and each reply it took in lights a glass core for one flash, by its own recorded time.
+			const sent: number[] = [], returned: number[] = [];
+			for (const leg of traffic.legs) {
+				if (leg.from !== b.id || (leg.reply && leg.lost)) continue;
+				const age = stageOf(now - (leg.reply ? leg.t1 : leg.t0), view.pace), list = leg.reply ? returned : sent;
+				if (age >= 0 && age < craneFlashMs && list.length < 8) list.push(age);
+			}
+			crane.paint(c, stage, still, sent, returned);
 			// The crane stands over its fibers' plugs: draw them again in front so the connector shows at its foot.
 			for (const cable of floor.cables()) if (cable.from.id === b.id || cable.to.id === b.id) {
 				const f = fibers.get(cable.id);
@@ -327,7 +332,7 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 		}
 		else {
 			const { tiles, depth } = b.footprint();
-			body(c, sheets, b.type, b.at, level, state, view.realMs, still,
+			body(c, sheets, b.type, b.at, level, state, stage, still,
 				b instanceof Platform ? { id: b.id, cols: b.grid.cols, rows: b.grid.rows, entity: b } : { id: b.id, cols: Math.round(tiles), rows: Math.round(depth) },
 				b instanceof Platform ? { now, traces: walksOf.get(b.id) ?? [], spills } : undefined, !!b.setting('readOnly'),
 				marks?.host === b.id ? moduleGhost : undefined);
@@ -358,28 +363,26 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 	}
 
 	// Every loss bursts over everything with the same chips and "LOST" callout: a tray that stopped on a deck, a
-	// packet a building turned away, a request that never came out of a fiber.
-	if (view.losses) {
-		const labels = labelPen(c);
-		const burst = (x: number, y: number, count: number, age: number) => {
-			paintPacketBurst(c, x, y, age, still);
-			labels.draw(x, y, count, age, still);
-		};
-		for (const s of spills) burst(s.x, s.y, 1, view.losses.age(s.id, view.realMs));
-		for (const place of view.losses.places()) {
-			const age = view.realMs - place.since;
-			const b = place.node ? byId.get(place.node) : undefined;
-			const cable = place.cable ? cableBetween.get(place.cable) ?? cableBetween.get(place.cable.split('>').reverse().join('>')) : undefined;
-			if (b) {
-				const p = groundOf(b.at);
-				burst(p.x, p.y - lossRise, place.count, age);
-			} else if (cable) {
-				const p = midway(cablePath(cable.from, cable.to, cableSeats(cable)));
-				if (p) burst(p.x, p.y, place.count, age);
-			}
+	// packet a building turned away, a request that never came out of a fiber. Each plays from the time it was lost.
+	const labels = labelPen(c);
+	const burst = (x: number, y: number, count: number, at: number) => {
+		const age = stageOf(now - at, view.pace);
+		paintPacketBurst(c, x, y, age, still);
+		labels.draw(x, y, count, age, still);
+	};
+	for (const s of spills) burst(s.x, s.y, 1, s.at);
+	for (const place of lossesAt(traffic, now, lossHoldMs * view.pace).places.values()) {
+		const b = place.node ? byId.get(place.node) : undefined;
+		const cable = place.cable ? cableBetween.get(place.cable) ?? cableBetween.get(place.cable.split('>').reverse().join('>')) : undefined;
+		if (b) {
+			const p = groundOf(b.at);
+			burst(p.x, p.y - lossRise, place.count, place.at);
+		} else if (cable) {
+			const p = midway(cablePath(cable.from, cable.to, cableSeats(cable)));
+			if (p) burst(p.x, p.y, place.count, place.at);
 		}
-		labels.reset();
 	}
+	labels.reset();
 }
 
 /** Marks module cells on the deck of the platform at `at`, from the deck painter's own layout so each sits exactly on
@@ -407,106 +410,12 @@ function cellMarks(c: CanvasRenderingContext2D, at: PlaneRecord, { cols, rows, o
 	}
 }
 
-/** A place a packet was lost, other than on a deck: over a building, or on the fiber between two. */
-export interface LossPlace { readonly node?: string; readonly cable?: string; readonly count: number; readonly since: number }
-
-/**
- * When each packet was lost, in real ms, so its burst and callout play out at screen pace: a tray that stopped on a
- * deck, a packet a building turned away or dropped, and a request lost on a fiber. The record says what was lost and
- * where; this only remembers when the floor first showed it, and never changes the service. Losses at one building or
- * on one fiber within a callout's hold share one callout, which counts them.
- */
-export class LossSignals {
-	private readonly trays = new Map<number, number>();
-	private readonly counted = new Set<string>();
-	private readonly spots = new Map<string, { node?: string; cable?: string; count: number; since: number }>();
-	private last = -Infinity;
-	/** Notes what was lost between the last frame and `now`; returns how many, for one sound per frame. */
-	update(traffic: TrafficView, now: number, realMs: number) {
-		if (now < this.last) {
-			this.trays.clear();
-			this.counted.clear();
-			this.spots.clear();
-		}
-		let fresh = 0;
-		// A request a platform turned away because its tray stopped is shown where the tray stopped.
-		let stopped: Map<string, GridTrace[]> | undefined;
-		for (const w of traffic.walks ?? []) {
-			const t = w.trace;
-			if (!t.stop || !t.steps.length) continue;
-			const at = w.node + '/' + t.key;
-			const list = (stopped ??= new Map()).get(at);
-			if (list) list.push(t);
-			else stopped.set(at, [t]);
-			if (t.end > now || t.end <= this.last || this.trays.has(t.id)) continue;
-			this.trays.set(t.id, realMs);
-			fresh++;
-		}
-		const lose = (key: string, place: string, node?: string, cable?: string) => {
-			if (this.counted.has(key)) return;
-			this.counted.add(key);
-			const spot = this.spots.get(place);
-			if (spot && realMs - spot.since < lossHoldMs) spot.count++;
-			else this.spots.set(place, { node, cable, count: 1, since: realMs });
-			fresh++;
-		};
-		for (const s of traffic.stays) {
-			if (!s.lost || s.end > now || s.end <= this.last) continue;
-			if (stopped?.get(s.node + '/' + s.key)?.some(t => t.steps[0].arrive <= s.end + 1 && t.end >= s.arrive - 1)) continue;
-			lose(s.id + '@' + s.node + '@' + s.arrive, s.node, s.node);
-		}
-		// A failure on its way home is a reply; only a request that never arrived was lost on the fiber.
-		for (const leg of traffic.legs) {
-			if (!leg.lost || leg.reply || leg.t1 > now || leg.t1 <= this.last) continue;
-			lose(leg.id + '@' + leg.cable + '@' + leg.t0, leg.cable, undefined, leg.cable);
-		}
-		this.last = now;
-		if (this.trays.size > 400) for (const [id, at] of this.trays) if (realMs - at > lossHoldMs) this.trays.delete(id);
-		if (this.counted.size > 2000) this.counted.clear();
-		for (const [place, spot] of this.spots) if (realMs - spot.since > lossHoldMs) this.spots.delete(place);
-		return fresh;
-	}
-	/** Real ms since the tray burst; a burst seen only now (a seek, a first frame) starts fresh. */
-	age(id: number, realMs: number) {
-		const at = this.trays.get(id);
-		if (at === undefined) { this.trays.set(id, realMs); return 0; }
-		return realMs - at;
-	}
-	/** The buildings and fibers with a loss still showing. */
-	places(): Iterable<LossPlace> { return this.spots.values(); }
-}
-
 const labelPens = new WeakMap<CanvasRenderingContext2D, ReturnType<typeof lossLabels>>();
 /** The callout pen for one canvas. The floor pans and zooms, so its callouts have no edges to stay inside. */
 function labelPen(c: CanvasRenderingContext2D) {
 	let pen = labelPens.get(c);
 	if (!pen) labelPens.set(c, pen = lossLabels(c));
 	return pen;
-}
-
-/**
- * When the launch dock's crane last sent a request out and last took a reply in, in real ms, for its glass cores.
- * The record says when each leg crossed; this only remembers the latest crossing at the dock, as the factory
- * floor's `contact` does, and never changes the service.
- */
-export class CraneSignals {
-	private sentAt = -Infinity;
-	private returnedAt = -Infinity;
-	private seen = -Infinity;
-	/** Looks at legs that set out from or came back to a dock between the last frame drawn and `now`. */
-	update(traffic: TrafficView, docks: ReadonlySet<string>, now: number, realMs: number) {
-		if (now < this.seen) this.seen = -Infinity;
-		for (const leg of traffic.legs) {
-			if (!docks.has(leg.from)) continue;
-			const at = leg.reply ? leg.t1 : leg.t0;
-			if (at <= this.seen || at > now || (leg.reply && leg.lost)) continue;
-			// A core stays lit for its whole flash before the next one restarts it.
-			if (leg.reply) { if (realMs - this.returnedAt >= 540) this.returnedAt = realMs; }
-			else if (realMs - this.sentAt >= 540) this.sentAt = realMs;
-		}
-		this.seen = now;
-		return { sent: realMs - this.sentAt, returned: realMs - this.returnedAt };
-	}
 }
 
 /** The light of one leg in its fiber. Legs last one hop, the length of the fiber's own pulse. */

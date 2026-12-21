@@ -13,8 +13,8 @@ function pixelDigits(sink: Pick<CanvasRenderingContext2D, 'fillRect'>, text: str
 	return left - x - size;
 }
 
-// A quiet interval closes a group. Both durations use the same replay
-// mapping as the work, so Pause freezes the count and the fragments.
+// How long a callout holds after the latest loss at its place, and how long the fragments fly. Both are stage ms,
+// measured from the recorded loss, so Pause freezes the count and the fragments.
 export const lossHoldMs = 1200;
 export const burstMs = 10 * animationFrameMs;
 
@@ -30,7 +30,7 @@ const chips = [
 	[11, 2, -9, red],
 ] as const;
 
-/** Screen time since loss. Rewinding to contact restores the first pose. */
+/** `age` is the stage time since the loss. Rewinding to contact restores the first pose. */
 export function paintPacketBurst(c: CanvasRenderingContext2D, x: number, y: number, age: number, still: boolean) {
 	if (age < 0 || age >= burstMs) return;
 	const frame = elapsedFrames(age);

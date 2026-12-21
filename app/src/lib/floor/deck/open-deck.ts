@@ -52,7 +52,7 @@ export function deckMount(grid: Grid, width: number) {
 }
 
 /** Where a stopped tray burst on screen, for the floor to paint the burst and its callout over everything. */
-export interface TraySpill { readonly id: number; readonly x: number; readonly y: number }
+export interface TraySpill { readonly id: number; readonly x: number; readonly y: number; /** When it burst, in simulated ms. */ readonly at: number }
 
 /** A deck cell's centre relative to the platform's anchor, in the same layout the deck painter draws. */
 export function deckCellOffset(cols: number, rows: number, index: number) {
@@ -181,7 +181,7 @@ export function deckRenderer(image: (url: string) => HTMLImageElement | undefine
 				const tray = spillMotion(trace, trace.end, layout.stride, grid, width);
 				const cell = layout.centers[tray?.index ?? last.index];
 				if (!cell) continue;
-				spills.push({ id: trace.id, x: x - center.x + cell.x + (tray?.x ?? 0),
+				spills.push({ id: trace.id, at: trace.end, x: x - center.x + cell.x + (tray?.x ?? 0),
 					y: top - center.y + cell.y + (tray?.y ?? 0) - 11 - (tray?.lift ?? 0) });
 			}
 		}

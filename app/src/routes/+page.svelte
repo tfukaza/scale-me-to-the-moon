@@ -4,6 +4,7 @@
 	import AudioControls from '$lib/audio/AudioControls.svelte';
 	import OrbitalTraffic from '$lib/ui/menu/OrbitalTraffic.svelte';
 	import { pixelDensity } from '$lib/floor/camera/pixel-density';
+	import { stageClock } from '$lib/ui/stage-clock';
 	import { onMount } from 'svelte';
 	import PixelIcon from '$lib/ui/kit/PixelIcon.svelte';
 	import Window from '$lib/ui/kit/Window.svelte';
@@ -57,7 +58,7 @@
 	<meta name="twitter:image" content={thumbnail} />
 	<meta name="twitter:image:alt" content={thumbnailAlt} />
 </svelte:head>
-<main class="title-screen" use:pixelDensity={(next) => grid = next}>
+<main class="title-screen" use:pixelDensity={(next) => grid = next} use:stageClock>
 	<OrbitalTraffic title />
 	<div class="menu">
 		<h1 style:--pixels={grid.wordmark} style:--lettering={`url("${wordmark}")`}>
@@ -136,7 +137,7 @@
 		h1::before, h1::after {
 			content: '';
 			position: absolute;
-			animation: scene-cycle 9s steps(calc(9 * var(--animation-fps))) infinite;
+			--scene-phase: mod(var(--stage, 0) / 9, 1);
 		}
 		h1::before {
 			inset: 0;

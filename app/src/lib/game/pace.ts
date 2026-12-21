@@ -1,76 +1,48 @@
-import type { TrafficView } from './traffic';
-
 /**
  * How fast simulated time plays on screen. Backend work is the opposite of a usual factory game: cables are
  * near-instant and the time is spent inside machines, so a web request lives only tens of simulated ms.
- */
-interface Timing {
-	/** Simulated ms per step. */
-	readonly interval: number;
-	/** Simulated ms played per real ms at 1×. */
-	readonly pace: number;
-	readonly speeds: readonly number[];
-}
-
-/**
- * Web models step in 50 ms slices and play slowly enough to follow one request from machine to machine. At 1×
- * a request takes about a quarter of a second to cross a cable (4 ms), an app's 11 ms of work takes 0.7 s and a
- * 33 ms database query takes 2 s. 64× is real time; 256× is one simulated second every 250 ms.
- */
-export const webTiming: Timing = { interval: 50, pace: 1 / 64, speeds: [1, 4, 16, 64, 256] };
-/**
+ *
  * The live campaign's 1×: one simulated millisecond plays in a tenth of a real second, so a 4 ms hop takes 0.4 s
  * and a packet can be followed from machine to machine. A simulated second is 100 real seconds at 1× and about
  * six at 16×. The service never skips ahead: what plays is what runs.
  */
 export const livePace = 1 / 100;
 export const liveSpeeds: readonly number[] = [1, 2, 4, 8, 16];
-/** While nothing is on the floor the clock skips ahead at the old whole-second pace. */
-const idlePace = 4;
 /** A long frame (a background tab, a slow device) advances at most this much real time. */
 const longestFrameMs = 100;
 
-/** True when some packet is on the floor at `at` or later in the recorded future. */
-export function trafficAhead(view: TrafficView | undefined, at: number) {
-	if (!view) return false;
-	for (let i = view.legs.length - 1; i >= 0; i--) if (view.legs[i].t1 >= at) return true;
-	for (let i = view.stays.length - 1; i >= 0; i--) if (view.stays[i].end >= at) return true;
-	for (const w of view.walks ?? []) if (w.trace.end >= at) return true;
-	return false;
-}
-
-/** A recorded run may give different parts of its timeline different
- * amounts of screen time. This conversion has no mutable time of its own. */
-export interface ReplayScale {
-	screenAt(simulatedMs: number): number;
-	simulatedAt(screenMs: number): number;
+/**
+ * Stage time: how long simulated moment `simMs` is into the show at 1×, in ms. Every picture of the world is drawn
+ * from it or from the playhead itself, so a pause holds all of them and a higher speed plays all of them faster.
+ */
+export function stageOf(simMs: number, pace = livePace) {
+	return simMs / pace;
 }
 
 /**
- * The playhead the floor draws at, in simulated ms. The host advances the model until it covers the playhead;
- * the floor plays the model's traffic record at the playhead. Pure and frame-driven, so it is easy to test.
+ * The one clock the floor draws at. The host advances the model until it covers the playhead; the floor plays the
+ * model's traffic record at the playhead. Pure and frame-driven, so it is easy to test.
  */
 export class PaceClock {
-	/** The simulated time the floor shows. */
+	/** The simulated time the floor shows, in ms. */
 	playhead = 0;
-	/** The playhead at the previous frame: legs crossed since then are drawn as streaks. */
+	/** The playhead at the previous frame: what happened since then is new on this one. */
 	previous = 0;
+
+	/** `pace` is the simulated ms played per real ms at 1×. */
+	constructor(readonly pace = livePace) {}
+
+	/** Stage time at the playhead: screen ms at 1×. It stands still while the playhead does. */
+	get stageMs() { return stageOf(this.playhead, this.pace); }
 
 	reset(at = 0) {
 		this.playhead = this.previous = at;
 	}
 
-	/** Moves the playhead for one frame and returns the simulated time the model must reach. */
-	advance(realMs: number, pace: number | ReplayScale, speed: number, busy: boolean) {
+	/** Moves the playhead for one frame of `realMs` at `speed` and returns the simulated time the model must reach. */
+	advance(realMs: number, speed: number) {
 		this.previous = this.playhead;
-		const elapsed = Math.min(Math.max(0, realMs), longestFrameMs);
-		if (typeof pace === 'number') {
-			const rate = busy ? pace * speed : Math.max(pace * speed, idlePace);
-			this.playhead += elapsed * rate;
-		} else if (elapsed && speed) {
-			// Integrate across every pace boundary crossed by this frame.
-			this.playhead = pace.simulatedAt(pace.screenAt(this.playhead) + elapsed * speed);
-		}
+		this.playhead += Math.min(Math.max(0, realMs), longestFrameMs) * this.pace * speed;
 		return this.playhead;
 	}
 

@@ -12,7 +12,7 @@
 	import CoachTip from './CoachTip.svelte';
 	import { currentStep, validateCoach, type CoachFacts } from './coach';
 	import { startPaceLoop } from '$lib/ui/pace-loop';
-	import { livePace, liveSpeeds } from '$lib/game/pace';
+	import { liveSpeeds } from '$lib/game/pace';
 	import { LiveFloor, type FloorCommand } from '$lib/game/live/live-floor';
 	import type { LiveSnapshot } from '$lib/game/live/world';
 	import { engineKindOf, moduleProgram } from '$lib/game/live/floor-board';
@@ -26,7 +26,9 @@
 	import { machines } from '$lib/game/service/topology';
 	import { liveCourse } from '$lib/campaign/course';
 	import { maxTier, setupOf } from '$lib/campaign/level';
-	import { buildingAt, cableAt, CraneSignals, liveCamera, LossSignals, paintLive, SpriteSheets, type LiveView } from '../../floor/paint';
+	import { buildingAt, cableAt, liveCamera, paintLive, SpriteSheets, type LiveView } from '../../floor/paint';
+	import { lossesAt } from '../../floor/effects/losses';
+	import { showStage } from '$lib/ui/stage-clock';
 	import BuildingThumb from './BuildingThumb.svelte';
 	import ModulePicker from './ModulePicker.svelte';
 	import ModuleSettings from './ModuleSettings.svelte';
@@ -72,9 +74,9 @@
 	let zoom = $state(2);
 	let pan = { x: 0, y: 0 };
 	const sheets = new SpriteSheets(() => {});
-	const craneSignals = new CraneSignals();
-	const lossSignals = new LossSignals();
 	let lossSounded = -Infinity;
+	let sky = $state<HTMLElement>();
+	let skyStage = -1;
 	const down = new Set<string>();
 
 	/** Opens `entry`: its saved attempt when there is one, otherwise a new attempt on its starting floor. */
@@ -123,10 +125,7 @@
 		loop = startPaceLoop({
 			// The service waits behind the opening overview and starts with its Start button.
 			active: () => !paused && !introOpen,
-			pace: () => livePace,
 			speed: () => speed,
-			traffic: () => live.world.traffic,
-			busy: () => true,
 			advance: target => live.advanceTo(target),
 			changed: () => {
 				snapshot = live.world.snapshot();
@@ -195,17 +194,18 @@
 		c.imageSmoothingEnabled = false;
 		c.setTransform(dpr * zoom, 0, 0, dpr * zoom, Math.round(dpr * (w / 2 + pan.x)), Math.round(dpr * (h / 2 + pan.y)));
 		grid(c);
-		const now = loop.clock.playhead;
-		const docks = new Set(live.floor.buildings().filter(b => b.def.art === 'modem').map(b => b.id));
-		const crane = craneSignals.update(live.world.traffic, docks, now, realMs);
+		const { playhead: now, previous, pace, stageMs } = loop.clock;
+		// The sky behind the floor plays on the same clock.
+		if (sky && stageMs !== skyStage) showStage(sky, skyStage = stageMs);
 		// One sound for a run of losses, not one for each.
-		if (lossSignals.update(live.world.traffic, now, realMs) && realMs - lossSounded > 350) {
+		const lost = now > previous ? lossesAt(live.world.traffic, now, now - previous) : undefined;
+		if (lost && (lost.trays || lost.places.size) && realMs - lossSounded > 350) {
 			lossSounded = realMs;
 			playCue('spill');
 		}
 		paintLive(c, {
 			floor: live.floor, board: live.world.board, traffic: live.world.traffic, now,
-			down: live.world.downAt(now, down), realMs, selected, hover, pending, ghost, lead, zones: current.level.zones, cell: cellHover ?? moduleMark, crane, losses: lossSignals,
+			pace, down: live.world.downAt(now, down), selected, hover, pending, ghost, lead, zones: current.level.zones, cell: cellHover ?? moduleMark,
 		}, sheets);
 		coachBox = locate(coaching?.step.target, coachBox);
 	}
@@ -799,7 +799,7 @@
 <svelte:window {onkeydown} />
 
 <div class="live-works">
-	<div class="sky" aria-hidden="true" style:--world-unit={zoom + 'px'}><OrbitalTraffic paused={paused || introOpen} /></div>
+	<div class="sky" aria-hidden="true" bind:this={sky} style:--world-unit={zoom + 'px'}><OrbitalTraffic /></div>
 	<canvas bind:this={canvas} class="floor" class:building={tool.kind !== 'select'}
 		{onpointerdown} {onpointermove} {onpointerup} onpointerleave={() => (hover = ghost = undefined)}
 		aria-label="Factory floor"></canvas>

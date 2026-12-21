@@ -1,4 +1,4 @@
-import { craneTravel, opticalSignal } from './lunar-crane';
+import { craneFlashMs, craneTravel, opticalSignal } from './lunar-crane';
 import { modemLead } from '../cable/modem-lead';
 import type { Point } from '../../game/polyline';
 import type { Direction } from '../../game/resources/module-grid';
@@ -17,9 +17,9 @@ export function turntable(camera: WorkshopCamera, base: WorldPoint) {
 	return { rig, bearing: camera.anchor(base) };
 }
 
-// One baked pose per half step of the jib, so the 30 fps sweep never holds.
-export function modemPose(screen: number, still: boolean) {
-	return still ? 0 : Math.round((rig.frames.length - 1) * craneTravel(screen));
+/** The jib's baked pose at stage time `stage`. */
+export function modemPose(stage: number, still: boolean) {
+	return still ? 0 : Math.round((rig.frames.length - 1) * craneTravel(stage));
 }
 
 /** Repeat a drop tile down to `bottom`, or to the bottom of the canvas. */
@@ -55,15 +55,16 @@ export function modem(art: HTMLImageElement, camera: WorkshopCamera, base: World
 			// a deck tile below the crane hides the rest.
 			hangDrop(c, art, tile, x + tile[4] + side, origin + tile[5] + skirt, cutoff + skirt);
 		},
-		paint(c: CanvasRenderingContext2D, screen: number, still: boolean, sent: number, returned: number) {
-			const pose = modemPose(screen, still);
+		/** `sent` and `returned` are the stage ms since each request left the dock and each reply came back to it. */
+		paint(c: CanvasRenderingContext2D, stage: number, still: boolean, sent: readonly number[], returned: readonly number[]) {
+			const pose = modemPose(stage, still);
 			stamp(c, art, x, y, view.frames[pose]);
 			if (still) return;
 			const [outbound, inbound] = view.paths[pose];
-			// Measured ingress and delivery light separate glass cores. The
-			// pulse is a transient on the modem, never another network hop.
-			opticalSignal(c, inbound, x, origin, y, sent / 540, false);
-			opticalSignal(c, outbound, x, origin, y, 1 - returned / 540, true);
+			// Measured ingress and delivery light separate glass cores, one glint to a packet. The pulse is a transient
+			// on the modem, never another network hop.
+			for (const age of sent) opticalSignal(c, inbound, x, origin, y, age / craneFlashMs, false);
+			for (const age of returned) opticalSignal(c, outbound, x, origin, y, 1 - age / craneFlashMs, true);
 		},
 	};
 }

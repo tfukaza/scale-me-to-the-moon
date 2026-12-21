@@ -1,8 +1,10 @@
 type Surface = CanvasRenderingContext2D;
 
-// Sweep the jib across the deck edge and ease back through the same poses. Sample the
-// existing playhead so a pause, replay or speed change also applies here.
+// Sweep the jib across the deck edge and ease back through the same poses. `elapsed` is stage time, so a pause, a
+// replay or a speed change applies here as it does to the service.
 export const craneCycle = 6800;
+/** How long one packet lights a glass core of the crane, in stage ms. */
+export const craneFlashMs = 540;
 /** Eased jib travel from rest (0) to full sweep (1). Every baked crane
  * picks its nearest pose from this, whatever its pose count. */
 export function craneTravel(elapsed: number) {

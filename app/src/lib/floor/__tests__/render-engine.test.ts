@@ -20,7 +20,10 @@ import { InferenceStream } from '../../campaign/ai-workload';
 import mysqlAtlas from '../buildings/mysql.json';
 import { deckBounds, machineGrid, type Board } from '../../game/service/topology';
 import type { TrafficLeg } from '../../game/traffic';
-import { liveCamera, LossSignals } from '../paint';
+import { liveCamera } from '../paint';
+import { lossesAt } from '../effects/losses';
+import { livePace, PaceClock } from '../../game/pace';
+import { modemPose } from '../buildings/modem';
 import { cablePath, cableSeats } from '../cable/cable';
 import { Floor } from '../../game/placeables/floor';
 import { Platform } from '../../game/placeables/entities';
@@ -571,18 +574,20 @@ it('shows each lost packet once where it was lost: on a deck, at a building or o
 		walks: [{ node: 'app', trace: tray }],
 		now: 30,
 	};
-	const losses = new LossSignals();
-	expect(losses.update(traffic, 4, 1000)).toBe(0);
+	const hold = lossHoldMs * livePace;
+	const places = (now: number, window = hold) => [...lossesAt(traffic, now, window).places.values()];
+	expect(places(4)).toEqual([]);
 	// One request lost on the fiber, two turned away at the database, one tray spilled on the deck. The error on
 	// its way home and the platform's refusal of the spilled tray's request are the same losses, not more.
-	expect(losses.update(traffic, 20, 1016)).toBe(4);
-	expect([...losses.places()].map(({ node, cable, count }) => ({ node, cable, count })))
-		.toEqual([{ node: 'db', cable: undefined, count: 2 }, { node: undefined, cable: 'app>db', count: 1 }]);
-	expect(losses.age(7, 1516)).toBe(500);
-	expect(losses.update(traffic, 21, 1032)).toBe(0);
-	// A callout holds for its time and then clears.
-	losses.update(traffic, 22, 1016 + lossHoldMs + 1);
-	expect([...losses.places()]).toEqual([]);
+	expect(places(20)).toEqual([{ node: 'db', cable: undefined, count: 2, at: 11 }, { node: undefined, cable: 'app>db', count: 1, at: 9 }]);
+	expect(lossesAt(traffic, 20, hold).trays).toBe(1);
+	// The same playhead shows the same losses however it was reached, and only what was lost since the last frame is new.
+	expect(places(20)).toEqual(places(20));
+	expect(lossesAt(traffic, 12, 1)).toMatchObject({ trays: 1 });
+	expect(places(12, 1)).toEqual([]);
+	// A callout holds for its time after the latest loss at its place, and then clears.
+	expect(places(22)).toEqual([{ node: 'db', cable: undefined, count: 1, at: 11 }]);
+	expect(places(11 + hold)).toEqual([]);
 });
 
 it('ends every cable on a platform at the tip of the housing of its Ethernet module or Query, past the cell\'s edge', () => {
@@ -612,3 +617,22 @@ it('ends every cable on a platform at the tip of the housing of its Ethernet mod
 	expect(ends).toBe(2);
 });
 
+it('draws the whole world from one clock: a pause holds stage time, and a playhead is the same picture at any speed or frame rate', () => {
+	const frame = 1000 / 30;
+	const slow = new PaceClock(), fast = new PaceClock(), choppy = new PaceClock();
+	for (let i = 0; i < 8; i++) slow.advance(frame, 1);
+	for (let i = 0; i < 2; i++) fast.advance(frame, 4);
+	for (let i = 0; i < 4; i++) choppy.advance(2 * frame, 1);
+	expect(fast.playhead).toBeCloseTo(slow.playhead, 9);
+	expect(choppy.playhead).toBeCloseTo(slow.playhead, 9);
+	// Stage time is the playhead at 1×: eight frames of screen time, whichever way they were played.
+	expect(slow.stageMs).toBeCloseTo(8 * frame, 6);
+	expect(slow.stageMs).toBeCloseTo(slow.playhead / livePace, 9);
+	expect(modemPose(fast.stageMs, false)).toBe(modemPose(slow.stageMs, false));
+	// A paused floor is not advanced, so nothing read from the clock moves; a stalled frame plays at most a tenth of a second.
+	const held = slow.stageMs;
+	slow.advance(0, 1);
+	expect(slow.stageMs).toBe(held);
+	slow.advance(5000, 1);
+	expect(slow.stageMs).toBeCloseTo(held + 100, 6);
+});

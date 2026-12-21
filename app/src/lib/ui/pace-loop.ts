@@ -1,33 +1,24 @@
-import { PaceClock, trafficAhead, type ReplayScale } from '../game/pace';
-import type { TrafficView } from '../game/traffic';
+import { PaceClock } from '../game/pace';
 import { AnimationFrames } from './animation-frames';
 
 interface PacedModel {
-	/** False while paused: the playhead stands still. */
+	/** False while paused: the playhead stands still, and so does everything drawn from it. */
 	active(): boolean;
-	/** Simulated ms per real ms at 1×, or the complete mapping for a recording. */
-	pace(): number | ReplayScale;
 	speed(): number;
-	traffic(): TrafficView | undefined;
-	/**
-	 * Whether something is in motion, for a model that has no packet record to tell from. While nothing is, the
-	 * clock skips ahead; a model that keeps no record says it is always busy so it plays at its own pace.
-	 */
-	busy?(): boolean | undefined;
 	/** Runs the model until it covers `target` simulated ms and returns how far it got. */
 	advance(target: number): number;
 	/** Tells the UI the model changed. Called at most every `uiIntervalMs`. */
 	changed?(): void;
-	/** Presentation only. Lets a paused edit settle on the existing frame loop. */
-	present?(now: number): void;
+	/** Draws the frame at the clock's playhead. `realMs` is only for what belongs to the screen, such as a sound's spacing. */
+	present?(realMs: number): void;
 }
 
 /** How often panels re-read the model. The floor itself redraws every frame from the traffic record. */
 const uiIntervalMs = 100;
 
 /**
- * Drives a model from animation frames: the playhead advances at the model's pace and speed, the model is
- * stepped just far enough to cover it, and the floor plays the traffic record at the playhead.
+ * Drives a model from animation frames, sampled on the shared 30 fps grid: the playhead advances at the clock's pace
+ * times the model's speed, the model is stepped just far enough to cover it, and the floor is drawn at the playhead.
  */
 export function startPaceLoop(model: PacedModel, clock = new PaceClock()) {
 	const frames = new AnimationFrames();
@@ -37,10 +28,8 @@ export function startPaceLoop(model: PacedModel, clock = new PaceClock()) {
 		const now = frames.sample(timestamp);
 		if (now === undefined) return;
 		if (model.active()) {
-			const busy = model.busy?.() ?? trafficAhead(model.traffic(), clock.playhead);
-			const target = clock.advance(frames.elapsedMs, model.pace(), model.speed(), busy);
-			const reached = model.advance(target);
-			clock.hold(reached);
+			const target = clock.advance(frames.elapsedMs, model.speed());
+			clock.hold(model.advance(target));
 			dirty = true;
 		} else clock.previous = clock.playhead;
 		model.present?.(now);
