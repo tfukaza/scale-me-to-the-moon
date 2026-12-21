@@ -17,7 +17,7 @@
 	import type { LiveSnapshot } from '$lib/game/live/world';
 	import { engineKindOf, moduleProgram } from '$lib/game/live/floor-board';
 	import type { Block } from '$lib/game/resources/module-grid';
-	import { eventCable, moduleSeat, pluggedInto } from '$lib/game/placeables/ports';
+	import { eventCable, pluggedInto } from '$lib/game/placeables/ports';
 	import { buildingDef, platformDeck, portsMatch, type BuildingType } from '$lib/game/placeables/catalog';
 	import { playCue, playPull } from '$lib/audio/cues';
 	import type { PartConfig, PlaneRecord } from '$lib/game/placeables/defs';
@@ -33,7 +33,7 @@
 	import ModulePicker from './ModulePicker.svelte';
 	import ModuleSettings from './ModuleSettings.svelte';
 	import BuildingSettings from './BuildingSettings.svelte';
-	import { carried, ghostTiles, mounting, portPlan, seated, type ModuleChoice, type PortPlan } from '../../floor/deck/platform-modules';
+	import { cablePlan, carried, ghostTiles, leadPort, mounting, planLead, portSeat, seated, type CablePlan, type ModuleChoice } from '../../floor/deck/platform-modules';
 	import { moduleCells, Platform, type Building, type Cable } from '$lib/game/placeables/entities';
 	import { loadCampaign, storeCampaign, type CampaignSave } from './save';
 
@@ -324,33 +324,6 @@
 		version++;
 	}
 
-	/** A cable to lay between two buildings: the way requests run over it and, at each server platform end, the connector
-	 * it plugs into or the one fitted for it there. */
-	interface CablePlan {
-		readonly from: Building; readonly to: Building;
-		readonly ends: { readonly from?: PortPlan; readonly to?: PortPlan };
-	}
-	/**
-	 * How a cable between `a` and `b` would be laid, or why it cannot be. Requests run whichever way the two buildings'
-	 * ports fit. At a platform end the cable plugs into the connector `portPlan` finds from `points` (where the player
-	 * pressed and let go, on the platform's raised deck), or, without a point, the nearest one or one on the edge facing the other end.
-	 */
-	function cablePlan(a: string, b: string, points: { readonly [id: string]: PlaneRecord | undefined } = {}): CablePlan | string {
-		const x = live.floor.get(a), y = live.floor.get(b);
-		if (!x || !y || x === y) return 'Pick two buildings';
-		const [from, to] = portsMatch(x.def, y.def) ? [x, y] : portsMatch(y.def, x.def) ? [y, x] : [];
-		if (!from || !to) return 'Those ports do not fit';
-		const end = (b: Building, other: Building, incoming: boolean) =>
-			b instanceof Platform && !(incoming === false && eventCable({ to: other })) ? portPlan(b, incoming, points[b.id] ?? other.at, points[b.id] !== undefined) : undefined;
-		const ends = { from: end(from, to, false), to: end(to, from, true) };
-		for (const e of [ends.from, ends.to]) if (e && 'refused' in e) return e.refused;
-		return { from, to, ends };
-	}
-	/** Where each end of a planned cable is drawn plugging in. */
-	function planSeats(plan: CablePlan) {
-		const seat = (e: PortPlan | undefined) => !e || 'refused' in e ? undefined : moduleSeat('module' in e ? e.module : e.fit);
-		return { from: seat(plan.ends.from), to: seat(plan.ends.to) };
-	}
 	/** Lays a planned cable: fits the connectors it needs, then plugs the cable into them, as one step to undo. */
 	function layCable(plan: CablePlan) {
 		const done: FloorCommand[] = [], ports: { from?: string; to?: string } = {};
@@ -603,20 +576,18 @@
 				// The lead snaps to a building it can plug into: on a server platform, the connector by the pointer or one that fits on the edge cell there.
 				const plans = new Map<string, CablePlan | string>();
 				const planFor = (b: Building) => {
-					if (!plans.has(b.id)) plans.set(b.id, cablePlan(from, b.id, { [from]: drag!.top, [b.id]: top }));
+					if (!plans.has(b.id)) plans.set(b.id, cablePlan(live.floor, from, b.id, { [from]: drag!.top, [b.id]: top }));
 					return plans.get(b.id)!;
 				};
 				const target = buildingAt(live.floor, view, 1, b => b.id !== from && typeof planFor(b) !== 'string');
 				const plan = target && planFor(target);
 				const laid = plan && typeof plan !== 'string' ? plan : undefined, to = laid ? target!.id : undefined;
-				const seats = laid ? planSeats(laid) : (() => {
-					// A lead still dangling leaves the source's connector, or the edge cell it would be fitted on.
-					const source = live.floor.get(from);
-					const start = source instanceof Platform && drag!.top ? portPlan(source, false, drag!.top) : undefined;
-					return { from: start && !('refused' in start) ? moduleSeat('module' in start ? start.module : start.fit) : undefined };
-				})();
-				const key = (s: CableSeats | undefined) => JSON.stringify(s ?? {});
-				if (to && (to !== lead?.to || key(seats) !== key(lead?.seats))) playCue('snap');
+				// A snapped lead is drawn as the cable will be laid, whichever end was pulled. One still dangling leaves the
+				// source's connector, or the edge cell one would be fitted on.
+				const source = live.floor.get(from);
+				const drawn = laid ? planLead(laid) : { from, to: undefined, seats: source instanceof Platform && drag!.top ? { from: portSeat(leadPort(source, drag!.top)) } : undefined };
+				const key = (l: { from: string; to?: string; seats?: CableSeats } | undefined) => JSON.stringify([l?.from, l?.to, l?.seats ?? {}]);
+				if (to && key(drawn) !== key(lead)) playCue('snap');
 				else if (!to) playPull(Math.hypot(dx, dy));
 				// Show the connector a platform end would be fitted with, where it would stand.
 				cellHover = undefined;
@@ -625,7 +596,7 @@
 					if (e && 'fit' in e && host instanceof Platform) cellHover = connectorGhost(host, e.fit.block, e.fit.index);
 				}
 				if (!to && target && typeof plan === 'string' && plan !== lead?.refused) say(plan);
-				lead = { from, at: view, to, seats, plan: laid, refused: !to && target && typeof plan === 'string' ? plan : undefined };
+				lead = { ...drawn, at: view, plan: laid, refused: !to && target && typeof plan === 'string' ? plan : undefined };
 				return;
 			}
 		}
@@ -683,7 +654,7 @@
 				if (!hit) return (pending = undefined);
 				if (!pending) return (pending = hit.id);
 				if (pending !== hit.id) {
-					const plan = cablePlan(pending, hit.id);
+					const plan = cablePlan(live.floor, pending, hit.id);
 					if (typeof plan === 'string') say(plan);
 					else layCable(plan);
 				}

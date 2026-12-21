@@ -34,6 +34,7 @@ import { Platform } from '../../game/placeables/entities';
 import { connectorOverhang, portOf } from '../../game/placeables/ports';
 import { servingLayout } from '../../game/placeables/layouts';
 import { lossHoldMs } from '../effects/packet-burst';
+import { cablePlan, leadPort, planLead } from '../deck/platform-modules';
 
 const board = { w: 960, h: 560 };
 const base = { u: 0, v: 0, z: 0, pad: 0, tiles: 4 };
@@ -285,6 +286,37 @@ it('ends every cable on a platform at the tip of the housing of its Ethernet mod
 		ends++;
 	}
 	expect(ends).toBe(2);
+});
+
+it('previews a cable as it will be laid, whichever building it is pulled from', () => {
+	const floor = Floor.fromRecord({
+		buildings: [
+			{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } },
+			{ id: 'app', type: 'nodejs', at: { u: 8, v: 5 }, modules: servingLayout('app', 4, 4) },
+			{ id: 'db', type: 'postgresql', at: { u: 16, v: -2 } },
+		],
+		cables: [],
+	});
+	const app = floor.get('app') as Platform;
+	const ethernet = app.modules.find(m => m.type === 'ethernet')!, query = app.modules.find(m => m.type === 'query')!;
+	for (const [other, module] of [['modem', ethernet], ['db', query]] as const) {
+		// The player presses on the connector and on the other building, in either order.
+		const points = { app: app.cellPosition(module.cell) };
+		const pulled = cablePlan(floor, 'app', other, points), pushed = cablePlan(floor, other, 'app', points);
+		if (typeof pulled === 'string' || typeof pushed === 'string') throw new Error('The cable does not fit');
+		const lead = planLead(pulled);
+		expect(planLead(pushed)).toEqual(lead);
+		const cable = floor.connect(lead.from, lead.to, 'cable', { ports: other === 'modem' ? { to: module.id } : { from: module.id } });
+		if (typeof cable === 'string') throw new Error(cable);
+		const preview = cablePath(floor.get(lead.from)!, floor.get(lead.to)!, lead.seats);
+		expect(preview).toEqual(cablePath(cable.from, cable.to, cableSeats(cable)));
+		// The Ethernet's end of the preview is its own housing, not a seat on the building it was pulled to.
+		expect(lead.seats[other === 'modem' ? 'to' : 'from']?.reach).toBe(connectorOverhang);
+		expect(lead.seats[other === 'modem' ? 'from' : 'to']).toBeUndefined();
+	}
+	// A lead still dangling from a platform leaves the connector under the press, an Ethernet module as well as a Query.
+	expect(leadPort(app, app.cellPosition(ethernet.cell))).toEqual({ module: ethernet });
+	expect(leadPort(app, app.cellPosition(query.cell))).toEqual({ module: query });
 });
 
 it('draws the whole world from one clock: a pause holds stage time, and a playhead is the same picture at any speed or frame rate', () => {

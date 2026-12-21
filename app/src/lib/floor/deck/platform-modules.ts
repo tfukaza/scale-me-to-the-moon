@@ -2,10 +2,11 @@
 // Ethernet faces into the platform from the edge it stands on, a Query faces out through its wall, and R turns any other
 // module a quarter turn clockwise.
 import { clockwise, opposite, perimeter, returnTile, routerCells, tileOwners, wall, type Block, type Direction, type Grid } from '../../game/resources/module-grid';
-import type { ModuleType } from '../../game/placeables/catalog';
 import type { ModuleRecord, PlaneRecord } from '../../game/placeables/defs';
-import { moduleCells, type Module, type Platform } from '../../game/placeables/entities';
-import { connectorType, seatCell } from '../../game/placeables/ports';
+import { portsMatch, type ModuleType } from '../../game/placeables/catalog';
+import { moduleCells, Platform, type Building, type Module } from '../../game/placeables/entities';
+import type { Floor } from '../../game/placeables/floor';
+import { connectorType, eventCable, moduleSeat, seatCell } from '../../game/placeables/ports';
 import { moduleProgram } from '../../game/live/floor-board';
 import { edgeSeat } from '../cable/cable';
 
@@ -124,6 +125,50 @@ export function portPlan(platform: Platform, incoming: boolean, at: PlaneRecord,
 	if (!ghostTiles(moduleProgram(platform).grid, cols, index, block).ok)
 		return { refused: 'A Query does not fit on that edge cell: its two return wells need the cells beside it, along the edge.' };
 	return { fit: { type, cell: { col, row }, direction: mounting(block).direction, block, index } };
+}
+
+/** Where a planned platform end is drawn plugging in: the seat of its connector, there already or to be fitted. */
+export const portSeat = (end: PortPlan | undefined) => !end || 'refused' in end ? undefined : moduleSeat('module' in end ? end.module : end.fit);
+
+/** A cable to lay between two buildings: the way requests run over it and, at each server platform end, the connector
+ * it plugs into or the one fitted for it there. */
+export interface CablePlan {
+	readonly from: Building; readonly to: Building;
+	readonly ends: { readonly from?: PortPlan; readonly to?: PortPlan };
+}
+/**
+ * How a cable between buildings `a` and `b` of `floor` would be laid, or why it cannot be. Requests run whichever way
+ * the two buildings' ports fit. At a platform end the cable plugs into the connector `portPlan` finds from `points`
+ * (where the player pressed and let go, on the platform's raised deck), or, without a point, the nearest one or one on
+ * the edge facing the other end.
+ */
+export function cablePlan(floor: Floor, a: string, b: string, points: { readonly [id: string]: PlaneRecord | undefined } = {}): CablePlan | string {
+	const x = floor.get(a), y = floor.get(b);
+	if (!x || !y || x === y) return 'Pick two buildings';
+	const [from, to] = portsMatch(x.def, y.def) ? [x, y] : portsMatch(y.def, x.def) ? [y, x] : [];
+	if (!from || !to) return 'Those ports do not fit';
+	const end = (b: Building, other: Building, incoming: boolean) =>
+		b instanceof Platform && !(incoming === false && eventCable({ to: other })) ? portPlan(b, incoming, points[b.id] ?? other.at, points[b.id] !== undefined) : undefined;
+	const ends = { from: end(from, to, false), to: end(to, from, true) };
+	for (const e of [ends.from, ends.to]) if (e && 'refused' in e) return e.refused;
+	return { from, to, ends };
+}
+/** What the painter draws for a planned cable: the same ends, in the same order, and the same seats as the cable laid
+ * from it, whichever building the player pulled it from. */
+export function planLead(plan: CablePlan) {
+	return { from: plan.from.id, to: plan.to.id, seats: { from: portSeat(plan.ends.from), to: portSeat(plan.ends.to) } };
+}
+
+/** Where a lead still dangling leaves `platform`: the connector within a tile of `at`, an Ethernet module or a Query,
+ * or else where a cable going out would plug in. */
+export function leadPort(platform: Platform, at: PlaneRecord): PortPlan {
+	let near: Module | undefined, best = 1;
+	for (const m of platform.modules) {
+		if ((m.type !== 'ethernet' && m.type !== 'query') || m.cell.storey) continue;
+		const p = platform.cellPosition(m.cell), d = Math.hypot(p.u - at.u, p.v - at.v);
+		if (d <= best) { near = m; best = d; }
+	}
+	return near ? { module: near } : portPlan(platform, false, at);
 }
 
 /**
