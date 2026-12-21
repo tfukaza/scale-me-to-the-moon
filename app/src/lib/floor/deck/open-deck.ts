@@ -81,13 +81,14 @@ function fittedDeck(art: DeckArt, grid: Grid, mount: MountedDeck['mount']) {
 	let idle = false;
 	let phase = -1;
 	let shown: DeckGhost | undefined;
+	let lit: readonly number[] | undefined;
 	let occupied = false;
 	let rasterVersion = 0;
 	let shadowVersion = -1;
 	function draw(ctx: CanvasRenderingContext2D, x: number, y: number, now: number, still: boolean,
-		traces: readonly Trace[], selected?: number, focus?: number, belt = -1, shaded = false, ghost?: DeckGhost) {
+		traces: readonly Trace[], selected?: number, focus?: number, belt = -1, shaded = false, ghost?: DeckGhost, glow?: readonly number[]) {
 		const resting = !traces.length && selected === undefined;
-		if (!idle || !resting || belt !== phase || ghost !== shown) {
+		if (!idle || !resting || belt !== phase || ghost !== shown || glow !== lit) {
 			tickets.length = 0;
 			let ticket: Trace | undefined;
 			for (const trace of traces) {
@@ -95,11 +96,12 @@ function fittedDeck(art: DeckArt, grid: Grid, mount: MountedDeck['mount']) {
 				if (trace.id === focus) ticket = trace;
 			}
 			const step = ticket && now <= ticket.end ? ticket.steps.findLast(s => s.start <= now) : undefined;
-			occupied = paint(now, still, step?.index, !!ticket?.stop && now >= ticket.end, selected ?? -1, ticket, belt, ghost);
+			occupied = paint(now, still, step?.index, !!ticket?.stop && now >= ticket.end, selected ?? -1, ticket, belt, ghost, glow);
 			rasterVersion++;
 			idle = resting;
 			phase = belt;
 			shown = ghost;
+			lit = glow;
 		}
 		if (!shaded) {
 			ctx.drawImage(raster, x - center.x, y - center.y);
@@ -134,7 +136,7 @@ export function deckRenderer(image: (url: string) => HTMLImageElement | undefine
 	let art: DeckArt | undefined;
 	const fittings = new WeakMap<Grid, ReturnType<typeof fittedDeck>>();
 	return (ctx: CanvasRenderingContext2D, x: number, y: number, now: number, still: boolean,
-		program: DeckProgram, open?: MountedDeck, belt = -1, offline = false, spills?: TraySpill[], ghost?: DeckGhost) => {
+		program: DeckProgram, open?: MountedDeck, belt = -1, offline = false, spills?: TraySpill[], ghost?: DeckGhost, glow?: readonly number[]) => {
 		if (!art) {
 			const atlas = image(moduleArt), cargo = image(gridCargo), shutters = image(ethernetShutterArt), hatch = image(packHatchArt);
 			if (!atlas || !cargo || !shutters || !hatch) return false;
@@ -157,7 +159,7 @@ export function deckRenderer(image: (url: string) => HTMLImageElement | undefine
 			const shed = !top && support;
 			if (shed) tierSupport(ctx, shed, x, at - serviceDeckRise, offline, false, fitted.span);
 			const occupied = fitted.draw(ctx, x, at, now, still, floor?.traces ?? program.traces, top ? open?.program.selected : undefined,
-				open?.program.focus, floor?.ready === false ? -1 : belt, !top, top ? ghost : undefined);
+				open?.program.focus, floor?.ready === false ? -1 : belt, !top, top ? ghost : undefined, top ? glow : undefined);
 			paintDeckEdge(ctx, art, fitted.layout, 'rim-light', x - fitted.center.x, at - fitted.center.y);
 			// The connectors on the near walls stand in front of the rim's light as well.
 			paintHousings(ctx, art, fitted.layout, grid, true, x - fitted.center.x, at - fitted.center.y);

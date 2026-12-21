@@ -406,8 +406,9 @@ export function moduleFrame(kind, facing, ports, drive = '', pose = -1, gate) {
 				send ? -1 : 1, send ? 'in' : kind === 'hit' ? 'found' : 'miss');
 			transfer(m, kind, send ? lift : drive === 'return' ? stroke : 0, gate, drive === 'keys' ? pose : undefined);
 		} else if (kind === 'router' || kind === 'splitter') {
+			// A Router has an outlet straight on and one on each side. A Splitter has a lane for each of its two results.
 			const found = Math.floor(ports / 4), miss = ports % 4;
-			for (const side of new Set([found, miss]))
+			for (const side of kind === 'router' ? [0, 1, 3] : new Set([found, miss]))
 				feed(m, side, drive === 'out' + side ? tread : -1, 1, side === found ? side === miss ? 'both' : 'found' : 'miss');
 			feed(m, 2, drive === 'inlet' ? tread : -1, -1, 'in');
 			if (kind === 'splitter') branchTable(m, new Set([found, miss]));

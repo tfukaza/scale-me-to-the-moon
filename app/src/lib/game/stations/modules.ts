@@ -73,7 +73,7 @@ export function walkFailure(end: ModuleWalk['end'], t: Trace) {
 export function outletPick(k: Kernel, node: Machine, t: Trace): OutletPick {
 	return (index, block, attached, loaded) => {
 		const fields = (field: string) => field === 'loaded' ? loaded : requestField(t, field);
-		const outlets = Math.max(1, block.length ?? 1) + 1;
+		const outlets = 2 * Math.max(1, block.length ?? 1) + 1;
 		const isClaimed = claimed(block.routes, fields, name => Number(name) >= 1 && Number(name) <= outlets);
 		let count = 0;
 		for (const outlet of attached) if (takes(block.routes, String(outlet + 1), fields, isClaimed)) count++;

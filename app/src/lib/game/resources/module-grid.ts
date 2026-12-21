@@ -35,8 +35,9 @@ export type Block = {
 	audienceAbove?: number;
 	/**
 	 * A Router is a strip of `length` cells along its direction, one segment to a cell, numbered from the cell a tray
-	 * enters. Each segment turns a tray out of its left side or passes it straight on to the next; the last passes it
-	 * straight out. Its `routes` (on the first segment) choose which of the `length + 1` outlets a request takes.
+	 * enters. Each segment turns a tray out of its left side or its right, or passes it straight on to the next; the
+	 * last passes it straight out. Its `routes` (on the first segment) choose which of the `2 × length + 1` outlets a
+	 * request takes: the left of each cell, then straight on, then the right of each cell.
 	 */
 	segment?: number;
 	length?: number;
@@ -169,13 +170,22 @@ export function routerCells(index: number, direction: Direction, length: number,
 	}
 	return cells;
 }
-/** The outlets of the Router whose first segment is `index` that lead to a module: outlet k leaves segment k by its left, the last leaves straight on. */
-function attachedOutlets(grid: Grid, width: number, index: number, block: Block) {
+/** The side a Router's segment turns a tray out of: its left, or its right. */
+export function routerSide(block: Block, right: boolean): Direction {
+	return right ? clockwise[block.direction] : opposite[clockwise[block.direction]];
+}
+/**
+ * The outlets of the Router whose first segment is `index` that lead to a module. A Router of N cells has 2N + 1:
+ * outlets 0 to N - 1 leave each segment by its left, outlet N leaves the last straight on, and outlets N + 1 to 2N
+ * leave each segment by its right.
+ */
+export function attachedOutlets(grid: Grid, width: number, index: number, block: Block) {
 	const length = block.length ?? 1, cells = routerCells(index, block.direction, length, width, grid.length) ?? [index];
 	const attached: number[] = [];
-	for (let k = 0; k <= length; k++) {
-		const cell = cells[Math.min(k, cells.length - 1)], out = k < length ? exitFor(block, true) : block.direction;
-		if (typeof coupling(grid, width, cell, out) === 'number') attached.push(k);
+	for (let k = 0; k <= 2 * length; k++) {
+		const segment = k < length ? k : k === length ? length - 1 : k - length - 1;
+		const out = k === length ? block.direction : routerSide(block, k > length);
+		if (typeof coupling(grid, width, cells[Math.min(segment, cells.length - 1)], out) === 'number') attached.push(k);
 	}
 	return attached;
 }
@@ -196,7 +206,7 @@ export function isSplitter(block: Block | null | undefined) {
 	return block?.kind === 'splitter';
 }
 
-/** By default, send a match left and a miss straight ahead. */
+/** The way a Query or a Splitter sends a result out: by default a match left and a miss straight ahead. */
 export function exitFor(block: Block, found: boolean): Direction {
 	if (block.kind === 'query') {
 		const right = clockwise[block.direction];
@@ -362,7 +372,8 @@ export function walkModules(grid: Grid, width: number, visited: readonly number[
 					if (chosen === undefined) return done({ stop: 'no-route' });
 					outlet = chosen;
 				}
-				out = exitFor(block, outlet === (block.segment ?? 0));
+				const segment = block.segment ?? 0;
+				out = outlet === segment ? routerSide(block, false) : outlet === (block.length ?? 1) + 1 + segment ? routerSide(block, true) : block.direction;
 			} else {
 				const step: Step = { index, arrive: 0, start: 0, moved: 0, worked: 0, end: 0 };
 				routeStep(step, block);

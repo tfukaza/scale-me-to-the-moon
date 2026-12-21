@@ -1713,11 +1713,11 @@ describe('live service', () => {
 		resumed.advanceTo(4500);
 		expect(outcome(resumed.world)).toEqual(outcome(pinned.world));
 	});
-	it('sends trays out of a Router module\'s outlets in turn, skips an outlet with no belt, and resumes the turn after a save', () => {
+	it('sends trays out of a Router module\'s outlets on its left, straight on and on its right in turn, skips an outlet with no belt, and resumes the turn after a save', () => {
 		const at = (type: string, col: number, row: number, direction: 'up' | 'right' | 'down' | 'left', config?: PartConfig) =>
 			({ id: 'app/' + col + ',' + row, type, cell: { col, row }, direction, ...(config ? { config } : {}) });
-		// Ethernet, a belt, then a 2-cell Router facing right: outlet 1 leaves its first cell up, outlet 2 its second
-		// cell up, outlet 3 straight on out of the second cell. A Reply stands at each outlet.
+		// Ethernet, a belt, then a 2-cell Router facing right: outlet 1 leaves its first cell up (its left), outlet 2 its
+		// second cell up, outlet 3 straight on out of the second cell. A Reply stands at each of those outlets.
 		const layout = (middle = true) => [
 			at('ethernet', 0, 3, 'up'), at('turn', 0, 2, 'right'), at('router', 1, 2, 'right', { length: 2 }),
 			at('reply', 1, 1, 'up'), ...(middle ? [at('reply', 2, 1, 'up')] : []), at('reply', 3, 2, 'right'),
@@ -1767,6 +1767,18 @@ describe('live service', () => {
 		expect(Math.abs(shared[0] - shared[1])).toBeLessThanOrEqual(1);
 		// A tray that passes the conditions of an outlet with no belt stops at the Router: it does not spill to the rest.
 		expect(ruled({ 2: every }, false)).toHaveLength(0);
+		// A Router turns trays out of its right side as well: outlet 4 leaves its first cell down and outlet 5 its second.
+		const around = [...layout(), at('reply', 1, 3, 'down'), at('reply', 2, 3, 'down')];
+		const wide = LiveFloor.open(floorSetup(around));
+		wide.advanceTo(2000);
+		const five = outlets(wide);
+		expect(five).toHaveLength(5);
+		expect(Math.max(...five) - Math.min(...five)).toBeLessThanOrEqual(1);
+		const right = LiveFloor.open(floorSetup(around.map(m => m.type === 'router' ? { ...m, config: { length: 2, routes: { 5: every } } } : m)));
+		right.advanceTo(2000);
+		const grid = right.world.board.nodes.find(n => n.id === 'app')!.program!.grid;
+		const ends = new Set(right.world.traffic.walks!.map(w => w.trace.steps.at(-1)!.index).filter(index => grid[index]?.kind === 'reply'));
+		expect([...ends]).toEqual([3 * 4 + 2]);
 		// A tray saved mid-Router goes on, and the turn is the same after it.
 		const whole = floorSetup(layout());
 		const half = LiveFloor.replay(whole, [], 1003.5);

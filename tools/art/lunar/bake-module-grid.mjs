@@ -20,7 +20,12 @@ const exits = [0, 1, 3];
 const rows = [];
 for (const kind of ['socket', 'ethernet', 'query', 'hit', 'miss', 'park', 'router', 'turn', 'reply', 'empty', 'pack', 'splitter', 'merge']) {
 	for (let dir = 0; dir < (kind === 'socket' ? 1 : 4); dir++) {
-		if (kind === 'router' || kind === 'splitter') {
+		// A Router is one casting with all three outlets. A Splitter has one for each pair of lanes.
+		if (kind === 'router') {
+			rows.push([kind, dir, 0]);
+			continue;
+		}
+		if (kind === 'splitter') {
 			for (const found of exits) for (const miss of exits) rows.push([kind, dir, found * 4 + miss]);
 			continue;
 		}
@@ -100,7 +105,7 @@ async function bake(page, spec) {
 	}
 	if (kind === 'router' || kind === 'splitter') {
 		await strip('inlet');
-		for (const side of new Set([Math.floor(mask / 4), mask % 4])) {
+		for (const side of kind === 'router' ? exits : new Set([Math.floor(mask / 4), mask % 4])) {
 			if (kind === 'router') await strip('sort' + side);
 			await strip('out' + side);
 		}

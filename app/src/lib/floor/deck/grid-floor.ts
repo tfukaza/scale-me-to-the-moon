@@ -1,4 +1,4 @@
-import { opposite, exitFor, coupling, tileOwners, clockwise, returnTile, isFork, type Block, type Direction, type Grid, type Trace } from '../../game/resources/module-grid';
+import { opposite, exitFor, coupling, tileOwners, clockwise, returnTile, isFork, routerSide, type Block, type Direction, type Grid, type Trace } from '../../game/resources/module-grid';
 import { aperture } from '../buildings/cargo';
 import { WorkshopCamera, halfTile } from '$lib/floor/camera/workshop-camera';
 import { Platform } from '../../game/placeables/entities';
@@ -38,7 +38,9 @@ function casting(block: Block | null, inputs = 0) {
 	if (!block) return 'socket:0:0';
 	const kind = block.kind;
 	if (kind === 'query') return kind + ':' + block.direction + ':0';
-	if (block.kind === 'router' || block.kind === 'splitter') {
+	// A Router is one casting with an outlet straight on and one on each side.
+	if (block.kind === 'router') return kind + ':' + block.direction + ':0';
+	if (block.kind === 'splitter') {
 		// The two results pick lanes relative to the physical inlet.
 		const found = (exitFor(block, true) + 4 - block.direction) % 4;
 		const miss = (exitFor(block, false) + 4 - block.direction) % 4;
@@ -247,6 +249,8 @@ export function registerMachine(block: Block | null, inputs: number, query?: Que
 }
 
 const beltDirections = [[1, 1], [-1, 1], [-1, -1], [1, -1]] as const;
+/** One art pixel each way: where a glowing casting's white shape is drawn to rim it. */
+const rimOffsets = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 export function paintBeltJoint(ctx: Pen, art: Pick<Art, 'atlas'>, x: number, y: number,
 	direction: Direction, connected: boolean) {
 	const [dx, dy] = beltDirections[direction];
@@ -300,7 +304,12 @@ export function gridCastings(grid: Grid, width: number, query?: QueryOptions) {
 	}
 	grid.forEach((block, i) => {
 		if (!block || block.kind === 'reply' || block.kind === 'empty') return;
-		if (isFork(block)) {
+		if (block.kind === 'router') {
+			// Every segment has an outlet on each side; the last has one straight on as well.
+			attach(i, routerSide(block, false));
+			attach(i, routerSide(block, true));
+			if ((block.segment ?? 0) === (block.length ?? 1) - 1) attach(i, block.direction);
+		} else if (isFork(block)) {
 			const hit = exitFor(block, true), miss = exitFor(block, false);
 			attach(i, hit);
 			if (miss !== hit) attach(i, miss);
@@ -357,8 +366,27 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 	const depth = (p: GridMotion) => centers[p.index].y + p.y;
 	const backToFront = (a: GridMotion, b: GridMotion) => depth(a) - depth(b) || a.index - b.index;
 
+	// The white shape of the casting that glows, redrawn when one does. One raster serves every cell.
+	let shape: CanvasRenderingContext2D | undefined;
+	/** Draws the casting of cell `index` as it stands this frame, all white, into `shape`. */
+	function silhouette(index: number) {
+		if (!shape) {
+			const raster = document.createElement('canvas');
+			raster.width = 104;
+			raster.height = 80;
+			shape = raster.getContext('2d')!;
+		}
+		shape.globalCompositeOperation = 'source-over';
+		shape.clearRect(0, 0, 104, 80);
+		paintCasting(shape, art, cells[index], 52, 46, null);
+		shape.globalCompositeOperation = 'source-in';
+		shape.fillStyle = '#fff';
+		shape.fillRect(0, 0, 104, 80);
+		return shape.canvas;
+	}
+
 	return (now: number, reduced = false, tracking?: number, failed = false, outline = -1, focus?: Trace,
-		belt = -1, ghost?: DeckGhost) => {
+		belt = -1, ghost?: DeckGhost, glow?: readonly number[]) => {
 		// Resizing the backing raster resets the context flags.
 		ctx.imageSmoothingEnabled = false;
 		ctx.clearRect(0, 0, w, h);
@@ -408,7 +436,16 @@ export function gridPainter(canvas: HTMLCanvasElement, art: Art, layout: ReturnT
 		for (const index of order) {
 			const { x, y } = centers[index];
 			const { layers, controls, jaw } = cells[index];
+			// The module under the pointer glows: a white rim one art pixel wide round its casting, and a white wash over it.
+			const lit = glow?.includes(index) ? silhouette(index) : undefined;
+			if (lit) for (const [dx, dy] of rimOffsets) ctx.drawImage(lit, x - 52 + dx, y - 46 + dy);
 			paintCasting(ctx, art, cells[index], x, y, null);
+			if (lit) {
+				const alpha = ctx.globalAlpha;
+				ctx.globalAlpha = alpha * 0.45;
+				ctx.drawImage(lit, x - 52, y - 46);
+				ctx.globalAlpha = alpha;
+			}
 			const shade = ghost?.castings.get(index);
 			if (shade) {
 				const alpha = ctx.globalAlpha;
