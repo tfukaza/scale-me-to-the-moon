@@ -28,11 +28,11 @@ import { liveCamera } from '../paint';
 import { lossesAt } from '../effects/losses';
 import { livePace, PaceClock } from '../../game/pace';
 import { modemPose } from '../buildings/modem';
-import { cablePath, cableSeats } from '../cable/cable';
+import { cablePath, cableSeats, callerOf, legCable } from '../cable/cable';
 import { Floor } from '../../game/placeables/floor';
 import { Platform } from '../../game/placeables/entities';
 import { connectorOverhang, portOf } from '../../game/placeables/ports';
-import { servingLayout } from '../../game/placeables/layouts';
+import { endpointPlatform, loadPort, savePort, servingLayout } from '../../game/placeables/layouts';
 import { lossHoldMs } from '../effects/packet-burst';
 import { cablePlan, leadPort, planLead } from '../deck/platform-modules';
 
@@ -317,6 +317,45 @@ it('previews a cable as it will be laid, whichever building it is pulled from', 
 	// A lead still dangling from a platform leaves the connector under the press, an Ethernet module as well as a Query.
 	expect(leadPort(app, app.cellPosition(ethernet.cell))).toEqual({ module: ethernet });
 	expect(leadPort(app, app.cellPosition(query.cell))).toEqual({ module: query });
+});
+
+it('lights the cable of the Query a request left by when two Queries of a platform reach the same database', () => {
+	const live = LiveFloor.open({
+		classes: [
+			{ id: 'view', label: 'Views', op: 'page', endpoint: 'GET /parts/:id', table: 'parts', perSecond: 40, sizeMB: 0.1, hot: 0.3, keys: 32, promiseMs: 200 },
+			{ id: 'restock', label: 'Restocks', op: 'page', write: true, endpoint: 'PUT /parts/:id', table: 'parts', perSecond: 40, sizeMB: 0.1, hot: 0, keys: 32, promiseMs: 200 },
+		],
+		tables: [{ name: 'parts', key: 'id', rows: 32, columns: [{ name: 'stock', range: [1, 9] }] }], users: { count: 16, slots: 2 },
+		timeline: { events: [] }, goals: [{ meter: 'uptime', atLeast: 95 }], holdMs: 600, seed: 5,
+		start: {
+			buildings: [{ id: 'modem', type: 'modem', at: { u: 0, v: 0 } }, endpointPlatform('app', 9, 0, 'PUT /parts/:id', 'parts'),
+				{ id: 'db', type: 'postgresql', at: { u: 20, v: 0 }, settings: { level: 4 } }],
+			cables: [{ id: 'in', type: 'cable', from: 'modem', to: 'app' },
+				{ id: 'saves', type: 'cable', from: 'app', to: 'db', ports: { from: savePort('app') } },
+				{ id: 'loads', type: 'cable', from: 'app', to: 'db', ports: { from: loadPort('app') } }],
+		},
+	});
+	live.advanceTo(1200);
+	const app = live.floor.get('app') as Platform, traces = live.world.traffic.walks!.map(w => w.trace);
+	const between = new Map([['app>db', live.floor.cables().filter(c => c.from.id === 'app')]]);
+	const cols = app.grid.cols, queries = new Map(app.modules.filter(m => m.type === 'query').map(m => [m.cell.row * cols + m.cell.col, m.id]));
+	const lit = { saves: 0, loads: 0 }, asked = new Map<number, string>();
+	for (const leg of live.world.traffic.legs) {
+		if (leg.from !== 'app' || leg.to !== 'db') continue;
+		const hit = legCable(between, leg, l => callerOf(app, traces, l))!;
+		expect(hit.backward).toBe(leg.reply);
+		if (leg.reply) expect(hit.cable.id).toBe(asked.get(leg.id));
+		else {
+			// The request leaves on the cable of the Query its tray has sunk into at that moment.
+			const sent = traces.find(t => t.id === leg.id)!.steps.find(step => queries.has(step.index) && step.worked <= leg.t0 && leg.t0 <= step.end)!;
+			expect(hit.cable.ports?.from).toBe(queries.get(sent.index));
+			asked.set(leg.id, hit.cable.id);
+		}
+		lit[hit.cable.id as 'saves' | 'loads']++;
+	}
+	// Views ask the SELECT Query and restocks the INSERT Query: each cable carries its own.
+	expect(lit.saves).toBeGreaterThan(20);
+	expect(lit.loads).toBeGreaterThan(20);
 });
 
 it('draws the whole world from one clock: a pause holds stage time, and a playhead is the same picture at any speed or frame rate', () => {

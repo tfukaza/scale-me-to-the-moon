@@ -24,7 +24,7 @@ import { gridCargo } from './deck/grid-cargo';
 import { groundOffset, halfTile } from '$lib/floor/camera/workshop-camera';
 import { WorkshopCamera } from '$lib/floor/camera/workshop-camera';
 import type { Point } from '../game/polyline';
-import { cablePath, cableSeats, distanceTo, fiberFor, jackets, legCable, paintCable, type CableSeats, type CraneLead } from './cable/cable';
+import { cablePath, cableSeats, callerOf, distanceTo, fiberFor, jackets, legCable, paintCable, type CableSeats, type CraneLead } from './cable/cable';
 import { light } from './deck/flight-light';
 import { gridCastings, registerMachine, type DeckGhost } from './deck/grid-floor';
 import { beltPhase } from './deck/grid-motion';
@@ -312,9 +312,17 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 	// Fibers run wall to wall along the tile axes; one that carries no requests wears a grey jacket. A fiber on the
 	// launch dock joins the crane's hanging lead, so light that crosses it climbs on up the crane.
 	const fibers = new Map<string, { line: ReturnType<typeof fiberFor>; jacket: string; dockEnd?: boolean }>();
-	const cableBetween = new Map<string, Cable>();
+	const cableBetween = new Map<string, Cable[]>();
+	const byId = new Map(buildings.map(b => [b.id, b]));
+	// Where two Queries of a platform reach the same building, a request lights the cable of the Query it left by.
+	const caller = (leg: TrafficLeg) => {
+		const platform = byId.get(leg.from);
+		return platform instanceof Platform ? callerOf(platform, walksOf.get(leg.from) ?? [], leg) : undefined;
+	};
 	for (const cable of floor.cables()) {
-		cableBetween.set(cable.from.id + '>' + cable.to.id, cable);
+		const pair = cable.from.id + '>' + cable.to.id, between = cableBetween.get(pair);
+		if (between) between.push(cable);
+		else cableBetween.set(pair, [cable]);
 		const jacket = carried.has(cable.id) ? jackets.carried : jackets.idle;
 		const path = cablePath(cable.from, cable.to, cableSeats(cable));
 		const dock = cranes.get(cable.from.id) ? cable.from : cranes.get(cable.to.id) ? cable.to : undefined;
@@ -355,7 +363,7 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 			}
 			// Light already on a dock fiber goes on up the hanging lead, drawn over the crane.
 			for (const leg of flying) {
-				const hit = legCable(cableBetween, leg), f = hit && fibers.get(hit.cable.id);
+				const hit = legCable(cableBetween, leg, caller), f = hit && fibers.get(hit.cable.id);
 				if (f?.dockEnd !== undefined && (hit!.cable.from.id === b.id || hit!.cable.to.id === b.id)) pulse(c, f.line!, leg, now, hit!.backward, true);
 			}
 		}
@@ -376,9 +384,8 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 	drawPlacing();
 
 	// Packets are light in the fiber they cross, in the flight palette: a request warm white, a reply blue, a loss red.
-	const byId = new Map(buildings.map(b => [b.id, b]));
 	for (const leg of flying) {
-		const hit = legCable(cableBetween, leg), f = hit && fibers.get(hit.cable.id);
+		const hit = legCable(cableBetween, leg, caller), f = hit && fibers.get(hit.cable.id);
 		if (f) pulse(c, f.line!, leg, now, hit!.backward, false);
 	}
 
@@ -402,7 +409,7 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 	for (const s of spills) burst(s.x, s.y, 1, s.at);
 	for (const place of lossesAt(traffic, now, lossHoldMs * view.pace).places.values()) {
 		const b = place.node ? byId.get(place.node) : undefined;
-		const cable = place.cable ? cableBetween.get(place.cable) ?? cableBetween.get(place.cable.split('>').reverse().join('>')) : undefined;
+		const cable = place.cable ? (cableBetween.get(place.cable) ?? cableBetween.get(place.cable.split('>').reverse().join('>')))?.[0] : undefined;
 		if (b) {
 			const p = groundOf(b.at);
 			burst(p.x, p.y - lossRise, place.count, place.at);

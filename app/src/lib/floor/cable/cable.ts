@@ -3,6 +3,7 @@
 // Query it names; at any other building, into the seat on the wall facing its other end. It runs along the deck's tile axes. Packets are light in the same fiber; a cable on the launch dock runs on up the crane's lead.
 import { Platform, type Building, type Cable } from '../../game/placeables/entities';
 import type { PlaneRecord } from '../../game/placeables/defs';
+import type { Trace } from '../../game/resources/module-grid';
 import type { LightSample } from './cable-pulse';
 import { moduleSeat, portOf, type CableSeat } from '../../game/placeables/ports';
 import type { Point } from '../../game/polyline';
@@ -180,11 +181,35 @@ export function paintCable(c: CanvasRenderingContext2D, sheets: SpriteSheets, pa
 	return true;
 }
 
-/** The cable a traffic leg crosses, and whether its light runs from the cable's `to` end back to its `from` end.
- * A leg names its machines in the request's direction; a reply crosses the cable backwards. */
-export function legCable(cables: ReadonlyMap<string, Cable>, leg: { from: string; to: string; reply: boolean }) {
-	const cable = cables.get(leg.from + '>' + leg.to) ?? cables.get(leg.to + '>' + leg.from);
-	if (!cable) return;
+/**
+ * The cable a traffic leg crosses, and whether its light runs from the cable's `to` end back to its `from` end.
+ * A leg names its machines in the request's direction; a reply crosses the cable backwards. Two buildings can be
+ * joined by several cables, one for each Query of a platform that reaches the other: `caller` names the module the
+ * leg's request left by, and the leg lights that module's cable.
+ */
+export function legCable<L extends { from: string; to: string; reply: boolean }>(cables: ReadonlyMap<string, readonly Cable[]>, leg: L, caller?: (leg: L) => string | undefined) {
+	const between = cables.get(leg.from + '>' + leg.to) ?? cables.get(leg.to + '>' + leg.from);
+	if (!between?.length) return;
+	const port = between.length > 1 ? caller?.(leg) : undefined;
+	const cable = port === undefined ? between[0] : between.find(c => c.ports?.from === port) ?? between[0];
 	const leaves = leg.reply ? leg.to : leg.from;
 	return { cable, backward: leaves !== cable.from.id };
+}
+
+/**
+ * The Query of `platform` a leg's request left by, read from the platform's recorded walks: the last Query that
+ * request's tray had reached when the leg set off. Its reply comes back to the same Query.
+ */
+export function callerOf(platform: Platform, traces: readonly Trace[], leg: { id: number; t0: number }) {
+	const cols = platform.grid.cols;
+	let caller: string | undefined, latest = -Infinity;
+	for (const trace of traces) {
+		if (trace.id !== leg.id) continue;
+		for (const step of trace.steps) {
+			if (step.arrive > leg.t0 || step.arrive <= latest) continue;
+			const query = platform.modules.find(m => m.type === 'query' && !m.cell.storey && m.cell.row * cols + m.cell.col === step.index);
+			if (query) { latest = step.arrive; caller = query.id; }
+		}
+	}
+	return caller;
 }
