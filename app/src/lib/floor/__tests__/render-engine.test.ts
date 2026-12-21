@@ -21,7 +21,7 @@ import mysqlAtlas from '../buildings/mysql.json';
 import { deckBounds, machineGrid, type Board } from '../../game/service/topology';
 import type { TrafficLeg } from '../../game/traffic';
 import { liveCamera, LossSignals } from '../paint';
-import { cablePath } from '../cable/cable';
+import { cablePath, cableSeats } from '../cable/cable';
 import { Floor } from '../../game/placeables/floor';
 import { Platform } from '../../game/placeables/entities';
 import { portOf } from '../../game/placeables/ports';
@@ -598,7 +598,7 @@ it('ends every cable on a platform at the edge of the cell its In or Call stands
 	for (const cable of floor.cables()) for (const end of [cable.from, cable.to]) {
 		if (!(end instanceof Platform)) continue;
 		const port = portOf(cable, end)!;
-		const path = cablePath(cable.from, cable.to, cable.seats);
+		const path = cablePath(cable.from, cable.to, cableSeats(cable));
 		const tip = end === cable.from ? path[0] : path.at(-1)!;
 		// The light in the fiber stops where the tray appears: under the module, half a tile from its centre.
 		const cell = end.cellPosition(port.cell);

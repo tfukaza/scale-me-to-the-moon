@@ -1,7 +1,7 @@
 // Every ploppable thing on a floor is a Placeable: a type definition from
 // the catalog, an identity, and one world position. The camera projects
 // that position; a renderer chosen by the definition's art draws it.
-import { atOffset, type BuildingDef, type BuildingRecord, type CableDef, type CableRecord, type Footprint, type PartConfig,
+import { atOffset, type BuildingDef, type BuildingRecord, type CableDef, type CablePorts, type CableRecord, type Footprint, type PartConfig,
 	type ModuleDef, type ModuleRecord, type Role, type WorldPoint } from './defs';
 import { buildingDef, cables, modules, type CableType, type ModuleType } from './catalog';
 
@@ -80,13 +80,26 @@ export class Platform extends Building {
 	/** Places a module on a free cell. Returns undefined when the
 	 * cell is outside the deck or already taken. */
 	mount(id: string, type: ModuleType, cell: Module['cell'], direction: Module['direction'] = 'right', config?: PartConfig) {
-		const { cols, rows } = this.grid;
-		if (cell.col < 0 || cell.row < 0 || cell.col >= cols || cell.row >= rows) return;
-		const storey = cell.storey ?? 0;
-		if (this.modules.some((m) => m.cell.col === cell.col && m.cell.row === cell.row && (m.cell.storey ?? 0) === storey)) return;
+		if (!this.free(cell) || this.modules.some(m => m.id === id)) return;
 		const module = new Module(id, type, this, cell, direction, config);
 		this.modules.push(module);
 		return module;
+	}
+	/** Moves a fitted module to a free cell, turned to `direction`. It keeps its id and config, so the cables plugged
+	 * into it move with it. False when the cell is outside the deck or taken by another module. */
+	move(id: string, cell: Module['cell'], direction: Module['direction']) {
+		const module = this.modules.find(m => m.id === id);
+		if (!module || !this.free(cell, id)) return false;
+		module.cell = cell;
+		module.direction = direction;
+		return true;
+	}
+	/** True when `cell` is on the deck and no module but `except` stands on it. */
+	private free(cell: Module['cell'], except?: string) {
+		const { cols, rows } = this.grid;
+		if (cell.col < 0 || cell.row < 0 || cell.col >= cols || cell.row >= rows) return false;
+		const storey = cell.storey ?? 0;
+		return !this.modules.some(m => m.id !== except && m.cell.col === cell.col && m.cell.row === cell.row && (m.cell.storey ?? 0) === storey);
 	}
 	unmount(id: string) {
 		const i = this.modules.findIndex((m) => m.id === id);
@@ -101,7 +114,7 @@ export class Platform extends Building {
 
 export class Module extends Placeable<ModuleDef> {
 	constructor(id: string, type: ModuleType, readonly host: Platform,
-		readonly cell: { readonly col: number; readonly row: number; readonly storey?: number },
+		public cell: { readonly col: number; readonly row: number; readonly storey?: number },
 		public direction: ModuleRecord['direction'], public config?: PartConfig) {
 		super(id, type, modules[type]);
 	}
@@ -115,7 +128,7 @@ export class Module extends Placeable<ModuleDef> {
 
 export class Cable extends Placeable<CableDef> {
 	constructor(id: string, type: CableType, readonly from: Building, readonly to: Building, public reply?: 'block',
-		public seats?: CableRecord['seats']) {
+		public ports?: CablePorts) {
 		super(id, type, cables[type]);
 	}
 	/** A cable sits at the midpoint of its two ends on the deck. */
@@ -125,6 +138,6 @@ export class Cable extends Placeable<CableDef> {
 	}
 	toRecord(): CableRecord {
 		return { id: this.id, type: this.type, from: this.from.id, to: this.to.id, ...(this.reply ? { reply: this.reply } : {}),
-			...(this.seats ? { seats: this.seats } : {}) };
+			...(this.ports ? { ports: this.ports } : {}) };
 	}
 }

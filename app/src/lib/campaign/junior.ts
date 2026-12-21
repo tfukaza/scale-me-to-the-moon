@@ -6,7 +6,7 @@ import type { RequestClass } from '../game/service/workload';
 import type { LiveEvent } from '../game/live/timeline';
 import type { BuildingType } from '../game/placeables/catalog';
 import type { LiveChapter, LiveLevel } from './level';
-import { building, endpointPlatform, loadSeat, saveSeat } from '../game/placeables/layouts';
+import { building, endpointPlatform, loadPort, savePort } from '../game/placeables/layouts';
 
 const cable = (id: string, from: string, to: string): CableRecord => ({ id, type: 'cable', from, to });
 
@@ -35,7 +35,7 @@ function catalogStore(n: number, back: readonly BuildingRecord[], to: readonly s
 		cables: [
 			cable(next(), 'modem', 'nginx'),
 			...apps.map(a => cable(next(), 'nginx', a.id)),
-			...apps.flatMap(a => to.flatMap(t => [{ ...cable(next(), a.id, t), seats: { from: saveSeat } }, { ...cable(next(), a.id, t), seats: { from: loadSeat } }])),
+			...apps.flatMap(a => to.flatMap(t => [{ ...cable(next(), a.id, t), ports: { from: savePort(a.id) } }, { ...cable(next(), a.id, t), ports: { from: loadPort(a.id) } }])),
 			...extra.map(c => ({ ...c, id: next() })),
 		],
 	};

@@ -21,12 +21,11 @@ import { gridCargo } from './deck/grid-cargo';
 import { groundOffset, halfTile } from '$lib/floor/camera/workshop-camera';
 import { WorkshopCamera } from '$lib/floor/camera/workshop-camera';
 import type { Point } from '../game/polyline';
-import { cablePath, distanceTo, fiberFor, jackets, legCable, paintCable, type CraneLead } from './cable/cable';
+import { cablePath, cableSeats, distanceTo, fiberFor, jackets, legCable, paintCable, type CableSeats, type CraneLead } from './cable/cable';
 import { light } from './deck/flight-light';
 import { conveyorPhase, gridCastings, moduleArt, paintCasting, registerMachine } from './deck/grid-floor';
 import type { Trace as GridTrace } from '../game/resources/module-grid';
 import { messageHopMs, type TrafficLeg } from '../game/traffic';
-import type { CableRecord } from '../game/placeables/defs';
 
 /** The camera's world origin sits at the canvas origin; the view translates and scales around it. */
 export const liveCamera = new WorkshopCamera({ w: 0, h: 0 });
@@ -48,7 +47,7 @@ export interface LiveView {
 	/** The building the Buildings tool would place; a server platform being dragged out carries its size. */
 	readonly ghost?: { readonly type: string; readonly at: PlaneRecord; readonly ok: boolean; readonly size?: { readonly tiles: number; readonly depth: number } };
 	/** A cable being pulled out of a building: to a view point while it dangles, or onto the building it snapped to. */
-	readonly lead?: { readonly from: string; readonly at: Point; readonly to?: string; readonly seats?: CableRecord['seats'] };
+	readonly lead?: { readonly from: string; readonly at: Point; readonly to?: string; readonly seats?: CableSeats };
 	/** Real ms since the crane last sent a request out and last took a reply in; they light its glass cores. */
 	readonly crane?: { readonly sent: number; readonly returned: number };
 	/** When each loss was first shown, in real ms, so its burst and callout play out at screen pace. */
@@ -278,7 +277,7 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 	for (const cable of floor.cables()) {
 		cableBetween.set(cable.from.id + '>' + cable.to.id, cable);
 		const jacket = carried.has(cable.id) ? jackets.carried : jackets.idle;
-		const path = cablePath(cable.from, cable.to, cable.seats);
+		const path = cablePath(cable.from, cable.to, cableSeats(cable));
 		const dock = cranes.get(cable.from.id) ? cable.from : cranes.get(cable.to.id) ? cable.to : undefined;
 		const crane = dock && cranes.get(dock.id)!;
 		const line = fiberFor(c, sheets, path, jacket, crane && { lead: craneLead(dock!.id, crane), first: dock === cable.from });
@@ -356,7 +355,7 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 				const p = groundOf(b.at);
 				burst(p.x, p.y - lossRise, place.count, age);
 			} else if (cable) {
-				const p = midway(cablePath(cable.from, cable.to, cable.seats));
+				const p = midway(cablePath(cable.from, cable.to, cableSeats(cable)));
 				if (p) burst(p.x, p.y, place.count, age);
 			}
 		}
@@ -600,7 +599,7 @@ export function cableAt(floor: Floor, p: Point, reach = 6) {
 	let best: { id: string; d: number } | undefined;
 	for (const cable of floor.cables()) {
 		// The sprite stands a few pixels above the deck line it follows.
-		const d = distanceTo(cablePath(cable.from, cable.to, cable.seats), { x: p.x, y: p.y + 4 });
+		const d = distanceTo(cablePath(cable.from, cable.to, cableSeats(cable)), { x: p.x, y: p.y + 4 });
 		if (d <= reach && (!best || d < best.d)) best = { id: cable.id, d };
 	}
 	return best?.id;

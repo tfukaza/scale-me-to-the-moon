@@ -1,9 +1,16 @@
-// Where a cable plugs into a building. Every wall is divided into seats, one per tile, or one per module cell on a
-// server platform. On a platform the seat is also a module's connector: a cable that brings requests in plugs into
-// the Ethernet module, and a cable to storage plugs into a Query. The service and the floor painter both read this file.
+// Where a cable plugs into a building. On a server platform a cable plugs into a module: one that brings requests in
+// into the Ethernet module, one that takes them out into a Query. The cable names that module by id, so moving the module
+// moves the plug. Every other building takes a cable on whichever wall faces its other end. The service and the floor
+// painter both read this file.
 import { Platform, type Building, type Cable, type Module } from './entities';
-import type { CableSeat, ModuleRecord } from './defs';
+import type { CablePorts, ModuleRecord } from './defs';
 
+/** A wall of a building and the cell along it, counted from the low end: where a fiber is drawn plugging in. It only
+ * says where the fiber is drawn, never what the service does. */
+export interface CableSeat {
+	readonly side: 'u-' | 'u+' | 'v-' | 'v+';
+	readonly cell: number;
+}
 type Side = CableSeat['side'];
 /** The wall a module's connector faces through, by the way the module faces. An Ethernet module faces into the platform, so its
  * connector is on the wall behind it; a Query faces out through its own wall. */
@@ -22,8 +29,8 @@ export function seatCell(platform: Platform, seat: CableSeat) {
 	}
 }
 
-/** The seat of a module's connector, for the modules that have one. */
-export function moduleSeat(module: Module): CableSeat | undefined {
+/** The seat of a module's connector, for the modules that have one: Ethernet and Query. */
+export function moduleSeat(module: Pick<Module, 'type' | 'cell' | 'direction'>): CableSeat | undefined {
 	const side = module.type === 'ethernet' ? behind[module.direction] : module.type === 'query' ? through[module.direction] : undefined;
 	if (!side) return;
 	return { side, cell: side[0] === 'u' ? module.cell.row : module.cell.col };
@@ -31,29 +38,51 @@ export function moduleSeat(module: Module): CableSeat | undefined {
 
 const ground = (m: Module) => !m.cell.storey;
 
-/** A platform's Ethernet module, if it has one. */
-export const ethernetOf = (platform: Platform) => platform.modules.find(m => m.type === 'ethernet' && ground(m));
+/** The type of module a cable plugs into at a platform end: an Ethernet module where requests come in, a Query where they leave. */
+export const connectorType = (incoming: boolean) => incoming ? 'ethernet' : 'query';
 
 /**
- * The module a cable plugs into at a platform end: the Ethernet module for a cable that brings requests in (`to` is the
- * platform), the Query on the cable's seat for one that leaves it, or the first Query when the cable names no seat.
- * Undefined when the end is not a platform's or no fitting module is there, and then the cable carries nothing.
+ * The module a cable plugs into at a platform end: the one its `ports` name, when that module is still a connector of
+ * the right kind there. Undefined at any other building, and on a platform whose module is gone, when the cable
+ * carries nothing.
  */
-export function portOf(cable: Pick<Cable, 'from' | 'to' | 'seats'>, end: Building): Module | undefined {
+export function portOf(cable: Pick<Cable, 'from' | 'to' | 'ports'>, end: Building): Module | undefined {
 	if (!(end instanceof Platform)) return;
-	if (cable.to === end) return ethernetOf(end);
-	const seat = cable.seats?.from;
-	const calls = end.modules.filter(m => m.type === 'query' && ground(m));
-	if (!seat) return calls[0];
-	const { col, row } = seatCell(end, seat);
-	return calls.find(m => m.cell.col === col && m.cell.row === row);
+	const incoming = cable.to === end;
+	const id = incoming ? cable.ports?.to : cable.ports?.from;
+	return id === undefined ? undefined : end.modules.find(m => m.id === id && m.type === connectorType(incoming) && ground(m));
+}
+
+/**
+ * The ports a cable from `from` to `to` takes: those asked for, and at a platform end that names none, its Ethernet
+ * module (requests coming in) or its first Query (going out). A string says why it cannot be plugged in: a platform
+ * end with no connector of its kind. An event cable plugs into a platform's frame and needs none.
+ */
+export function plug(from: Building, to: Building, asked: CablePorts = {}): CablePorts | string {
+	if (eventCable({ to })) return {};
+	const ports: { from?: string; to?: string } = {};
+	for (const [end, incoming] of [[from, false], [to, true]] as const) {
+		if (!(end instanceof Platform)) continue;
+		const type = connectorType(incoming);
+		const named = incoming ? asked.to : asked.from;
+		const module = named === undefined ? end.modules.find(m => m.type === type && ground(m))
+			: end.modules.find(m => m.id === named && m.type === type && ground(m));
+		if (!module) return incoming ? 'Fit an Ethernet module on the platform\'s edge first.' : 'Fit a Query module on the platform\'s edge first.';
+		if (incoming) ports.to = module.id; else ports.from = module.id;
+	}
+	return ports;
+}
+
+/** The cables among `cables` that plug into module `module` of `platform`. */
+export function pluggedInto(platform: Platform, module: string, cables: readonly Cable[]) {
+	return cables.filter(c => (c.from === platform && c.ports?.from === module) || (c.to === platform && c.ports?.to === module));
 }
 
 /** A cable into a trigger is an event cable: it reports what happens at the building it comes from. */
 export const eventCable = (cable: Pick<Cable, 'to'>) => cable.to.def.shop?.kind === 'trigger';
 
 /** True when both ends of a cable can carry requests: an end on a platform needs its module. An event cable plugs into a platform's frame. */
-export function cableLive(cable: Pick<Cable, 'from' | 'to' | 'seats'>) {
+export function cableLive(cable: Pick<Cable, 'from' | 'to' | 'ports'>) {
 	if (eventCable(cable)) return true;
 	for (const end of [cable.from, cable.to]) if (end instanceof Platform && !portOf(cable, end)) return false;
 	return true;

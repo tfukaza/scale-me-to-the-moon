@@ -123,19 +123,18 @@ export interface BuildingRecord {
 	readonly config?: PartConfig;
 	readonly modules?: readonly ModuleRecord[];
 }
-/** Where a cable plugs into a server platform: the wall it leaves through and the cell along that wall, counted
- * from the low end. It only says where the fiber is drawn, never what the service does. */
-export interface CableSeat {
-	readonly side: 'u-' | 'u+' | 'v-' | 'v+';
-	readonly cell: number;
-}
+export interface CablePorts { readonly from?: string; readonly to?: string }
 export interface CableRecord {
 	readonly id: string;
 	readonly type: string;
 	readonly from: string;
 	readonly to: string;
 	readonly reply?: 'block';
-	readonly seats?: { readonly from?: CableSeat; readonly to?: CableSeat };
+	/**
+	 * The module each end plugs into on a server platform, by id: an Ethernet module where requests come in, a Query
+	 * where they go out. A floor fills them in when the cable is laid; an end on any other building has none.
+	 */
+	readonly ports?: CablePorts;
 }
 export interface FloorRecord {
 	readonly buildings: readonly BuildingRecord[];

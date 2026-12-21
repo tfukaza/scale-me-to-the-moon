@@ -1,12 +1,12 @@
 // Module layouts for server platforms that a starting floor puts down ready to serve. They are data only: the
 // service runs them like any layout a player fits.
-import type { BuildingRecord, CableSeat, ModuleRecord, PartConfig } from './defs';
+import type { BuildingRecord, ModuleRecord, PartConfig } from './defs';
 import type { Statement } from '../resources/statement';
 import { buildingDef } from './catalog';
 
 /**
  * The plainest working layout on a `cols` × `rows` platform: the Ethernet module on the near corner, belts up the left edge to a
- * Query on the back wall, and the Query's answer down a belt to the Reply. The In and the Query are where the cables
+ * Query on the back wall, and the Query's answer down a belt to the Reply. The Ethernet module and the Query are where the cables
  * plug in.
  */
 export function servingLayout(host: string, cols: number, rows: number, statement?: Statement): ModuleRecord[] {
@@ -19,8 +19,8 @@ export function servingLayout(host: string, cols: number, rows: number, statemen
 const moduleAt = (host: string) => (type: string, col: number, row: number, direction: ModuleRecord['direction'], config?: PartConfig): ModuleRecord =>
 	({ id: host + '/' + col + ',' + row, type, cell: { col, row }, direction, ...(config ? { config } : {}) });
 
-/** Where the cables of a two-endpoint platform plug in: the saving Query on the back wall, the reading Query on the right. */
-export const saveSeat: CableSeat = { side: 'v-', cell: 1 }, loadSeat: CableSeat = { side: 'u+', cell: 1 };
+/** The modules the cables of two-endpoint platform `id` plug into: the saving Query on the back wall, the reading Query on the right. */
+export const savePort = (id: string) => id + '/1,0', loadPort = (id: string) => id + '/5,1';
 
 /**
  * A 6 × 4 platform that serves two endpoints of one table. The In on the near corner feeds a Filter set to `save`: those

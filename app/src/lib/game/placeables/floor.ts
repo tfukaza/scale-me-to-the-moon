@@ -1,10 +1,10 @@
 // The one mutation API for a floor of placeables. Place, move and remove
 // buildings, mount modules on platforms and lay cables between ports here;
 // callers never edit the entity lists directly.
-import type { CableRecord, FloorRecord, Footprint, Role, WorldPoint } from './defs';
+import type { CablePorts, FloorRecord, Footprint, ModuleRecord, PartConfig, Role, WorldPoint } from './defs';
 import { buildingDef, isBuildingType, portsMatch, type CableType, type ModuleType } from './catalog';
 import { Building, Cable, Platform } from './entities';
-import { portOf } from './ports';
+import { plug, pluggedInto, portOf } from './ports';
 
 export class Floor {
 	private readonly byId = new Map<string, Building>();
@@ -62,19 +62,35 @@ export class Floor {
 		this.cableList.length = write;
 		return true;
 	}
-	mount(hostId: string, type: ModuleType, cell: { col: number; row: number; storey?: number },
-		direction: 'up' | 'right' | 'down' | 'left' = 'right', id = this.nextId(type)) {
+	mount(hostId: string, type: ModuleType, cell: ModuleRecord['cell'], direction: ModuleRecord['direction'] = 'right',
+		id = this.nextId(type), config?: PartConfig) {
 		const host = this.byId.get(hostId);
-		return host instanceof Platform ? host.mount(id, type, cell, direction) : undefined;
+		return host instanceof Platform ? host.mount(id, type, cell, direction, config) : undefined;
 	}
-	/** Lays a cable when an output of `from` matches an input of `to`. */
-	connect(fromId: string, toId: string, type: CableType = 'cable', options: { id?: string; reply?: 'block'; seats?: CableRecord['seats'] } = {}) {
+	/** Lifts a module off a platform and unplugs the cables plugged into it. Returns the cables it took away, or
+	 * undefined when there is no such module. */
+	unmount(hostId: string, id: string) {
+		const host = this.byId.get(hostId);
+		if (!(host instanceof Platform) || !host.modules.some(m => m.id === id)) return;
+		const unplugged = pluggedInto(host, id, this.cableList);
+		for (const cable of unplugged) this.disconnect(cable.id);
+		host.unmount(id);
+		return unplugged;
+	}
+	/**
+	 * Lays a cable when an output of `from` matches an input of `to`. On a server platform it plugs into the module
+	 * `ports` names, or the platform's Ethernet module or first Query when it names none. Returns why it cannot be laid.
+	 */
+	connect(fromId: string, toId: string, type: CableType = 'cable', options: { id?: string; reply?: 'block'; ports?: CablePorts } = {}): Cable | string {
 		const from = this.byId.get(fromId), to = this.byId.get(toId);
-		if (!from || !to || from === to || !portsMatch(from.def, to.def)) return;
-		const cable = new Cable(options.id ?? this.nextId(type), type, from, to, options.reply, options.seats);
-		// One cable joins two buildings. A server platform may run one from each Call that asks the same machine.
+		if (!from || !to || from === to) return 'No such building';
+		if (!portsMatch(from.def, to.def)) return 'Those ports do not fit';
+		const ports = plug(from, to, options.ports);
+		if (typeof ports === 'string') return ports;
+		const cable = new Cable(options.id ?? this.nextId(type), type, from, to, options.reply, ports.from || ports.to ? ports : undefined);
+		// One cable joins two buildings. A server platform may run one from each Query that asks the same machine.
 		const port = portOf(cable, from);
-		if (this.cableList.some((c) => c.from === from && c.to === to && portOf(c, from) === port)) return;
+		if (this.cableList.some((c) => c.from === from && c.to === to && portOf(c, from) === port)) return 'Those two are already cabled';
 		this.cableList.push(cable);
 		return cable;
 	}
@@ -104,8 +120,8 @@ export class Floor {
 			}
 		}
 		for (const c of record.cables) {
-			if (!floor.connect(c.from, c.to, c.type as CableType, { id: c.id, reply: c.reply, seats: c.seats }))
-				throw new RangeError('Cannot connect ' + c.id);
+			const cable = floor.connect(c.from, c.to, c.type as CableType, { id: c.id, reply: c.reply, ports: c.ports });
+			if (typeof cable === 'string') throw new RangeError('Cannot connect ' + c.id + ': ' + cable);
 		}
 		return floor;
 	}

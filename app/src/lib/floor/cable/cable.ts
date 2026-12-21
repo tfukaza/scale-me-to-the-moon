@@ -1,10 +1,10 @@
 // The fiber between two buildings on the live floor, and the loose lead while a cable is pulled. Both use the
-// workshop's jacket sheet and jack plugs. A cable plugs into a seat on each building's edge: the one the player
-// dropped it on, or else the one facing the other end. It runs along the deck's tile axes. Packets are light in the same fiber; a cable on the launch dock runs on up the crane's lead.
+// workshop's jacket sheet and jack plugs. On a server platform a cable plugs into the wall of the Ethernet module or
+// Query it names; at any other building, into the seat on the wall facing its other end. It runs along the deck's tile axes. Packets are light in the same fiber; a cable on the launch dock runs on up the crane's lead.
 import { Platform, type Building, type Cable } from '../../game/placeables/entities';
-import type { CableRecord, CableSeat, PlaneRecord } from '../../game/placeables/defs';
+import type { PlaneRecord } from '../../game/placeables/defs';
 import type { LightSample } from './cable-pulse';
-import { ethernetOf, moduleSeat, portOf, seatCell } from '../../game/placeables/ports';
+import { moduleSeat, portOf, type CableSeat } from '../../game/placeables/ports';
 import type { Point } from '../../game/polyline';
 import { fiber, fiberColors } from './fiber';
 import { ethernetArt } from './ethernet-jack';
@@ -53,24 +53,21 @@ function seatJack(b: Building, seat: CableSeat) {
 	return { wall, lead, alongU };
 }
 
-/** The seat of a platform's Ethernet module: a cable that brings requests into the platform plugs in there, so moving the
- * In moves the plug with it. */
-export function ethernetSeat(platform: Platform): CableSeat | undefined {
-	const intake = ethernetOf(platform);
-	return intake && moduleSeat(intake);
+/** Where a fiber plugs in at each end, for drawing: the seat of the module it plugs into on a server platform. */
+export interface CableSeats { readonly from?: CableSeat; readonly to?: CableSeat }
+
+/** The seats of a laid cable: at a platform end, the wall of the Ethernet module or Query it plugs into. */
+export function cableSeats(cable: Pick<Cable, 'from' | 'to' | 'ports'>): CableSeats {
+	const from = portOf(cable, cable.from), to = portOf(cable, cable.to);
+	return { from: from && moduleSeat(from), to: to && moduleSeat(to) };
 }
-export { seatCell };
 
 /** Deck points from one building to another building or to a free deck point. An end without a seat of its own
- * takes the seat facing the other end (that end's seat when it has one). A cable's `to` end feeds requests into it,
- * so on a platform with an Ethernet module it plugs into the Ethernet module. */
-function route(from: Building, to: Building | PlaneRecord, seats?: CableRecord['seats']) {
+ * takes the seat facing the other end (that end's seat when it has one). */
+function route(from: Building, to: Building | PlaneRecord, seats: CableSeats = {}) {
 	const end = 'footprint' in to ? box(to) : point(to);
-	const toSeat = (to instanceof Platform && ethernetSeat(to)) || seats?.to;
-	const far = 'footprint' in to && toSeat ? seatJack(to, toSeat) : undefined;
-	// A cable out of a platform with no seat of its own plugs into the Query that carries it.
-	const call = !seats?.from && 'footprint' in to ? portOf({ from, to, seats }, from) : undefined;
-	const out = seatJack(from, seats?.from ?? (call && moduleSeat(call)) ?? edgeSeat(from, far ? far.lead : end));
+	const far = 'footprint' in to && seats.to ? seatJack(to, seats.to) : undefined;
+	const out = seatJack(from, seats.from ?? edgeSeat(from, far ? far.lead : end));
 	const pts = [out.wall, out.lead];
 	if ('footprint' in to) {
 		const back = far ?? seatJack(to, edgeSeat(to, out.lead));
@@ -89,7 +86,7 @@ function route(from: Building, to: Building | PlaneRecord, seats?: CableRecord['
 }
 
 /** Screen points of the cable, without repeated or collinear points. */
-export function cablePath(from: Building, to: Building | PlaneRecord, seats?: CableRecord['seats']): Point[] {
+export function cablePath(from: Building, to: Building | PlaneRecord, seats?: CableSeats): Point[] {
 	const path: Point[] = [];
 	for (const d of route(from, to, seats)) {
 		const p = liveCamera.project({ u: d.u, v: d.v, z: 0 });
@@ -163,11 +160,4 @@ export function legCable(cables: ReadonlyMap<string, Cable>, leg: { from: string
 	if (!cable) return;
 	const leaves = leg.reply ? leg.to : leg.from;
 	return { cable, backward: leaves !== cable.from.id };
-}
-
-/** The seat a hand-pulled cable takes at `b` when it is dropped or started at deck point `at`. A server platform is
- * seated where the player points, so the cable can enter beside the module that takes it; every other building
- * leaves it out and takes the seat facing the cable's other end. */
-export function handSeat(b: Building, at: PlaneRecord): CableSeat | undefined {
-	return b instanceof Platform ? edgeSeat(b, at) : undefined;
 }

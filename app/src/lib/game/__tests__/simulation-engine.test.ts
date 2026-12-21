@@ -21,6 +21,7 @@ import { tileOwners, type Grid } from '../resources/module-grid';
 import { Reservations } from '../resources/reservations';
 import { ClientAgent, clientsAt } from '../resources/client';
 import { servingLayout } from '../placeables/layouts';
+import { portOf } from '../placeables/ports';
 import type { ModuleType } from '../placeables/catalog';
 
 it('samples directed link loss independently and resumes its next draw from a checkpoint', () => {
@@ -420,10 +421,14 @@ describe('Placeable floor', () => {
 		expect(floor.move('db', { u: apart('postgresql') - 0.5, v: 0, z: 0 })).toBe(false);
 		expect(floor.move('db', { u: apart('postgresql'), v: 0, z: 0 })).toBe(true);
 
-		// Cables join an output to a matching input, once, in one direction.
-		expect(floor.connect('app', 'db')?.id).toBeTruthy();
-		expect(floor.connect('app', 'db')).toBeUndefined();
-		expect(floor.connect('db', 'app')).toBeUndefined();
+		// Cables join an output to a matching input, once, in one direction. On a server platform a cable plugs into a
+		// connector module, and names it: out of the platform, a Query.
+		expect(floor.connect('app', 'db')).toMatch(/Query/);
+		floor.mount('app', 'query', { col: 3, row: 1 }, 'right', 'send');
+		const laid = floor.connect('app', 'db');
+		expect(typeof laid !== 'string' && laid.ports).toEqual({ from: 'send' });
+		expect(typeof floor.connect('app', 'db')).toBe('string');
+		expect(typeof floor.connect('db', 'app')).toBe('string');
 
 		// A module sits on its host's deck and moves with it.
 		const intake = floor.mount('app', 'ethernet', { col: 0, row: 0 }, 'right', 'intake');
@@ -437,6 +442,10 @@ describe('Placeable floor', () => {
 		expect(floor.mount('db', 'turn', { col: 0, row: 0 })).toBeUndefined();
 		expect(floor.move('app', { u: -10, v: 2, z: 0 })).toBe(true);
 		expect(intake?.worldPosition().u).toBeCloseTo(-10 + corner.u);
+		// A module moves to a free cell with its id, so the cable plugged into it follows.
+		expect(app.move('send', { col: 0, row: 0 }, 'left')).toBe(false);
+		expect(app.move('send', { col: 3, row: 2 }, 'right')).toBe(true);
+		expect(portOf(floor.cables()[0], app)?.cell).toEqual({ col: 3, row: 2 });
 
 		// One building can differ from its type's footprint, such as a resized
 		// platform; collisions use its own size, and a gap keeps an aisle.
@@ -450,6 +459,8 @@ describe('Placeable floor', () => {
 
 		const record = floor.toRecord();
 		expect(Floor.fromRecord(JSON.parse(JSON.stringify(record))).toRecord()).toEqual(record);
+		// Lifting a connector unplugs its cables; removing a building takes the cables that end on it.
+		expect(Floor.fromRecord(record).unmount('app', 'send')?.map(c => c.id)).toEqual([typeof laid === 'string' ? laid : laid.id]);
 		expect(floor.remove('db')).toBe(true);
 		expect(floor.cables()).toHaveLength(0);
 	});
@@ -674,15 +685,16 @@ describe('live service', () => {
 			}
 		}
 		expect(joined).toBeGreaterThan(10);
-		// Lifting the Call unplugs the database cable: the service stops reaching storage.
+		// Lifting the Query unplugs the database cable with it: the service stops reaching storage.
 		const call = served.floor.toRecord().buildings.find(b => b.id === 'app')!.modules!.find(m => m.type === 'query')!;
 		expect(served.run({ kind: 'unmount', id: call.id, host: 'app' })).toBeUndefined();
+		expect(served.floor.cables().map(c => c.id)).toEqual(['c1']);
 		expect(served.world.board.links.map(([a, b]) => a + '>' + b)).toEqual(['modem>app']);
-		// A cable seated on an edge cell with no Call carries nothing, even with a Call elsewhere.
+		// A cable may only name a Query the platform has; refitting the Query and cabling it reaches storage again.
 		expect(served.run({ kind: 'mount', ...call, host: 'app', type: 'query' })).toBeUndefined();
-		expect(served.run({ kind: 'disconnect', id: 'c2' })).toBeUndefined();
-		expect(served.run({ kind: 'connect', id: 'c3', from: 'app', to: 'db', seats: { from: { side: 'u+', cell: 2 } } })).toBeUndefined();
-		expect(served.world.board.links.map(([a, b]) => a + '>' + b)).toEqual(['modem>app']);
+		expect(served.run({ kind: 'connect', id: 'c3', from: 'app', to: 'db', ports: { from: 'app/3,2' } })).toMatch(/Query/);
+		expect(served.run({ kind: 'connect', id: 'c3', from: 'app', to: 'db', ports: { from: call.id } })).toBeUndefined();
+		expect(served.world.board.links.map(([a, b]) => a + '>' + b)).toEqual(['modem>app', 'app>db']);
 		// A broken belt stops the tray where the path breaks, and every request fails with the reason.
 		const broken: FloorRecord = { ...start, buildings: start.buildings.map(b => b.id === 'app' ? { ...b, modules: b.modules!.filter(m => m.type !== 'reply') } : b) };
 		const stalled = LiveFloor.open({ ...floorSetup, start: broken });
@@ -1023,9 +1035,9 @@ describe('live service', () => {
 			],
 			cables: [
 				{ id: 'in', type: 'cable', from: 'modem', to: 'app' },
-				{ id: 'look', type: 'cable', from: 'app', to: 'cache', seats: { from: { side: 'v-', cell: 0 } } },
-				{ id: 'query', type: 'cable', from: 'app', to: 'db', seats: { from: { side: 'v-', cell: 3 } } },
-				{ id: 'keep', type: 'cable', from: 'app', to: 'cache', seats: { from: { side: 'u+', cell: 1 } } },
+				{ id: 'look', type: 'cable', from: 'app', to: 'cache', ports: { from: 'app/0,0' } },
+				{ id: 'query', type: 'cable', from: 'app', to: 'db', ports: { from: 'app/3,0' } },
+				{ id: 'keep', type: 'cable', from: 'app', to: 'cache', ports: { from: 'app/6,1' } },
 			],
 		};
 		const { board: _board, ...rest } = setup();
@@ -1153,9 +1165,9 @@ describe('live service', () => {
 			],
 			cables: [
 				{ id: 'in', type: 'cable', from: 'modem', to: 'app' },
-				{ id: 'look', type: 'cable', from: 'app', to: 'cache', seats: { from: { side: 'v-', cell: 0 } } },
-				{ id: 'query', type: 'cable', from: 'app', to: 'db', seats: { from: { side: 'v-', cell: 3 } } },
-				{ id: 'keep', type: 'cable', from: 'app', to: 'cache', seats: { from: { side: 'u+', cell: 1 } } },
+				{ id: 'look', type: 'cable', from: 'app', to: 'cache', ports: { from: 'app/0,0' } },
+				{ id: 'query', type: 'cable', from: 'app', to: 'db', ports: { from: 'app/3,0' } },
+				{ id: 'keep', type: 'cable', from: 'app', to: 'cache', ports: { from: 'app/6,1' } },
 			],
 		}) satisfies FloorRecord;
 		// In line, the reply waits for the cache to keep the row. Split, one tray replies while the other fills the cache.
@@ -1217,8 +1229,8 @@ describe('live service', () => {
 			],
 			cables: [
 				{ id: 'in', type: 'cable', from: 'modem', to: 'app' },
-				{ id: 'a', type: 'cable', from: 'app', to: 'profiles', seats: { from: { side: 'v-', cell: 0 } } },
-				...(second ? [{ id: 'b', type: 'cable' as const, from: 'app', to: 'feeds', seats: { from: { side: 'v-' as const, cell: 3 } } }] : []),
+				{ id: 'a', type: 'cable', from: 'app', to: 'profiles', ports: { from: 'app/0,0' } },
+				...(second ? [{ id: 'b', type: 'cable' as const, from: 'app', to: 'feeds', ports: { from: 'app/3,0' } }] : []),
 			],
 		});
 		const both = [{ ...rest.classes[0], sources: 2 }];
@@ -1257,8 +1269,8 @@ describe('live service', () => {
 			],
 			cables: [
 				{ id: 'in', type: 'cable', from: 'modem', to: 'app' },
-				{ id: 'save', type: 'cable', from: 'app', to: 'db', seats: { from: { side: 'v-', cell: 1 } } },
-				{ id: 'load', type: 'cable', from: 'app', to: 'db', seats: { from: { side: 'v-', cell: 5 } } },
+				{ id: 'save', type: 'cable', from: 'app', to: 'db', ports: { from: 'app/1,0' } },
+				{ id: 'load', type: 'cable', from: 'app', to: 'db', ports: { from: 'app/5,0' } },
 			],
 		});
 		const { board: _board, ...rest } = setup([{ meter: 'uptime', atLeast: 95 }]);
@@ -1347,8 +1359,8 @@ describe('live service', () => {
 			],
 			cables: [
 				{ id: 'in', type: 'cable', from: 'modem', to: 'app' },
-				{ id: 'save', type: 'cable', from: 'app', to: 'db', seats: { from: { side: 'v-', cell: 1 } } },
-				{ id: 'load', type: 'cable', from: 'app', to: 'copy', seats: { from: { side: 'v-', cell: 5 } } },
+				{ id: 'save', type: 'cable', from: 'app', to: 'db', ports: { from: 'app/1,0' } },
+				{ id: 'load', type: 'cable', from: 'app', to: 'copy', ports: { from: 'app/5,0' } },
 				...(trigger ? [{ id: 'events', type: 'cable', from: 'db', to: 'trigger' }, { id: 'apply', type: 'cable', from: 'trigger', to: 'copy' }] : []),
 			],
 		});

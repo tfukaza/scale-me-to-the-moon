@@ -3,7 +3,11 @@
 // module a quarter turn clockwise.
 import { clockwise, opposite, returnTile, tileOwners, wall, type Block, type Direction, type Grid } from '../../game/resources/module-grid';
 import type { ModuleType } from '../../game/placeables/catalog';
-import type { ModuleRecord } from '../../game/placeables/defs';
+import type { ModuleRecord, PlaneRecord } from '../../game/placeables/defs';
+import type { Module, Platform } from '../../game/placeables/entities';
+import { connectorType, seatCell } from '../../game/placeables/ports';
+import { moduleProgram } from '../../game/live/floor-board';
+import { edgeSeat } from '../cable/cable';
 
 export interface ModuleChoice {
 	readonly id: string;
@@ -66,4 +70,38 @@ export function ghostTiles(grid: Grid, width: number, index: number, block: Bloc
 		}
 	}
 	return { tiles, ok: false };
+}
+
+/**
+ * Where a cable plugs in at server platform `platform`: an existing connector, or one to fit for it. A cable coming in
+ * plugs into the platform's Ethernet module, or one fitted on the edge cell under `at`. A cable going out plugs into
+ * a Query within `reach` tiles of `at`, or one fitted on the edge cell under it when its two return wells fit beside
+ * it. `at` is a point on the platform's raised deck, such as where the player pulled the cable from or let it go.
+ */
+export type PortPlan =
+	| { readonly module: Module }
+	| { readonly fit: { readonly type: 'ethernet' | 'query'; readonly cell: { readonly col: number; readonly row: number };
+		readonly direction: ModuleRecord['direction']; readonly block: Block; readonly index: number } }
+	| { readonly refused: string };
+export function portPlan(platform: Platform, incoming: boolean, at: PlaneRecord, reach = 1): PortPlan {
+	const { cols, rows } = platform.grid;
+	const type = connectorType(incoming);
+	const ground = platform.modules.filter(m => m.type === type && !m.cell.storey);
+	if (incoming && ground[0]) return { module: ground[0] };
+	if (!incoming) {
+		let near: Module | undefined, best = reach;
+		for (const m of ground) {
+			const p = platform.cellPosition(m.cell), d = Math.hypot(p.u - at.u, p.v - at.v);
+			if (d <= best) { near = m; best = d; }
+		}
+		if (near) return { module: near };
+	}
+	const { col, row } = seatCell(platform, edgeSeat(platform, at));
+	const index = row * cols + col;
+	if (platform.modules.some(m => m.cell.col === col && m.cell.row === row && !m.cell.storey))
+		return { refused: 'Another module stands on that edge cell.' };
+	const block = seated({ kind: type, direction: 0, ...(incoming ? {} : { source: 'storage' }) }, index, cols, rows, 0);
+	if (!ghostTiles(moduleProgram(platform).grid, cols, index, block).ok)
+		return { refused: 'A Query does not fit on that edge cell: its two return wells need the cells beside it, along the edge.' };
+	return { fit: { type, cell: { col, row }, direction: mounting(block).direction, block, index } };
 }
