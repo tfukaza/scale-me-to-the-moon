@@ -5,6 +5,8 @@
 	import { attachedOutlets } from '$lib/game/resources/module-grid';
 	import type { TableDef } from '$lib/game/resources/statement';
 	import { requestFieldNames } from '$lib/game/service/workload';
+	import PoolUsage from './PoolUsage.svelte';
+	import type { PoolReading } from '$lib/game/service/connection-pool';
 	import Stat from '$lib/ui/kit/Stat.svelte';
 	import { drawStock, gridArt } from '../../floor/deck/grid-floor';
 	import RouterEditor from './RouterEditor.svelte';
@@ -15,10 +17,11 @@
 	 * The window of one fitted module: its picture, where it stands and what it is plugged into, then its settings: the
 	 * statement a Query asks, or a Router's outlets and the conditions on each. It reports each change; the floor applies it.
 	 */
-	let { module, target, tables, endpoints, revision, onconfigure }: {
+	let { module, target, pool, tables, endpoints, revision, onconfigure }: {
 		module: Module;
 		/** The building a Query's cable reaches. */
 		target?: Building;
+		pool?: PoolReading;
 		tables: readonly TableDef[];
 		endpoints: readonly string[];
 		/** Changes whenever the floor does, so what is read from the platform is read again. */
@@ -81,6 +84,7 @@
 </div>
 
 {#if module.type === 'query'}
+	{#if pool}<PoolUsage {pool} />{/if}
 	<StatementEditor {config} {tables} storeModel={target?.def.storeModel} {onconfigure} />
 {:else if module.type === 'router'}
 	<div class="router" data-ui="module.routes">

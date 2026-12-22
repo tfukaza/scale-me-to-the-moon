@@ -40,7 +40,7 @@ export function vaultPose(stay: TrafficStay | undefined, now: number, still: boo
 	const hatch = ((Number(stay.key) || 0) % count + count) % count;
 	const height = hatch * pitch;
 	const end = work.plannedEnd;
-	const transit = storeTransitMs(stay.start, end);
+	const transit = work.transit ?? storeTransitMs(stay.start, end);
 	if (now >= end || transit <= 0) return parked;
 	// A power cut freezes the original stroke. An ordinary handoff has
 	// already shut the shaft by the moment the cable may carry its reply.
@@ -49,10 +49,11 @@ export function vaultPose(stay: TrafficStay | undefined, now: number, still: boo
 	const progress = Math.min(1, (at - stay.start) / transit, (end - at) / transit);
 	// The leaves retract during the hidden approach. Accelerate once through
 	// the shaft, brake at the stop, then let the shuttle take the load.
-	const cover = still ? 1 : ease(progress / 0.15);
+	const cover = still ? 1 : ease(progress / 0.18);
 	const stop = lift[1] - height;
-	const liftY = still ? (returning ? dock[1] : stop) : between(well, stop, travel((progress - 0.045) / 0.505));
-	const door = still ? Number(!returning) : ease((progress - 0.46) / 0.17) - ease((progress - 0.84) / 0.15);
+	const liftY = still ? (returning ? dock[1] : stop) : between(well, stop, travel((progress - 0.085) / 0.465));
+	// Keep the side shutter open until the shuttle withdraws.
+	const door = still ? 1 : ease((progress - 0.46) / 0.17);
 	const side = still ? 0 : travel((progress - 0.57) / 0.29);
 	return {
 		liftY, hatch, head: Math.round((atlas.head.length - 1) * ease((progress - 0.68) / 0.3)),
@@ -71,7 +72,7 @@ function travel(t: number) {
 	return (u < 0.5 ? distance : 1 - ramp - distance) / (1 - ramp);
 }
 
-/** One extra turn per foreground service, easing into and out of the idle spin. */
+/** One extra turn per disk transfer, easing into and out of the idle spin. */
 export function vaultLogoPose(stage: number, stay: TrafficStay | undefined, now: number, still: boolean) {
 	if (still) return 0;
 	const extra = stay?.store ? ease(serviceProgress(stay, now)) : 0;
@@ -105,8 +106,9 @@ function draw(c: CanvasRenderingContext2D, art: VaultArt, x: number, y: number,
 		stamp(c, art.vault, x, stop, atlas.head[hatch === i && !still ? head : 0]);
 	}
 	stamp(c, art.vault, x, top, atlas.hoist);
+	const underDeck = liftY >= dock[1] - 8;
+	const load = returnLoad ? stay?.store?.result : stay?.store?.load;
 	if (hatch >= 0 && cover === atlas.cover.length) {
-		const underDeck = liftY >= dock[1] - 8;
 		if (underDeck) aperture(c, x + dock[0], y - groundOffset + dock[1], wellRadius);
 		stamp(c, art.vault, x, y + liftY - dock[1], atlas.lift);
 		const entering = shuttleX !== dock[0];
@@ -125,7 +127,7 @@ function draw(c: CanvasRenderingContext2D, art: VaultArt, x: number, y: number,
 			c.clip();
 		}
 		stamp(c, art.vault, x + shuttleX - dock[0], y + shuttleY - dock[1], atlas.shuttle);
-		if (carrying) cargo(c, art, x + shuttleX, y + shuttleY, returnLoad ? stay?.store?.result : stay?.store?.load);
+		if (carrying) cargo(c, art, x + shuttleX, y + shuttleY, load);
 		if (entering) c.restore();
 		if (underDeck) c.restore();
 	}

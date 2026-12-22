@@ -33,7 +33,7 @@ import type { Highlight, Tone } from './target';
 import { beltPhase } from './deck/grid-motion';
 import { loopPose, machineLoop } from './animation/clip';
 import type { Trace as GridTrace } from '../game/resources/module-grid';
-import { messageHopMs, type TrafficLeg } from '../game/traffic';
+import { waitingAt, messageHopMs, type TrafficLeg } from '../game/traffic';
 
 /** The camera's world origin sits at the canvas origin; the view translates and scales around it. */
 export const liveCamera = new WorkshopCamera({ w: 0, h: 0 });
@@ -248,6 +248,24 @@ function body(c: CanvasRenderingContext2D, sheets: SpriteSheets, type: string, a
 /** By machine: when its run of work began, and the latest moment it was serving, up to the playhead. */
 const runFrom = new Map<string, number>(), runLast = new Map<string, number>();
 const waiting = new Map<string, number>();
+// One count per physical Query jack. Reuse the slots across frames.
+const queryLines: { host: string; cell: number; storey: number; count: number }[] = [];
+let lines = 0;
+function queueAtQuery(host: string, cell: number, storey: number) {
+	for (let i = 0; i < lines; i++) {
+		const line = queryLines[i];
+		if (line.host === host && line.cell === cell && line.storey === storey) {
+			line.count++;
+			return;
+		}
+	}
+	const line = queryLines[lines++] ??= { host, cell, storey, count: 0 };
+	line.host = host;
+	line.cell = cell;
+	line.storey = storey;
+	line.count = 1;
+}
+
 /** When a mechanism that began at `from` and was last serving at `last` finishes the stroke it is in. */
 function strokesEnd(from: number, last: number, stroke: number) {
 	return from + Math.max(1, Math.ceil((last - from) / stroke - 1e-9)) * stroke;
@@ -316,17 +334,18 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 	// it starts with the first packet it serves, keeps on while packets follow, and finishes the stroke it is in.
 	const strokeMs = machineLoop.ms * view.pace;
 	waiting.clear();
+	lines = 0;
 	runFrom.clear();
 	runLast.clear();
 	const stores = new Map<string, VaultFrame>();
 	for (const s of traffic.stays) {
 		if (s.arrive > now) continue;
-		if (s.store && s.start <= now && s.end > now) {
+		const onDisk = s.store && s.start <= now && s.end > now;
+		if (onDisk || (s.sql?.cpu !== undefined && s.sql.cpu <= now && now < s.sql.processed! && now < s.end)) {
 			let frame = stores.get(s.node);
 			if (!frame) stores.set(s.node, frame = { now, active: 0 });
 			frame.active++;
-			if (s.store.foreground && (!frame.stroke || s.start > frame.stroke.start))
-				frame.stroke = s;
+			if (onDisk) frame.stroke = s;
 		}
 		if (s.start <= now) {
 			const from = runFrom.get(s.node), last = Math.min(s.end, now);
@@ -338,7 +357,11 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 				if (s.start < from) runFrom.set(s.node, s.start);
 				if (last > runLast.get(s.node)!) runLast.set(s.node, last);
 			}
-		} else if (s.end > now) waiting.set(s.waitsAt ?? s.node, (waiting.get(s.waitsAt ?? s.node) ?? 0) + 1);
+		} else {
+			const node = waitingAt(s, now);
+			if (node && s.query) queueAtQuery(node, s.query.cell, s.query.storey);
+			else if (node) waiting.set(node, (waiting.get(node) ?? 0) + 1);
+		}
 	}
 
 	// The launch dock is the lunar crane: its fiber hangs from the jib down past the deck, so the drop goes first.
@@ -475,7 +498,11 @@ export function paintLive(c: CanvasRenderingContext2D, view: LiveView, sheets: S
 		}
 		c.globalAlpha = 1;
 		const queued = waiting.get(b.id) ?? 0;
-		if (queued) queue(c, groundOf(b.at), queued);
+		if (queued && !down.has(b.id)) {
+			const p = groundOf(b.at);
+			if (b.def.postgres) packages(c, p.x - 48, p.y + 12, queued);
+			else queue(c, p, queued);
+		}
 		if (b instanceof Platform) verbTags(c, b);
 		if (buildingTones.has(b.id) || down.has(b.id)) label(c, b, down.has(b.id), level);
 	}
@@ -585,6 +612,26 @@ function stroke(c: CanvasRenderingContext2D, path: readonly Point[], color: stri
 	c.stroke();
 }
 
+function packages(c: CanvasRenderingContext2D, left: number, top: number, count: number) {
+	const x = Math.round(left), y = Math.round(top), shown = Math.min(count, 3);
+	const more = count > shown ? '+' + (count - shown) : '';
+	c.font = '9px "Space Mono", monospace';
+	c.fillStyle = ink;
+	c.fillRect(x, y, shown * 8 + 3 + (more ? Math.ceil(c.measureText(more).width) + 2 : 0), 11);
+	for (let i = 0; i < shown; i++) {
+		const u = x + 2 + i * 8;
+		c.fillStyle = '#b76d46';
+		c.fillRect(u, y + 3, 7, 6);
+		c.fillStyle = '#e6a977';
+		c.fillRect(u, y + 2, 7, 2);
+		c.fillRect(u, y + 4, 5, 4);
+		c.fillStyle = '#ffedd7';
+		c.fillRect(u + 2, y + 2, 2, 4);
+	}
+	c.fillStyle = '#fff';
+	if (more) c.fillText(more, x + shown * 8 + 2, y + 8);
+}
+
 function queue(c: CanvasRenderingContext2D, p: Point, count: number) {
 	const shown = Math.min(count, 12);
 	c.fillStyle = warn;
@@ -613,6 +660,12 @@ function verbTags(c: CanvasRenderingContext2D, platform: Platform) {
 		c.fillRect(x, y, w, 11);
 		c.fillStyle = '#fff';
 		c.fillText(text, x + 3, y + 8);
+	}
+	for (let i = 0; i < lines; i++) {
+		const line = queryLines[i];
+		if (line.host !== platform.id) continue;
+		const o = deckCellOffset(cols, rows, line.cell);
+		if (o) packages(c, anchor.x + o.x + 12, anchor.y - groundOffset + o.y - 17 - storeyRise(line.storey + 1), line.count);
 	}
 }
 

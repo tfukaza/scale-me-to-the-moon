@@ -45,15 +45,25 @@ const view = new WorkshopCamera(board);
 it('raises PostgreSQL cargo, opens the hatch and exchanges the load inside the bay', () => {
 	const stay: TrafficStay = {
 		id: 1, kind: 'edit', key: 2, node: 'db', arrive: 0, start: 2, end: 22, rejected: false, lost: false,
-		store: { level: 1, operation: 'write', plannedEnd: 22, foreground: true, load: { key: 2, version: 2, part: 'engine' } },
+		store: { level: 1, operation: 'write', plannedEnd: 22, load: { key: 2, version: 2, part: 'engine' } },
 	};
 	const dock = vaultPose(undefined, 0, false);
 	const opening = vaultPose(stay, 2.8, false);
-	expect(opening.cover).toBeGreaterThan(0);
-	const rising = vaultPose(stay, 5, false);
-	expect(opening.cover).toBeLessThan(rising.cover);
-	expect(rising.liftY).toBe(rising.shuttleY);
-	expect(rising.shuttleX).toBe(dock.shuttleX);
+	const arrival = vaultPose(stay, stay.start, false);
+	expect(arrival).toMatchObject({ cover: 0, carrying: true });
+	expect(opening.cover).toBeGreaterThan(arrival.cover);
+	expect(arrival.shuttleY).toBe(dock.liftY);
+	expect(opening.shuttleY).toBe(dock.liftY);
+	const loading = vaultPose(stay, 4.2, false);
+	expect(loading.cover).toBeGreaterThan(opening.cover);
+	expect(loading.shuttleY).toBeLessThan(dock.liftY);
+	const rising = vaultPose(stay, 5.8, false);
+	expect(loading.cover).toBe(rising.cover);
+	expect(loading.shuttleY).toBeGreaterThan(rising.shuttleY);
+	for (const pose of [arrival, opening, loading, rising]) {
+		expect(pose.shuttleX).toBe(dock.shuttleX);
+		expect(pose.shuttleY).toBe(pose.liftY);
+	}
 	expect(rising.liftY).toBeLessThan(dock.liftY);
 	const moving = vaultPose(stay, 11, false);
 	expect(moving.shuttleX).toBeGreaterThan(dock.shuttleX);
@@ -68,12 +78,22 @@ it('raises PostgreSQL cargo, opens the hatch and exchanges the load inside the b
 	expect(outbound.returnLoad).toBe(true);
 	expect(outbound.shuttleX).toBe(inbound.shuttleX);
 	expect(outbound.shuttleY).toBe(inbound.shuttleY);
-	expect(inbound.opening).toBe(0);
-	expect(outbound.opening).toBe(0);
+	expect(inbound.opening).toBe(moving.opening);
+	expect(outbound.opening).toBe(inbound.opening);
 	expect(vaultPose(stay, 13, false)).toMatchObject({
 		liftY: moving.liftY, shuttleX: moving.shuttleX, shuttleY: moving.shuttleY, opening: moving.opening,
 	});
 	expect(vaultPose(stay, 22, false)).toEqual(dock);
+	// Extra processing holds the shutter open until the return trip.
+	const slow = { ...read, end: 52, store: { ...read.store, plannedEnd: 52, transit: 10 } };
+	expect(vaultPose(slow, 5, false)).toEqual(vaultPose(read, 5, false));
+	expect(vaultPose(slow, 12, false)).toEqual(inbound);
+	expect(vaultPose(slow, 27, false)).toEqual(inbound);
+	expect(vaultPose(slow, 41.999, false)).toEqual(inbound);
+	expect(vaultPose(slow, 42, false)).toEqual(outbound);
+	expect(vaultPose(slow, 48, false).opening).toBe(0);
+	expect(vaultPose(slow, 43, false)).toEqual(vaultPose(read, 13, false));
+	expect(vaultPose(slow, 52, false)).toEqual(dock);
 	// Each upgrade adds a reachable and clickable stop at the same pitch.
 	for (let level = 1; level <= 4; level++) {
 		const key = platterCount(level) - 1;
@@ -90,7 +110,7 @@ it('raises PostgreSQL cargo, opens the hatch and exchanges the load inside the b
 		}
 		expect(vaultPose(trip, trip.end, false)).toEqual(dock);
 	}
-	expect(vaultPose({ ...stay, end: 5, lost: true }, 6, false)).toEqual(rising);
+	expect(vaultPose({ ...stay, end: 5.8, lost: true }, 6, false)).toEqual(rising);
 	expect(vaultLogoPose(500, stay, 5, false)).not.toBe(vaultLogoPose(500, undefined, 5, false));
 	expect(vaultLogoPose(2200, stay, 22, false)).toBe(vaultLogoPose(2200, undefined, 22, false));
 	expect(vaultLogoPose(500, stay, 5, true)).toBe(0);
@@ -377,7 +397,9 @@ it('lights the cable and vertical connector of the right Query when two Queries 
 		},
 	});
 	live.set('app', 'storeys', 3);
+	live.set('app', 'poolSize', 1);
 	live.advanceTo(1200);
+	let delayed = 0;
 	const app = live.floor.get('app') as Platform, traces = live.world.traffic.walks!.map(w => w.trace);
 	const between = new Map([['app>db', live.floor.cables().filter(c => c.from.id === 'app')]]);
 	const cols = app.grid.cols, queries = new Map(app.modules.filter(m => m.type === 'query').map(m => [m.cell.row * cols + m.cell.col, m.id]));
@@ -405,12 +427,18 @@ it('lights the cable and vertical connector of the right Query when two Queries 
 			// The request leaves on the cable of the Query its tray has sunk into at that moment.
 			const sent = tray.steps.find(step => queries.has(step.index) && step.worked <= leg.t0 && leg.t0 <= step.end)!;
 			expect(hit.cable.ports?.from).toBe(queries.get(sent.index));
+			if (tray.storey && sent.worked < leg.t0) {
+				delayed++;
+				expect(sent.depart).toBe(leg.t0);
+				expect(riserCell(grid, tray, { ...leg, t0: sent.worked }, true)).toBeUndefined();
+			}
 			asked.set(leg.id, hit.cable.id);
 		}
 		lit[hit.cable.id as 'saves' | 'loads']++;
 	}
 	expect(decks).toEqual(new Set([0, 1, 2]));
 	// Views ask the SELECT Query and restocks the INSERT Query: each cable carries its own.
+	expect(delayed).toBeGreaterThan(0);
 	expect(lit.saves).toBeGreaterThan(20);
 	expect(lit.loads).toBeGreaterThan(20);
 });

@@ -165,7 +165,7 @@ export function answerTrays(walk: ModuleWalk, node: Machine, answer: Answer, at:
 	const { grid, width } = programOf(node);
 	const sent = walk.view.steps.at(-1)!, block = grid[sent.index]!;
 	const port = returnTile(sent.index, block.direction, answer.side, width);
-	const { rows, shared } = answer, asked = walk.view.id, key = walk.view.key, depart = sent.worked;
+	const { rows, shared } = answer, asked = walk.view.id, key = walk.view.key, depart = sent.depart ?? sent.worked;
 	const walks: ModuleWalk[] = [];
 	let view = walk.view;
 	for (let row = 0; row < rows; row++) {

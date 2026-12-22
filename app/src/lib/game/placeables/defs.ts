@@ -48,6 +48,7 @@ export interface BuildingDef extends PlaceableDef {
 	readonly outputs: readonly Protocol[];
 	/** Which artwork family draws it. The renderer, never the sim, reads this. */
 	readonly art: string;
+	readonly postgres?: true;
 	readonly storeModel?: import('../resources/store-model').StoreModel;
 	/** Product badge art, for menus and the installation builder. */
 	readonly badge?: string;

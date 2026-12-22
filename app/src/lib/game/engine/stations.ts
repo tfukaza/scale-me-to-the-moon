@@ -14,6 +14,7 @@ export class Stations<F extends Floor = Host, C extends Service = Capacity> {
 
 	constructor(host: F, private readonly stationOf: (node: Machine) => Station<Kernel<F>, C>) {
 		this.path = new RequestPath(host, {
+			connect: (t, caller, node, at, hop) => stationOf(node).connect?.(t, caller, node, at, hop, this.kernel) ?? false,
 			processed: (trace, node, at, hop) => stationOf(node).serve(trace, node, at, hop, this.kernel),
 			returned: (trace, at, reply, link) => {
 				const node = host.graph.machine(link.from);

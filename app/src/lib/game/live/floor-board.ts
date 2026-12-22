@@ -71,6 +71,11 @@ export function machineOf(building: Building, scaleWarmMs = defaultScaleWarmMs, 
 			...(capacity ? { capacity } : {}), ...(deliveries ? { deliveries } : {}), ...(retryMs ? { retryMs } : {}),
 		};
 	}
+	if (building instanceof Platform && building.settings.has('poolSize')) machine.poolSize = building.setting('poolSize');
+	if (building.def.postgres) {
+		machine.postgres = true;
+		if (building.settings.has('maxConnections')) machine.maxConnections = building.setting('maxConnections');
+	}
 	if (kind === 'primary') {
 		if (building.def.storeModel) machine.storeModel = building.def.storeModel;
 		if (building.config?.store) machine.storeConfig = building.config.store;

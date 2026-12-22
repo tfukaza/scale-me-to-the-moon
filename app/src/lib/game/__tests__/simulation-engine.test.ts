@@ -1,4 +1,4 @@
-import { storeTransitMs } from '../traffic';
+import { waitingAt } from '../traffic';
 import { fill } from '../resources/cache';
 import type { RouteRules } from '../resources/route-rules';
 import { describe, expect, it } from 'vitest';
@@ -521,17 +521,108 @@ describe('live service', () => {
 		expect(run.checkpoint()).toEqual(restored.checkpoint());
 		expect(LiveFloor.replay(profile, run.journal, 2700).checkpoint()).toEqual(run.checkpoint());
 	});
+	it('shares each PostgreSQL pool across decks and queues before dispatch through reply delivery', () => {
+		const profile = storeFixture('postgresql', { verb: 'select', table: 'parts' }, undefined, false);
+		const run = LiveFloor.open(profile);
+		run.set('app', 'storeys', 3);
+		run.set('app', 'level', 4);
+		const pool = () => run.world.engine.connectionReading('app')!.pools![0];
+		expect(pool()).toMatchObject({ opened: 0, limit: 10 });
+		expect(run.set('app', 'poolSize', 0)).toBeTruthy();
+		run.set('app', 'poolSize', 1);
+		run.set('db', 'level', 1);
+		run.advanceTo(260);
+		const traffic = run.world.traffic;
+		const pending = traffic.stays.filter(s => s.query && waitingAt(s, run.now));
+		expect(pending.length).toBeGreaterThan(2);
+		expect(pool()).toMatchObject({ opened: 1, limit: 1, busy: 1, waiting: pending.length });
+		const sent = traffic.legs.filter(l => l.to === 'db' && !l.reply);
+		expect(sent.length).toBeGreaterThan(2);
+		for (let i = 1; i < sent.length; i++) {
+			const returned = traffic.legs.find(l => l.to === 'db' && l.reply && l.id === sent[i - 1].id)!;
+			expect(sent[i].t0).toBe(returned.t1);
+		}
+		expect(pending.some(s => sent.some(l => l.id === s.id))).toBe(false);
+		const restored = LiveFloor.restore(profile, JSON.parse(JSON.stringify(run.checkpoint())));
+		for (const floor of [run, restored]) {
+			floor.set('app', 'poolSize', 3);
+			const launched = floor.world.traffic.legs.filter(l => l.to === 'db' && !l.reply && l.t0 === 260);
+			expect(launched.map(l => l.id)).toEqual(pending.slice(0, 2).map(s => s.id));
+			floor.set('app', 'poolSize', 1);
+			expect(floor.world.engine.connectionReading('app')).toMatchObject({ opened: 3, busy: 3, limit: 1 });
+			floor.advanceTo(450);
+		}
+		expect(pool().opened).toBe(1);
+		expect(JSON.parse(JSON.stringify(restored.checkpoint()))).toEqual(JSON.parse(JSON.stringify(run.checkpoint())));
+		run.disconnect('out');
+		expect(run.world.engine.connectionReading('db')).toMatchObject({ opened: 0, busy: 0 });
+		expect(traffic.stays.some(s => s.query && waitingAt(s, run.now))).toBe(false);
+		restored.advanceTo(5000);
+		expect(restored.world.engine.connectionReading('app')!.timeouts).toBeGreaterThan(0);
+		expect(restored.world.traffic.legs.some(l => l.to === 'db' && l.reply && l.t0 > 4900)).toBe(true);
+	});
+	it('overlaps PostgreSQL CPU work and queues packages while the lift is occupied', () => {
+		const base = storeFixture('postgresql', { verb: 'select', table: 'parts' }, undefined, false);
+		const profile = { ...base, classes: [{ ...base.classes[0], perSecond: 180 }] };
+		const run = LiveFloor.open(profile);
+		run.set('app', 'storeys', 3);
+		run.set('db', 'level', 1);
+		run.advanceTo(150);
+		const db = () => run.world.engine.connectionReading('db')!;
+		expect(db().postgres!.disk).toBeGreaterThan(0);
+		expect(db().busy).toBe(10);
+		const restored = LiveFloor.restore(profile, JSON.parse(JSON.stringify(run.checkpoint())));
+		for (const floor of [run, restored]) floor.advanceTo(430);
+		expect(restored.world.engine.connectionReading('db')).toEqual(db());
+		const { stays, legs } = run.world.traffic;
+		const strokes = stays.filter(s => s.sql && s.store).sort((a, b) => a.start - b.start);
+		expect(strokes.length).toBeGreaterThan(12);
+		expect(strokes[1].sql!.cpu!).toBeLessThan(strokes[0].sql!.processed!);
+		expect(strokes.some(s => s.arrive < s.start && waitingAt(s, s.arrive) === 'db')).toBe(true);
+		for (let i = 1; i < strokes.length; i++) {
+			const last = strokes[i - 1];
+			expect(strokes[i].start).toBeGreaterThanOrEqual(last.end);
+			expect(legs.find(l => l.id === last.id && l.to === 'db' && l.reply)?.t0).toBe(last.end);
+		}
+		const capped = LiveFloor.open(profile);
+		capped.set('db', 'maxConnections', 2);
+		capped.advanceTo(240);
+		expect(capped.world.engine.connectionReading('db')).toMatchObject({ opened: 2, limit: 2 });
+		expect(capped.world.engine.connectionReading('db')!.refused).toBeGreaterThan(0);
+	});
+	it('clears PostgreSQL sessions and work on power loss and lets a fresh pool recover', () => {
+		const base = storeFixture('postgresql', { verb: 'select', table: 'parts' }, undefined, false);
+		const profile: LiveFloorSetup = { ...base, timeline: { events: [{ at: 157, event: { kind: 'outage', target: 'db', forMs: 120 } }] } };
+		const run = LiveFloor.open(profile);
+		run.set('db', 'level', 1);
+		run.set('app', 'poolSize', 1);
+		run.advanceTo(155);
+		const pool = () => run.world.engine.connectionReading('app')!.pools![0];
+		expect(pool().waiting).toBeGreaterThan(0);
+		run.advanceTo(175);
+		expect(pool()).toMatchObject({ opened: 0, busy: 0, waiting: 0 });
+		expect(run.world.traffic.stays.filter(s => s.sql && s.arrive < 157).every(s => s.end <= 157)).toBe(true);
+		run.advanceTo(600);
+		expect(pool().opened).toBe(1);
+		expect(run.world.traffic.legs.some(l => l.to === 'db' && l.reply && l.t0 > 277)).toBe(true);
+	});
 	it('resumes PostgreSQL pickup and holds the same payload until the lift docks', () => {
 		const profile = storeFixture('postgresql', { verb: 'select', table: 'parts' }, undefined, false);
 		const run = LiveFloor.open(profile);
 		for (let at = 0; at < 500 && !run.world.traffic.stays.some(stay =>
-			stay.store?.foreground && stay.start <= at && stay.end > at); at += 0.25) run.advanceTo(at);
-		const active = run.world.traffic.stays.find(stay => stay.store?.foreground && stay.end > run.now)!;
+			stay.store && stay.start <= at && stay.end > at); at += 0.25) run.advanceTo(at);
+		const active = run.world.traffic.stays.find(stay => stay.store && stay.end > run.now)!;
 		expect(active.store?.result).toBeUndefined();
 		const restored = LiveFloor.restore(profile, run.checkpoint());
 		const visit = restored.world.traffic.stays.find(stay => stay.id === active.id && stay.node === 'db');
 		expect(visit).toEqual(active);
-		const pickup = active.end - storeTransitMs(active.start, active.end);
+		const incoming = run.world.traffic.legs.find(leg => leg.id === active.id && !leg.reply && leg.to === 'db');
+		expect(active.start).toBe(incoming?.t1);
+		const transit = active.store!.transit!;
+		const pickup = active.end - transit;
+		expect(pickup - (active.start + transit)).toBeGreaterThan(0);
+		run.advanceTo(pickup - 0.01);
+		expect(active.store?.result).toBeUndefined();
 		run.advanceTo(pickup + 0.01);
 		restored.advanceTo(pickup + 0.01);
 		expect(visit?.store?.result).toEqual(active.store?.result);
@@ -1032,6 +1123,8 @@ describe('live service', () => {
 			classes: [{ id: 'save', label: 'Saves', op: 'page', perSecond, write: true, lockMs: 40, ...page, hot: 1, promiseMs: 1000 }] });
 		const turns = LiveFloor.open(order(20)), jam = LiveFloor.open(order(40));
 		expect(run(turns, 5000).value('uptime')).toBeGreaterThan(95);
+		jam.advanceTo(200);
+		expect(jam.world.engine.connectionReading('db')!.postgres!.locks).toBeGreaterThan(0);
 		expect(run(jam, 5000).value('uptime')).toBeLessThan(80);
 		expect(jam.world.engine.traces.some(t => /row lock on key 0/.test(t.failure ?? ''))).toBe(true);
 		resumes(order(40), 2345.5, 5000, jam);
@@ -1064,6 +1157,7 @@ describe('live service', () => {
 		expect(served('db') / (served('db') + served('db-2'))).toBeGreaterThan(0.3);
 		expect(served('db') / (served('db') + served('db-2'))).toBeLessThan(0.7);
 		expect(split.world.meters.value('stale')).toBe(0);
+		expect(split.world.engine.connectionReading('app')!.pools?.map(p => [p.id, p.limit])).toEqual([['db', 10], ['db-2', 10]]);
 		resumes(shards(2), 1500.5, 4000, split);
 		// A database made a shard while the service runs takes keys whose rows it never got: their readers see old records.
 		const grown = LiveFloor.open({ ...shards(2), start: floor({ level: 4, shard: 1 },

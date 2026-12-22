@@ -223,7 +223,7 @@ export class AppStation implements Station {
 		if (t.dataset && !t.failure && !reply.miss && !t.from?.includes(t.dataset)) (t.from ??= []).push(t.dataset);
 		// A database answers a list with its rows, one to a tray. A cache hands back whatever it kept as one.
 		const store = k.graph.machine(link.to)?.kind;
-		return this.resume(t, app, at, k, !reply.miss, (t.list || t.results?.length) && store === 'primary' ? t.got : 1);
+		return this.resume(t, app, at, k, !reply.miss, (t.list || t.results?.length) && store === 'primary' ? t.got : 1, !reply.local);
 	}
 
 	/**

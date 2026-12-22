@@ -1,6 +1,7 @@
 // A floor of placeables that runs as a live service. Every change goes through the floor first, which checks
 // footprints, module cells and port protocols, and then into the running engine at the current moment. The journal
 // keeps each change with its moment and every id it made, so an attempt replays exactly from its starting floor.
+import { defaultMaxConnections } from '../service/connection-pool';
 import { Floor } from '../placeables/floor';
 import { Platform, type Cable } from '../placeables/entities';
 import { cableLive } from '../placeables/ports';
@@ -49,9 +50,9 @@ export interface FloorJournalEntry { readonly at: number; readonly command: Floo
 /**
  * The shape of what a running service saves. Raise it whenever a station or resource changes the shape of the state
  * it keeps between events: a save of another shape is refused, and its level starts over, instead of resuming into
- * state the engine can no longer read. 2: a platform keeps one deck's trays for each deck of its stack.
+ * state the engine can no longer read. Format 3 adds in-flight connections, PostgreSQL queues and active traffic.
  */
-export const saveFormat = 2;
+export const saveFormat = 3;
 
 export interface LiveFloorSave {
 	readonly format: number;
@@ -186,6 +187,8 @@ export class LiveFloor {
 			case 'set': {
 				const building = floor.get(c.id);
 				if (!building) return 'No such building';
+				if (c.key === 'poolSize' && (!(building instanceof Platform) || !Number.isInteger(c.value) || c.value < 1 || c.value > defaultMaxConnections))
+					return 'Choose a connection pool size from 1 to ' + defaultMaxConnections + '.';
 				building.settings.set(c.key, c.value);
 				return this.sync(c.id);
 			}

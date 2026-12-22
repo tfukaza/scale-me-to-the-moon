@@ -8,6 +8,8 @@ export interface SavedConnectionPool {
 	waitMs: number | null;
 	/** When each open connection is next free. Its length is the number of open connections. */
 	free: number[];
+	/** Live connections with event-driven release. Each position is idle (null) or holds one packet ID. */
+	sessions?: (number | null)[];
 	/** When each caller that had to wait gets its connection, earliest first. Those already served are dropped as the list grows. */
 	queue: number[];
 	peakBusy: number;
@@ -17,8 +19,18 @@ export interface SavedConnectionPool {
 	longestWait: number;
 }
 
-/** A database's or PgBouncer's connections right now, for inspectors and the floor. */
+/** A single platform's pool for one destination. */
+export interface PoolReading {
+	readonly id: string;
+	readonly opened: number;
+	readonly busy: number;
+	readonly waiting: number;
+	readonly limit: number;
+}
+/** Connection totals for a platform, server or pooler. */
 export interface ConnectionReading {
+	pools?: PoolReading[];
+	postgres?: { coresBusy: number; cpu: number; locks: number; disk: number; utilization: number };
 	/** Connections held open: by a database's callers, or by PgBouncer to its databases. */
 	opened: number;
 	/** Of those, the ones running or queued for a query. */
@@ -82,7 +94,42 @@ export class ConnectionPool {
 	set size(size: number) { this.state.size = size; }
 	get waitMs() { return this.state.waitMs ?? Infinity; }
 	set waitMs(ms: number) { this.state.waitMs = Number.isFinite(ms) ? ms : null; }
-	get opened() { return this.state.free.length; }
+	get opened() { return this.state.sessions?.length ?? this.state.free.length; }
+
+	/** Reuse an idle connection or borrow a new one. The caller retains it through reply delivery. */
+	checkout(id: number, canOpen: boolean): 'busy' | 'refused' | 'opened' | 'reused' {
+		const sessions = this.state.sessions ??= [];
+		const idle = sessions.indexOf(null);
+		if (idle >= 0) {
+			sessions[idle] = id;
+			return 'reused';
+		}
+		if (sessions.length >= this.size) return 'busy';
+		if (!canOpen) return 'refused';
+		sessions.push(id);
+		this.state.peakBusy = Math.max(this.state.peakBusy, sessions.length);
+		return 'opened';
+	}
+
+	/** Downsizing never evicts a borrower. Retire surplus sessions as they return. */
+	trim() {
+		const sessions = this.state.sessions;
+		if (!sessions || sessions.length <= this.size) return;
+		let write = 0, surplus = sessions.length - this.size;
+		for (const id of sessions) {
+			if (id === null && surplus > 0) { surplus--; continue; }
+			sessions[write++] = id;
+		}
+		sessions.length = write;
+	}
+
+	release(id: number) {
+		const sessions = this.state.sessions, slot = sessions?.indexOf(id) ?? -1;
+		if (!sessions || slot < 0) return false;
+		sessions[slot] = null;
+		this.trim();
+		return true;
+	}
 	/** Callers that waited and got a connection, and those that gave up, since the meters began. */
 	get waited() { return this.state.waited; }
 	get timeouts() { return this.state.timeouts; }
@@ -90,6 +137,10 @@ export class ConnectionPool {
 	/** Connections busy at `at`. */
 	inUse(at: number) {
 		let count = 0;
+		if (this.state.sessions) {
+			for (const id of this.state.sessions) if (id !== null) count++;
+			return count;
+		}
 		for (const end of this.state.free) if (end > at) count++;
 		return count;
 	}
@@ -182,17 +233,17 @@ export class ConnectionPool {
 	}
 
 	save(): SavedConnectionPool {
-		return { ...this.state, free: this.state.free.slice(), queue: this.state.queue.slice() };
+		return { ...this.state, sessions: this.state.sessions?.slice(), free: this.state.free.slice(), queue: this.state.queue.slice() };
 	}
 
 	static restore(saved: SavedConnectionPool) {
-		return new ConnectionPool({ ...saved, free: saved.free.slice(), queue: saved.queue.slice() });
+		return new ConnectionPool({ ...saved, sessions: saved.sessions?.slice(), free: saved.free.slice(), queue: saved.queue.slice() });
 	}
 }
 
 /** PostgreSQL's default `max_connections`. */
 export const defaultMaxConnections = 100;
-/** Connections each Node.js process keeps (pg.Pool's default `max`). A machine level is one more process. */
+/** Connections each Node.js process keeps (pg.Pool's default `max`). A platform shares its pool across all decks. */
 export const appPoolSize = 10;
 /**
  * How long a Node.js query waits for a free pooled connection: forever, like pg.Pool's default

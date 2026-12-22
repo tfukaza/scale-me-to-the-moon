@@ -52,6 +52,9 @@ export interface Machine {
 	slots?: number;
 	/** PostgreSQL `max_connections`: open connections the database accepts before it refuses new ones. */
 	maxConnections?: number;
+	postgres?: true;
+	/** Shared by the platform’s decks, independently for each database. */
+	poolSize?: number;
 	/** A public fiber's share of new DNS answers beside the floor's other fibers. 0 takes it out of the answers. */
 	weight?: number;
 	/** The table a database holds, by name, on a floor that declares its tables (`Board.tables`). */

@@ -1,3 +1,5 @@
+import { postgresReading } from '../stations/postgres';
+import { walkOf } from '../stations/trays';
 import { busyLanes, queuedTasks } from './machine-service';
 import { DatabaseWindow, type DatabaseActivity } from './database-window';
 import type { WebEvent } from './request-path';
@@ -19,12 +21,13 @@ import { CacheWindow, type CacheReading } from './cache-window';
 import { Users, newUsers } from './users';
 import { drawRow } from '../resources/statement';
 import type { Row } from '../resources/rows';
-import { ConnectionPool, coresPerLevel, defaultMaxConnections, defaultPooler, efficientConnectionsPerLevel, type ConnectionReading } from './connection-pool';
+import { appPoolSize, ConnectionPool, coresPerLevel, defaultMaxConnections, defaultPooler, efficientConnectionsPerLevel, type ConnectionReading } from './connection-pool';
 import { asyncAccess, compareValues, primaryFields, tableOf } from '../resources/store-model';
 import { databaseRow, dataPageSize, rowKeys, type DataEntry, type GraphView } from './store-reading';
 const maxQueueWaitMs = 2000;
 
 type Scheduled = WebEvent
+	| { kind: 'pool-outage' }
 	| { kind: 'start'; op: Trace['kind']; key: number; expected?: number; dataset?: string; cls?: number; user?: number; body?: Row }
 	| { kind: 'ingress'; trace: Trace; id: string };
 
@@ -60,8 +63,6 @@ export class Factory {
 	private cacheWindows = new Map<string, CacheWindow>();
 	/** Connection pools keyed `caller>database`: each app's own pool, or a PgBouncer's server pool. */
 	private pools = new Map<string, ConnectionPool>();
-	/** Backend connections each database holds open, summed over every pool that reaches it. */
-	private dbConnections = new Map<string, number>();
 	/** Recent queries per database, for its inspector readings. */
 	private dbWindows = new Map<string, DatabaseWindow>();
 
@@ -75,8 +76,7 @@ export class Factory {
 		patience: trace => trace.start + maxQueueWaitMs,
 		pool: (caller, db, shape) => this.connectionPool(caller + '>' + db, shape),
 		activeConnections: (db, at) => this.activeConnections(db, at),
-		opened: db => this.dbConnections.get(db) ?? 0,
-		open: db => { this.dbConnections.set(db, (this.dbConnections.get(db) ?? 0) + 1); },
+		opened: db => this.opened(db),
 		window: db => this.databaseWindow(db),
 	};
 
@@ -110,7 +110,7 @@ export class Factory {
 			scheduled: clock.events,
 			pools: [...this.pools].map(([key, pool]) => [key, pool.save()] as const),
 			telemetry: { traces: this.traces, flow: [...this.flow], replyFlow: [...this.replyFlow],
-				counting: this.traffic.counting(), storeStays: this.traffic.saveStoreStays(clock.now) },
+				counting: this.traffic.counting(), active: this.traffic.saveActive(clock.now) },
 			forks: [...this.forks],
 			jobs: this.jobs.save(),
 			views: this.views.save(),
@@ -141,11 +141,20 @@ export class Factory {
 		if (data.ingress) this.ingress?.restore(data.ingress);
 		this.records = new Records(data.storage);
 		this.pools = new Map(data.pools.map(([key, saved]) => [key, ConnectionPool.restore(saved)]));
-		this.countConnections();
 		this.traces = data.telemetry.traces.slice(0, 40);
 		this.traffic.restoreMeters(data.telemetry.flow, data.telemetry.replyFlow, data.telemetry.counting);
-		this.traffic.restoreStoreStays(data.telemetry.storeStays, data.now);
+		this.traffic.restoreActive(structuredClone(data.telemetry.active), data.now);
 		this.forks = new Map(data.forks);
+		// Rebind the actual live walks after the engine has cloned the clock and machine memories.
+		for (const state of this.states.values()) {
+			if (state.deck) for (const tray of Object.values(state.deck.trays)) this.traffic.restoreWalk(walkOf(tray));
+			if (state.postgres) {
+				for (const job of state.postgres.jobs) this.traffic.restoreWalk(job.trace.walk);
+				for (const call of state.postgres.pending) this.traffic.restoreWalk(call.trace.walk);
+			}
+		}
+		for (const fork of this.forks.values()) for (const t of Object.values(fork.parked)) this.traffic.restoreWalk(t.walk);
+		this.engine.eachPending(e => { if ('trace' in e) this.traffic.restoreWalk(e.trace.walk); });
 		this.jobs.restore(data.jobs);
 		this.views.restore(data.views);
 		this.locks.restore(data.locks);
@@ -179,7 +188,11 @@ export class Factory {
 	}
 	queue(n: Machine) {
 		const load = this.web?.load(n, this.engine.now);
-		if (load) return load.waiting;
+		if (load) {
+			let waiting = load.waiting;
+			if (n.program) for (const state of this.states.values()) waiting += state.postgres?.waiting[n.id] ?? 0;
+			return waiting;
+		}
 		return queuedTasks(this.states.get(n.id), serviceCapacity(n), this.engine.now);
 	}
 	/** Reader hits and misses at a cache over the last few seconds, or undefined before its first lookup. */
@@ -251,8 +264,28 @@ export class Factory {
 	private graph!: Connections;
 	/** A database's open connections, pool sizes and the pools' recent pressure, for inspectors and the floor. */
 	connectionReading(id: string): ConnectionReading | undefined {
-		const n = this.graph?.machine(id);
+		// The clock can be paused before a second opens, with edits already on the board.
+		const graph = this.engine.opened ? this.graph : new Connections(this.board);
+		const n = graph.machine(id);
 		if (!n) return undefined;
+		if (n.program) {
+			const pools = [], seen = new Set<string>();
+			let opened = 0, busy = 0, waited = 0, timeouts = 0;
+			const limit = n.poolSize ?? appPoolSize;
+			for (const db of graph.from(id)) {
+				if (!db.postgres || seen.has(db.id)) continue;
+				seen.add(db.id);
+				const pool = this.pools.get(id + '>' + db.id);
+				const active = pool?.inUse(this.engine.now) ?? 0;
+				pools.push({ id: db.id, opened: pool?.opened ?? 0, busy: active, limit,
+					waiting: this.states.get(db.id)?.postgres?.waiting[id] ?? 0 });
+				opened += pool?.opened ?? 0;
+				busy += active;
+				waited += pool?.waited ?? 0;
+				timeouts += pool?.timeouts ?? 0;
+			}
+			return { pools, opened, busy, limit, waited, timeouts };
+		}
 		if (isPooler(n)) {
 			let busy = 0, opened = 0, waited = 0, timeouts = 0, size = 0;
 			for (const [key, pool] of this.pools) if (key.startsWith(id + '>')) {
@@ -266,7 +299,7 @@ export class Factory {
 			busy += pool.inUse(this.engine.now); waited += pool.waited; timeouts += pool.timeouts;
 		}
 		const refused = this.states.get(id)?.refusals;
-		return { opened: this.dbConnections.get(id) ?? 0, busy, limit: n.maxConnections ?? defaultMaxConnections, waited, timeouts,
+		return { opened: this.opened(id), busy, postgres: n.postgres ? postgresReading(this.states.get(id)?.postgres, this.engine.now) : undefined, limit: n.maxConnections ?? defaultMaxConnections, waited, timeouts,
 			refused: refused && refused.second >= this.time - 3 ? refused.count : 0,
 			database: { cores: coresPerLevel * n.level, efficient: efficientConnectionsPerLevel * n.level,
 				activity: this.databaseActivity(n, this.time) } };
@@ -293,28 +326,39 @@ export class Factory {
 		for (const [key, pool] of this.pools) if (key.endsWith('>' + db)) busy += pool.inUse(at);
 		return busy;
 	}
-	private countConnections() {
-		this.dbConnections.clear();
-		for (const [key, pool] of this.pools) {
-			const db = key.slice(key.indexOf('>') + 1);
-			this.dbConnections.set(db, (this.dbConnections.get(db) ?? 0) + pool.opened);
-		}
+	private opened(db: string) {
+		let opened = 0;
+		for (const [key, pool] of this.pools) if (key.endsWith('>' + db)) opened += pool.opened;
+		return opened;
 	}
 	/** Closes pools whose caller no longer reaches the database, so their connections stop counting. */
 	private prunePools() {
-		let removed = false;
 		for (const key of this.pools.keys()) {
 			const split = key.indexOf('>');
 			const caller = key.slice(0, split), db = key.slice(split + 1);
-			if (!this.graph.from(caller).some(m => m.id === db)) { this.pools.delete(key); removed = true; }
+			if (!this.graph.from(caller).some(m => m.id === db) || this.offline(caller) || this.offline(db)) {
+				this.pools.delete(key);
+			} else if (this.graph.machine(db)?.postgres) {
+				const source = this.graph.machine(caller);
+				if (source?.program) {
+					const pool = this.pools.get(key)!;
+					pool.size = source.poolSize ?? appPoolSize;
+					pool.trim();
+				}
+			}
 		}
-		if (removed) this.countConnections();
 	}
 	private fail(t: Trace, at: number, reason: string) {
 		t.failure = reason;
 		this.finish(t, at, false);
 	}
 	private dispatch = (at: number, event: Scheduled) => {
+		if (event.kind === 'pool-outage') {
+			// A short interruption can fall entirely between two clock boundaries.
+			this.prunePools();
+			for (const [node, state] of this.states) if (state.postgres) this.web.dispatch(at, { kind: 'due', node });
+			return;
+		}
 		if (event.kind === 'start') {
 			this.request(event.op, event.key, at, event.expected, event.dataset, event.cls, event.user, event.body);
 			return;
@@ -395,7 +439,18 @@ export class Factory {
 			this.web.abandoned(waiting, at);
 		}
 	}
+	private release(t: Trace, at: number) {
+		const loan = t.lease;
+		if (!loan) return;
+		delete t.lease;
+		const pool = this.pools.get(loan.from + '>' + loan.to);
+		if (!pool?.release(t.id)) return;
+		if (this.states.get(loan.to)?.postgres?.pending.length)
+			this.engine.schedule(at, { kind: 'due', node: loan.to });
+	}
 	private finish(t: Trace, at: number, ok = true) {
+		this.release(t, at);
+		if (!ok && t.walk?.view.end === Infinity) this.web.abandoned(t, at);
 		if (t.root !== undefined && !this.settle(t, at, ok)) return;
 		// A feed copy its worker could not write is lost work, counted with the jobs the queues gave up on.
 		if (t.op === 'store' && !ok && t.kind === 'edit') this.jobs.lose();
@@ -520,8 +575,9 @@ export class Factory {
 	rewire() {
 		if (!this.engine.opened) return;
 		this.route();
-		this.web.edited(this.engine.now);
+		this.prunePools();
 		this.connect(this.time, true);
+		this.web.edited(this.engine.now);
 	}
 	/** Reads the installed board into the routes in force. */
 	private route() {
@@ -543,6 +599,10 @@ export class Factory {
 		this.prunePools();
 		const sec = this.time;
 		this.ingress?.begin(this.board, node => this.graph.from(node.id).length > 0 && !this.faults.down(node.id, sec * 1000));
+		for (const outage of this.faults.outages) {
+			if (outage.start > sec * 1000 && outage.start < (sec + 1) * 1000)
+				this.engine.schedule(outage.start, { kind: 'pool-outage' });
+		}
 		this.scheduleClasses(sec, this.workload.classes);
 		this.connect(sec);
 		this.dropMemory(sec * 1000);
@@ -600,7 +660,8 @@ export class Factory {
 			return host;
 		};
 		this.web = new Stations(live({
-			graph: installed,
+			graph: installed, capacity: this.capacity,
+			release: (trace, at) => this.release(trace, at),
 			jobs: this.jobs,
 			views: this.views,
 			board: this.board, links: this.links, records: this.records,

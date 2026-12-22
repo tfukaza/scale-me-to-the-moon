@@ -92,6 +92,12 @@ function callerPool(caller: Machine) {
  * one core, and slows down when more connections are busy than the database serves at full speed.
  */
 export class DatabaseStation implements Station {
+	protected work = queryWork;
+	protected stroke = storeWork;
+	protected scan(t: Trace, db: Machine, table?: TableDef) {
+		return scans(t, db, table) ? scanNote(t, table) : '';
+	}
+
 	admit(t: Trace, db: Machine, at: number, hop: Hop, k: Kernel, c: Capacity): Admission {
 		const state = c.machine(db.id);
 		const via = !db.storeModel && hop.via ? k.graph.machine(hop.via) : undefined;
@@ -107,7 +113,6 @@ export class DatabaseStation implements Station {
 				else state.refusals = { second, count: 1 };
 				return { failure: db.label + ' refused a new connection: too many clients already.', wait: 0 };
 			}
-			c.open(db.id);
 		}
 		const start = grant?.start ?? at;
 		const table = tableOf(db, k.board);
@@ -147,7 +152,7 @@ export class DatabaseStation implements Station {
 		// Take a read snapshot at pickup. Writes still commit at the end of their lock.
 		const readyAt = store?.operation === 'read' && t.op !== 'view' && t.op !== 'count'
 			? end - storeTransitMs(slot.start, end) : undefined;
-		return { ...granted, waitsAt: grant && grant.start > at ? via!.id : undefined, store, readyAt };
+		return { ...granted, waitsAt: grant && grant.start > at ? { node: via!.id, until: grant.start } : undefined, store, readyAt };
 	}
 
 	serve(t: Trace, db: Machine, at: number, hop: Hop, k: Kernel) {
@@ -160,7 +165,7 @@ export class DatabaseStation implements Station {
 	}
 
 	/** Prepare the reply once, retaining its exact row through the outbound transfer. */
-	private execute(t: Trace, db: Machine, at: number, k: Kernel): 'miss' | { failure: string } | undefined {
+	protected execute(t: Trace, db: Machine, at: number, k: Kernel): 'miss' | { failure: string } | undefined {
 		// A view increment or a batch of them commits a counter, not a record the workload reads back.
 		if (t.op === 'count') k.views?.counted(t);
 		if (t.op === 'view' || t.op === 'count') return;

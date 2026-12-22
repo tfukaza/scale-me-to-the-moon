@@ -3,6 +3,7 @@ import type { Station } from '../engine/station';
 import { AppStation } from './app';
 import { CacheStation } from './cache';
 import { DatabaseStation } from './database';
+import { PostgresStation } from './postgres';
 import { Forwarder } from './forwarder';
 import { ObjectStation } from './object';
 import { BrokerStation } from './broker';
@@ -14,7 +15,7 @@ import { TriggerStation } from './trigger';
 import { CronStation } from './cron';
 
 const forwarder = new Forwarder();
-const database = new DatabaseStation();
+const postgres = new PostgresStation();
 
 /** The station for each kind of machine the web floor installs. Stations hold no state, so one serves them all. */
 const stations: Record<Kind, Station> = {
@@ -24,7 +25,7 @@ const stations: Record<Kind, Station> = {
 	app: new AppStation(),
 	cache: new CacheStation(),
 	pooler: new PoolerStation(),
-	primary: database,
+	primary: new DatabaseStation(),
 	// Counters and reports take no web requests: nothing routes one to them.
 	counter: forwarder,
 	report: forwarder,
@@ -40,5 +41,5 @@ const stations: Record<Kind, Station> = {
 };
 
 export function webStation(node: Machine): Station {
-	return stations[node.kind];
+	return node.postgres ? postgres : stations[node.kind];
 }

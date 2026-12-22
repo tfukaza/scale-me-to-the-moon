@@ -23,7 +23,7 @@ export function riserCell(grid: Grid, trace: Trace, leg: TrafficLeg, query: bool
 	}
 	for (const step of trace.steps) {
 		if (grid[step.index]?.kind !== 'query') continue;
-		if (leg.reply ? step.call?.returned === leg.t1 : (step.call?.depart ?? step.worked) === leg.t0) return step.index;
+		if (leg.reply ? step.call?.returned === leg.t1 : (step.call?.depart ?? step.depart ?? step.worked) === leg.t0) return step.index;
 	}
 }
 

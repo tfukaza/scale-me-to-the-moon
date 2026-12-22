@@ -93,7 +93,7 @@ export const buildings = {
 
 	// Storage
 	store: building({ name: 'Store', category: 'Storage', roles: ['store'], footprint: small, art: 'store' }),
-	postgresql: building({ name: 'PostgreSQL', category: 'Storage', roles: ['store'], footprint: vault, art: 'postgresql',
+	postgresql: building({ postgres: true, name: 'PostgreSQL', category: 'Storage', roles: ['store'], footprint: vault, art: 'postgresql',
 		badge: 'postgresql', inputs: ['query', 'record'], outputs: ['event'], shop: { kind: 'primary', price: 12, tier: 'New Grad' } }),
 	mysql: building({ name: 'MySQL', category: 'Storage', roles: ['store'], footprint: small, art: 'mysql', badge: 'mysql',
 		inputs: ['query', 'record'], outputs: ['event'], shop: { kind: 'primary', price: 12, tier: 'New Grad' } }),

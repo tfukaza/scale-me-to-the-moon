@@ -68,6 +68,7 @@ export interface RequestEquipment {
 	finish(trace: Trace, at: number, ok: boolean): void;
 	schedule(at: number, event: WebEvent): void;
 	sent?(cable: string): void;
+	release?(t: Trace, at: number): void;
 	/** A reply crossed `cable`. `trace` is the request it answers. */
 	replied?(cable: InstalledHop, trace?: Trace): void;
 	/** The shared record every crossing is written to. */
@@ -75,9 +76,10 @@ export interface RequestEquipment {
 	linkLoss?: LinkLosses;
 }
 export type ReplyEvent = Extract<WebEvent, { index: number }>;
-type ReplyContext = Pick<ReplyEvent, 'miss'>;
+type ReplyContext = Pick<ReplyEvent, 'miss'> & { local?: boolean };
 type Background = Extract<WebEvent, { cable: InstalledHop }>;
 interface Application {
+	connect?(t: Trace, caller: Machine, node: Machine, at: number, hop: Omit<Hop, 'node'>): boolean;
 	processed(trace: Trace, node: Machine, at: number, hop: Hop): void;
 	returned?(trace: Trace, at: number, event: ReplyContext, link: InstalledHop): boolean;
 	background?(event: Background, at: number): void;
@@ -95,6 +97,7 @@ export class RequestPath {
 			receive: (t, wire, at) => {
 				const online = equipment.online(wire.from, at) && equipment.online(wire.to, at);
 				if (!this.transport.receiveReply(t, wire, at, online)) return false;
+				equipment.release?.(t, at);
 				equipment.replied?.(wire, t);
 				return true;
 			},
@@ -115,7 +118,14 @@ export class RequestPath {
 	}
 	/** Sends the request from `a` to `b`. A cable that cannot take it loses the request. */
 	hop(t: Trace, a: Machine, b: Machine, at: number, hop: Omit<Hop, 'node'>) {
+		if (this.application.connect?.(t, a, b, at, hop)) return;
 		if (!this.offer(t, a, b, at, hop)) this.fail(t, at, 'Cable buffer full or request deadline exceeded.', 'busy');
+	}
+	/** A caller that could not borrow a connection never sent a packet. */
+	localFailure(t: Trace, at: number, wire: InstalledHop, reason: string, outcome: Outcome) {
+		t.failure = reason;
+		t.outcome = outcome;
+		if (!this.application.returned?.(t, at, { local: true }, wire)) this.reject(t, at, reason, outcome);
 	}
 	fail(t: Trace, at: number, reason: string, outcome: Outcome = 'refused') {
 		t.failure = reason;
@@ -144,6 +154,7 @@ export class RequestPath {
 		t.failure = reason;
 		t.outcome = 'down';
 		const path = t.path ?? [], wire = path.at(-1);
+		if (wire) this.equipment.release?.(t, at);
 		if (wire && this.application.returned?.(t, at, {}, wire)) return;
 		this.returns.send(t, path, path.length - 2, at, {});
 	}

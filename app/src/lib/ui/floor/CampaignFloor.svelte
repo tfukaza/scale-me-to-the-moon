@@ -36,6 +36,7 @@
 	import BuildingThumb from './BuildingThumb.svelte';
 	import ModulePicker from './ModulePicker.svelte';
 	import ModuleWindow from './ModuleWindow.svelte';
+	import ConnectionStats from './ConnectionStats.svelte';
 	import BuildingFacts from './BuildingFacts.svelte';
 	import StoreSettings from './StoreSettings.svelte';
 	import StoreData from './StoreData.svelte';
@@ -774,7 +775,8 @@
 		const tier = building.setting('level', 1), upTo = building.setting('autoscale', 0);
 		const running = live.world.board.nodes.find(n => n.id === building.id)?.level ?? tier;
 		const decks = building instanceof Platform ? building.storeys : 1;
-		return { building, kind, tier, upTo, running, decks, rent: kind ? machines[kind].price * tier * stackRent(decks) : 0, capacity: kind ? machines[kind].capacity * tier : 0 };
+		const connections = live.world.engine.connectionReading(building.id);
+		return { building, kind, tier, upTo, running, decks, connections, rent: kind ? machines[kind].price * tier * stackRent(decks) : 0, capacity: kind ? machines[kind].capacity * tier : 0 };
 	});
 
 	/** The module of the open platform whose settings show, while it is still fitted and has any. */
@@ -878,6 +880,9 @@
 				ondecks={count => setSetting(inspected.building.id, 'storeys', count)}
 				autoscale={current.level.autoscale ? { upTo: inspected.upTo, running: inspected.running } : undefined}
 				ontier={tier => setTier(inspected.building.id, tier)} onautoscale={upTo => setAutoscale(inspected.building.id, upTo)} />
+			{#if inspected.connections}
+				<ConnectionStats reading={inspected.connections} onsize={size => setSetting(inspected.building.id, 'poolSize', size)} />
+			{/if}
 			{#if inspected.building instanceof Platform}
 				<ModulePicker armed={armed?.choice.id} onarm={choice => { armed = choice ? { choice, quarter: 0 } : undefined; cellHover = undefined; }} />
 				<details>
@@ -910,7 +915,7 @@
 	{#if configured}
 		{@const module = configured}
 		<Window title={module.def.name} key="live-module" class="module-window" open onclose={closeChild}>
-			<ModuleWindow {module} target={configuredTarget} tables={current.level.tables ?? []} {endpoints} revision={version}
+			<ModuleWindow {module} target={configuredTarget} pool={inspected?.connections?.pools?.find(p => p.id === configuredTarget?.id)} tables={current.level.tables ?? []} {endpoints} revision={version}
 				onconfigure={config => configure(module.host.id, module.id, module.config, config)} />
 		</Window>
 	{/if}

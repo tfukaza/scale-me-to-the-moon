@@ -29,6 +29,7 @@ export interface MachineState extends ServiceState {
 	/** For a trigger, what it last saw of each building it listens to: 1 when up, plus 2 when busy. */
 	seen?: Record<string, number>;
 	/** For a server platform, the trays on its modules and waiting for them. */
+	postgres?: import('../stations/postgres').PostgresState;
 	deck?: import('../stations/trays').PlatformDeck;
 }
 
@@ -73,6 +74,7 @@ export interface Floor extends RequestEquipment {
 
 /** A floor that serves a publication: its records and caches. */
 export interface Host extends Floor {
+	readonly capacity: Capacity;
 	records: Records;
 	cache(id: string): CacheItems;
 	lookup?(trace: Trace, hit: boolean, cache: string, at: number): void;
@@ -107,7 +109,5 @@ export interface Capacity extends Service {
 	activeConnections(db: string, at: number): number;
 	/** Connections `db` holds open. */
 	opened(db: string): number;
-	/** `db` accepts one more connection. */
-	open(db: string): void;
 	window(db: string): DatabaseWindow;
 }

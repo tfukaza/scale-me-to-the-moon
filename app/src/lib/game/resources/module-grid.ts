@@ -92,6 +92,8 @@ export interface PackVisit {
 	readonly products: readonly string[];
 }
 export interface Step {
+	/** Actual cable departure after any wait for a connection. */
+	depart?: number;
 	/** Return lift tile of the selected Query outcome. Index stays the inlet. */
 	port?: number;
 	index: number;

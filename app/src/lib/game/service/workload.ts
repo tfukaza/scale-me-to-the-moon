@@ -100,6 +100,8 @@ export function partialRushes(c: Pick<RequestClass, 'rushes'>, sec: number) {
 }
 
 export interface Trace {
+	/** Borrowed until the database leg returns to its caller. */
+	lease?: InstalledHop;
 	/** The request class this trace belongs to. Unset on a request the engine makes itself, such as the read after a save. */
 	cls?: string;
 	op?: RequestOp;

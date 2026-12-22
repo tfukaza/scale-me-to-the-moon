@@ -65,6 +65,8 @@ A setting is a number on a building, changed with `LiveFloor.set`. [`floor-board
 | --- | --- | --- |
 | `level` | Any | Its tier: capacity and rent scale with it. On a server platform it is the CPU speed. |
 | `storeys` | Server platform | How many decks of its modules it stacks, 1 to 4. Each runs its own trays; a deck after the first costs half the platform's rent. |
+| `poolSize` | Server platform | Maximum open connections to each directly connected PostgreSQL database. Defaults to 10, adjustable from 1 to 100 across all decks and Queries. |
+| `maxConnections` | PostgreSQL | Server limit shared by all callers. Defaults to 100 and counts idle connections too. |
 | `autoscale` | Any | The highest tier the scaler may raise it to. |
 | `spot` | Any | Rented as spot capacity: cheaper, and a `reclaim` event takes it away. |
 | `weight` | Public fiber | Its share of new DNS answers. 0 drains it. |
@@ -177,7 +179,7 @@ A class is one kind of request. Its `op` picks the path; the other fields are wh
 | Processors, cores, queue limits | [`service/machine-service.ts`](../../app/src/lib/game/service/machine-service.ts), [`stations/processor.ts`](../../app/src/lib/game/stations/processor.ts) |
 | Server platform modules: Ethernet, belts, Router (by rules or in turn), Query (its statement; found or miss), Pack, Splitter, Merge, Reply | [`stations/modules.ts`](../../app/src/lib/game/stations/modules.ts), [`resources/module-grid.ts`](../../app/src/lib/game/resources/module-grid.ts), [`stations/app.ts`](../../app/src/lib/game/stations/app.ts) |
 | The platform as a factory: one tray to a module, lines, CPU speed, load | [`resources/deck.ts`](../../app/src/lib/game/resources/deck.ts), [`stations/trays.ts`](../../app/src/lib/game/stations/trays.ts) |
-| Database connections, pools, poolers | [`service/connection-pool.ts`](../../app/src/lib/game/service/connection-pool.ts), [`stations/database.ts`](../../app/src/lib/game/stations/database.ts), [`stations/pooler.ts`](../../app/src/lib/game/stations/pooler.ts) |
+| Database connections, pools, poolers | [`service/connection-pool.ts`](../../app/src/lib/game/service/connection-pool.ts), [`stations/database.ts`](../../app/src/lib/game/stations/database.ts), [`stations/postgres.ts`](../../app/src/lib/game/stations/postgres.ts), [`stations/pooler.ts`](../../app/src/lib/game/stations/pooler.ts) |
 | Seek, scan, list reads, index cost on writes | [`stations/database.ts`](../../app/src/lib/game/stations/database.ts) |
 | Row locks | [`resources/locks.ts`](../../app/src/lib/game/resources/locks.ts) |
 | Records, versions, row values, read copies, stale reads | [`service/records.ts`](../../app/src/lib/game/service/records.ts) |
@@ -203,15 +205,27 @@ A server platform is an app server that runs its modules. A platform may have se
 - **A module holds one tray.** A tray asks for the next module when its work is done. If that module is taken it waits on the one it stands on, in a line kept in the order the trays asked, so a slow module backs trays up behind it, a module each, as far as the Ethernet. A lift that raised a tray stays taken until the tray has rolled clear of it.
 - **CPU speed is the platform's tier.** It divides every travel and work time on the platform, so a tier-2 platform carries twice the trays. It never changes a cable's latency: a link between buildings takes its fixed time whatever its length.
 - **Throughput is the platform's stack.** A platform with `storeys` above 1 runs that many decks of the same modules, each holding its own trays (`PlatformDeck.storeys`). A request arriving at the platform goes to the deck with the fewest trays on it or in line, in turn among equals, and every tray made of it (a returned answer, a row, a Splitter's second tray) stays on that deck; the tray's record names the deck in `storey`. No time changes: two decks carry twice the trays at the same latency. The load reading is the mean of the decks'. A deck put on takes requests at once. A deck taken off drops the trays on it at that moment, running or paused: each stops where it stood and its request fails (the station's `edited` hook, which `Factory.rewire` calls on every live edit; a layout changed under its trays drops them the same way). A request whose Query is still out fails when its answer comes back.
-- **The Query is the slowest module**, 10 ms a tray, so a platform passes about 100 requests a second a tier through one Query. Its Send is free again once the tray has sunk and the statement has left on the cable: a slow store does not back up the deck, and the answer waits below for the return lift.
+- **The Query is the slowest module**, 10 ms a tray, so a platform passes about 100 requests a second a tier through one Query. Its Send is free again once the tray sinks. A statement can wait below the deck for a pooled connection while later trays use the module.
 - **An Ethernet keeps a buffer** of requests that have arrived. One that has not started 2 s after it was sent is turned away with "queue is full".
 - **A Merge seats one request at a time**: it is kept for the second tray of the request whose first it holds.
 - **Load** is the share of the last 100 to 200 ms that the busiest module stood occupied (`load` in `deck.ts`). The inspector and the autoscaler read it.
 - **Power loss** drops every tray on the deck and in its buffers, each failing with the platform's reason.
 
-The record of a walk (`Step` in [`resources/module-grid.ts`](../../app/src/lib/game/resources/module-grid.ts)) holds, for each module, when the tray asked for it (`arrive`), was admitted and left the module before (`start`), reached its centre (`moved`), finished its work (`worked`) and left (`end`), and for a Query when the answer took the lift (`call.liftAt`) and was back on the deck (`call.resume`).
+The record of a walk (`Step` in [`resources/module-grid.ts`](../../app/src/lib/game/resources/module-grid.ts)) holds, for each module, when the tray asked for it (`arrive`), was admitted and left the module before (`start`), reached its centre (`moved`), finished its work (`worked`) and left (`end`), and for a Query when its statement left the platform (`depart` after any connection wait), when the answer took the lift (`call.liftAt`) and was back on the deck (`call.resume`).
 
 The walk is plain data on the request (`ModuleWalk`), so a save in the middle of a walk resumes it. Each walk is recorded in `Traffic.walks`, and the deck painter draws each tray and each moving part from those times alone. When the player changes the layout under a tray (moving, fitting or lifting a module), the platform's `program.revision` changes and that tray stops with a reason instead of riding a path that is gone.
+
+### PostgreSQL queues
+
+A platform opens connections on demand. It reuses idle ones before opening more. When the pool is full, calls to that database wait in order at their Query. A free connection lets the next call leave on the cable. The connection remains busy through the reply crossing and is released on receipt or failure. Lowering the limit closes surplus idle connections immediately and retires any remaining excess as calls finish. Adding decks and raising CPU speed leave the limit alone.
+
+The [PostgreSQL station](../../app/src/lib/game/stations/postgres.ts) runs three stages. All queues use the request's existing two-second patience budget.
+
+1. A free CPU core takes the next query. Each performance level adds two cores. Scans, index upkeep and connection contention affect processing time.
+2. A write holds its row lock through commit. A write that boards during CPU work reserves its row before taking the elevator. Other writers acquire the lock in readiness order. Other rows can proceed. A blocked writer keeps its connection and frees its core. Reads see committed data at pickup.
+3. The single disk elevator takes ready disk work in order. If it is free, it can also take a query doing CPU or transaction work. The package starts moving as soon as it boards and waits inside the spindle. A keyed read takes 1/60 of a simulated second of disk work at performance 1. Work scales with the query and higher performance speeds the disk. Writes commit when the elevator docks. The reply leaves at docking.
+
+`TrafficStay.query` identifies a client wait by cell and deck. `TrafficStay.sql` records CPU and row-lock timing. The lift stroke runs from `start` to `end`, with the transit duration recorded separately from the hold at the spindle. The floor and the inspectors use these events and the same station state. Save format 3 retains active visits, cable crossings, borrowers, queues, lock owners and the remaining disk trip.
 
 ### Not yet on the floor
 

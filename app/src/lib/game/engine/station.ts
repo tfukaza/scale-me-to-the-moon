@@ -4,11 +4,11 @@ import type { Hop, ReplyEvent, WebEvent } from '../service/request-path';
 import type { Machine } from '../service/topology';
 import type { Outcome, Trace } from '../service/workload';
 import type { Capacity, Floor, Kernel, Service } from './kernel';
-import type { StoreWork } from '../traffic';
+import type { StoreWork, TrafficStay } from '../traffic';
 
 /** Service a machine granted a request. `waitsAt` names the machine whose connection the request waited for. */
 export type Granted = ServiceSlot & {
-	readonly waitsAt?: string;
+	readonly waitsAt?: TrafficStay['waitsAt'];
 	readonly store?: StoreWork;
 	/** The answer is prepared before the reservation ends, then held until dispatch. */
 	readonly readyAt?: number;
@@ -26,7 +26,7 @@ export interface Held {
 }
 export type Admission = Granted | Rejection | Held;
 
-export type ReplyContext = Pick<ReplyEvent, 'miss'>;
+export type ReplyContext = Pick<ReplyEvent, 'miss'> & { local?: boolean };
 /** What one machine sends another outside a request and its reply: a changed row, an event. */
 export type Message = Extract<WebEvent, { cable: InstalledHop }>;
 
@@ -35,6 +35,8 @@ export type Message = Extract<WebEvent, { cable: InstalledHop }>;
  * by the kernel under the machine's id, so one station serves every machine of its kind and survives any edit.
  */
 export interface Station<K extends Kernel<Floor> = Kernel, C extends Service = Capacity> {
+	/** A destination can require a caller to acquire a connection before sending. */
+	connect?(trace: Trace, caller: Machine, node: Machine, at: number, hop: Omit<Hop, 'node'>, k: K): boolean;
 	/** A request arrives. Reserves the machine's service for it, or turns it away. */
 	admit(trace: Trace, node: Machine, at: number, hop: Hop, k: K, capacity: C): Admission;
 	/** The machine has finished its work on the request and acts on it: forwards it, answers it or fails it. */

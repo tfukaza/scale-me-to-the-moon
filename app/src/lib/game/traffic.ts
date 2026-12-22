@@ -38,9 +38,19 @@ export interface TrafficStay {
 	end: number;
 	rejected: boolean;
 	lost: boolean;
-	/** The machine whose connection or worker the packet is waiting for, when that is not `node` itself. */
-	waitsAt?: string;
+	/** The caller holds this request until its connection is free. Further waiting is at the store. */
+	waitsAt?: { readonly node: string; readonly until: number };
 	store?: StoreStroke;
+	/** A pool wait below the caller's Query. */
+	query?: { cell: number; storey: number };
+	/** CPU and row-lock timing, which can overlap the disk stroke. */
+	sql?: { cpu?: number; processed?: number; locked?: number; ready?: number };
+}
+
+/** Where the packet waits at the playhead. A single query can queue at both the pool and the database. */
+export function waitingAt(stay: TrafficStay, now: number) {
+	if (now < stay.arrive || now >= stay.start || now >= stay.end) return;
+	return stay.waitsAt && now < stay.waitsAt.until ? stay.waitsAt.node : stay.node;
 }
 
 export interface StoreLoad {
@@ -58,7 +68,8 @@ export interface StoreWork {
 
 export interface StoreStroke extends StoreWork {
 	readonly plannedEnd: number;
-	readonly foreground: boolean;
+	/** Duration of each lift transfer when the station records it separately from work at the spindle. */
+	readonly transit?: number;
 	result?: StoreLoad;
 }
 export interface TrafficView {
@@ -107,7 +118,6 @@ export class Traffic implements TrafficView {
 	private pendingReplies = new Map<string, number>();
 	private readonly latest = new Map<number, Entry>();
 	private readonly queued = new Map<number, TrafficStay>();
-	private readonly liftUntil = new Map<string, number>();
 	private readonly spareLegs: TrafficLeg[] = [];
 	private readonly spareStays: TrafficStay[] = [];
 	private nextBackground = -1;
@@ -152,7 +162,7 @@ export class Traffic implements TrafficView {
 
 	/** Time at machine `node`: waiting from `arrive`, served from `start`, done at `end`. */
 	stay(packet: Packet, node: string, arrive: number, start = arrive, end = start,
-		options?: { rejected?: boolean; waitsAt?: string; store?: StoreWork; plannedEnd?: number }) {
+		options?: { rejected?: boolean; waitsAt?: TrafficStay['waitsAt']; store?: StoreWork; plannedEnd?: number }) {
 		const stay = this.spareStays.pop() ?? ({} as TrafficStay);
 		stay.id = packet.id;
 		stay.kind = packet.kind;
@@ -164,12 +174,9 @@ export class Traffic implements TrafficView {
 		stay.rejected = !!options?.rejected;
 		stay.lost = stay.rejected;
 		stay.waitsAt = options?.waitsAt;
-		stay.store = undefined;
-		if (options?.store && end > start) {
-			const foreground = start >= (this.liftUntil.get(node) ?? -Infinity);
-			stay.store = { ...options.store, foreground, plannedEnd: options.plannedEnd ?? end };
-			if (foreground) this.liftUntil.set(node, end);
-		}
+		stay.query = undefined;
+		stay.sql = undefined;
+		stay.store = options?.store && end > start ? { ...options.store, plannedEnd: options.plannedEnd ?? end } : undefined;
 		this.stays.push(stay);
 		this.latest.set(packet.id, stay);
 		this.added();
@@ -182,19 +189,44 @@ export class Traffic implements TrafficView {
 		if (stay && 'store' in stay && stay.store) stay.store.result = result;
 	}
 
-	/** Only visits still in the store at the saved playhead. */
-	saveStoreStays(now: number) {
-		return this.stays.filter(stay => stay.store && stay.end > now);
+	/** Keep unfinished visits and crossings. The trays themselves already live in the station and event queue. */
+	saveActive(now: number) {
+		return { stays: this.stays.filter(s => s.end > now), legs: this.legs.filter(l => l.t1 >= now) };
 	}
 
-	restoreStoreStays(stays: readonly TrafficStay[] | undefined, now: number) {
+	restoreActive(active: ReturnType<Traffic['saveActive']>, now: number) {
 		this.now = now;
-		for (const stay of stays ?? []) {
-			this.stays.push(stay);
-			if (stay.end >= now) this.latest.set(stay.id, stay);
-			if (stay.store?.foreground && stay.end > now)
-				this.liftUntil.set(stay.node, Math.max(stay.end, this.liftUntil.get(stay.node) ?? now));
+		for (const leg of active.legs) {
+			this.legs.push(leg);
+			this.latest.set(leg.id, leg);
 		}
+		for (const stay of active.stays) {
+			// JSON encodes the unknown times of queued requests as null.
+			stay.start ??= Infinity;
+			stay.end ??= Infinity;
+			if (stay.end === Infinity) this.queued.set(stay.id, stay);
+			this.stays.push(stay);
+			this.latest.set(stay.id, stay);
+		}
+	}
+
+	/** Reattach the live view so the next admission, lift or step updates the same record the floor paints. */
+	restoreWalk(walk?: { node: string; view: TrafficWalk['trace'] }) {
+		if (!walk || Number.isFinite(walk.view.end)) return;
+		const trace = walk.view;
+		trace.end = Infinity;
+		const last = trace.steps.at(-1);
+		if (last) {
+			last.start ??= Infinity;
+			last.moved ??= Infinity;
+			last.worked ??= Infinity;
+			last.end ??= Infinity;
+			if (last.call) {
+				last.call.liftAt ??= Infinity;
+				last.call.resume ??= Infinity;
+			}
+		}
+		this.walk(walk.node, trace);
 	}
 
 	/** Grants service to a stay that was waiting with an unknown start, or closes one with an unknown end. */
@@ -217,6 +249,7 @@ export class Traffic implements TrafficView {
 	/** The packet waits in `node`'s queue from `at` until `dequeue`. Does nothing if it is already queued. */
 	enqueue(packet: Packet, node: string, at: number) {
 		if (!this.queued.has(packet.id)) this.queued.set(packet.id, this.stay(packet, node, at, Infinity, Infinity));
+		return this.queued.get(packet.id)!;
 	}
 
 	/** The machine starts on the queued packet at `at`, and holds it until `dequeue`. */
@@ -231,6 +264,21 @@ export class Traffic implements TrafficView {
 		if (!stay) return;
 		this.queued.delete(id);
 		this.settle(stay, Math.min(stay.start, at), at);
+	}
+
+	queuedStay(id: number) { return this.queued.get(id); }
+
+	activeStay(id: number) {
+		const entry = this.latest.get(id);
+		return entry && 'start' in entry ? entry : undefined;
+	}
+
+	startDisk(id: number, at: number, end: number, work: StoreWork, transit: number) {
+		const stay = this.queued.get(id);
+		if (!stay) return;
+		this.queued.delete(id);
+		this.settle(stay, at, end);
+		stay.store = { ...work, plannedEnd: end, transit };
 	}
 
 	isQueued(id: number) { return this.queued.has(id); }
@@ -367,7 +415,6 @@ export class Traffic implements TrafficView {
 		this.legs.length = this.stays.length = this.walks.length = 0;
 		this.latest.clear();
 		this.queued.clear();
-		this.liftUntil.clear();
 		this.flow.clear();
 		this.replyFlow.clear();
 		this.pendingFlow.clear();
@@ -387,7 +434,6 @@ export class Traffic implements TrafficView {
 	}
 
 	private prune(before: number) {
-		for (const [node, until] of this.liftUntil) if (until < before) this.liftUntil.delete(node);
 		this.compact(this.legs, this.spareLegs, before);
 		this.compact(this.stays, this.spareStays, before);
 	}
@@ -404,14 +450,20 @@ export class Traffic implements TrafficView {
 
 	/** Drops the oldest entries when a flood outruns the retention window. */
 	private drop<E extends Entry>(entries: E[], spare: E[], count: number) {
-		const n = Math.min(count, entries.length);
-		for (let i = 0; i < n; i++) this.release(entries[i], spare);
-		entries.copyWithin(0, n);
-		entries.length -= n;
+		// A long wait can outlive thousands of later visits. Its slot still belongs to the station.
+		let write = 0;
+		for (const entry of entries) {
+			if (count > 0 && endOf(entry) <= this.now) {
+				this.release(entry, spare);
+				count--;
+			} else entries[write++] = entry;
+		}
+		entries.length = write;
 	}
 
 	private release<E extends Entry>(entry: E, spare: E[]) {
 		if (this.latest.get(entry.id) === entry) this.latest.delete(entry.id);
+		if (this.queued.get(entry.id) === entry) this.queued.delete(entry.id);
 		spare.push(entry);
 	}
 }
